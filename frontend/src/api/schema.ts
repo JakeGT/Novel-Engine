@@ -5816,6 +5816,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Visual Draft */
+        post: operations["check_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/discard": {
         parameters: {
             query?: never;
@@ -5844,6 +5861,23 @@ export interface paths {
         get: operations["get_visual_draft_image_api_v1_projects__project_id__visual_drafts__draft_id__image_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/inpaint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inpaint Visual Draft */
+        post: operations["inpaint_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__inpaint_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10129,6 +10163,29 @@ export interface components {
             target_id: string;
             /** Target Kind */
             target_kind: string;
+        };
+        /** InpaintVisualDraftRequest */
+        InpaintVisualDraftRequest: {
+            /**
+             * Extra Prompt
+             * @default
+             */
+            extra_prompt: string;
+            /** Region */
+            region: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Seed */
+            seed?: number | null;
+        };
+        /** InpaintVisualDraftResponse */
+        InpaintVisualDraftResponse: {
+            /** Job Id */
+            job_id: string;
+            manifest: components["schemas"]["VisualContextManifestModel"];
         };
         /** IntegerObject */
         IntegerObject: {
@@ -14814,6 +14871,28 @@ export interface components {
             main_story: boolean;
             /** Views */
             views?: components["schemas"]["ViewStateModel"][];
+        };
+        /** VisualCheckFindingModel */
+        VisualCheckFindingModel: {
+            /** Claim */
+            claim: string;
+            /**
+             * Evidence
+             * @default
+             */
+            evidence: string;
+            /** Region */
+            region?: number[] | null;
+            /**
+             * Severity
+             * @default warn
+             */
+            severity: string;
+        };
+        /** VisualCheckResponse */
+        VisualCheckResponse: {
+            /** Findings */
+            findings: components["schemas"]["VisualCheckFindingModel"][];
         };
         /** VisualContextManifestModel */
         VisualContextManifestModel: {
@@ -27392,6 +27471,38 @@ export interface operations {
             };
         };
     };
+    check_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualCheckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     discard_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__discard_post: {
         parameters: {
             query?: never;
@@ -27443,6 +27554,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inpaint_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__inpaint_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InpaintVisualDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InpaintVisualDraftResponse"];
                 };
             };
             /** @description Validation Error */

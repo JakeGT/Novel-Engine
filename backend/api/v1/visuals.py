@@ -102,6 +102,28 @@ class KeepVisualDraftRequest(BaseModel):
     expected_revision: int | None = None
 
 
+class VisualCheckFindingModel(BaseModel):
+    claim: str
+    severity: str = "warn"
+    evidence: str = ""
+    region: list[float] | None = None
+
+
+class VisualCheckResponse(BaseModel):
+    findings: list[VisualCheckFindingModel]
+
+
+class InpaintVisualDraftRequest(BaseModel):
+    region: tuple[float, float, float, float]
+    extra_prompt: str = ""
+    seed: int | None = None
+
+
+class InpaintVisualDraftResponse(BaseModel):
+    job_id: str
+    manifest: VisualContextManifestModel
+
+
 def _draft_model(d: VisualDraft) -> VisualDraftModel:
     return VisualDraftModel(
         id=d.id,
@@ -294,6 +316,43 @@ async def discard_visual_draft(
         scope, scope.workspace_id or "", project_id, draft_id
     )
     return _draft_model(draft)
+
+
+@router.post("/visual-drafts/{draft_id}/check", response_model=VisualCheckResponse)
+async def check_visual_draft(
+    project_id: str,
+    draft_id: str,
+    scope: AccessScope = Depends(require_project_scope),
+    container: Container = Depends(get_container),
+) -> VisualCheckResponse:
+    findings = await container.visual_service.check_draft(
+        scope, scope.workspace_id or "", project_id, draft_id
+    )
+    return VisualCheckResponse(findings=[VisualCheckFindingModel(**f) for f in findings])
+
+
+@router.post(
+    "/visual-drafts/{draft_id}/inpaint",
+    status_code=202,
+    response_model=InpaintVisualDraftResponse,
+)
+async def inpaint_visual_draft(
+    project_id: str,
+    draft_id: str,
+    body: InpaintVisualDraftRequest,
+    scope: AccessScope = Depends(require_project_scope),
+    container: Container = Depends(get_container),
+) -> InpaintVisualDraftResponse:
+    job, manifest = await container.visual_service.inpaint_draft(
+        scope,
+        scope.workspace_id or "",
+        project_id,
+        draft_id,
+        region=body.region,
+        extra_prompt=body.extra_prompt,
+        seed=body.seed,
+    )
+    return InpaintVisualDraftResponse(job_id=job.id, manifest=_manifest_model(manifest))
 
 
 __all__ = ["router"]

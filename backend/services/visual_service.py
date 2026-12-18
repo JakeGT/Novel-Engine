@@ -7,11 +7,14 @@ import logging
 from dataclasses import replace
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 from backend.adapters.system import uuid7
 from backend.domain.errors import NotFoundError, ValidationError
 from backend.domain.identity import AccessScope
 from backend.domain.image_metadata import strip_metadata
 from backend.domain.jobs import Job
+from backend.domain.prompts import prompt_version
 from backend.domain.tenancy import Permission
 from backend.domain.visuals import (
     DEFAULT_CHECKPOINTS,
@@ -22,12 +25,50 @@ from backend.domain.visuals import (
     VisualStyle,
     VisualTask,
 )
+from backend.ports import ImageInput
 from backend.services.job_runner import JobContext, JobSubmission
+from backend.services.media_observations import CannotSeePictures
 from backend.services.visual_context import compile_visual_context
 
 logger = logging.getLogger(__name__)
 
 VISUAL_GENERATE_JOB = "visual_generate"
+VISUAL_CHECK_PROMPT_VERSION = prompt_version("visual-continuity-check")
+
+
+class VisualCheckFinding(BaseModel):
+    claim: str
+    severity: str = "warn"
+    evidence: str = ""
+    region: list[float] | None = None
+
+
+class VisualCheckSheet(BaseModel):
+    findings: list[VisualCheckFinding] = Field(default_factory=list)
+
+
+def visual_continuity_check_messages(facts_text: str, prompt_text: str) -> list[dict[str, str]]:
+    """Prompt inspecting an image draft against story facts for visual contradictions."""
+    return [
+        {
+            "role": "system",
+            "content": (
+                "You check a draft illustration (picture 1) against the story's established "
+                "visual facts. Return only concrete visual contradictions visible in the picture. "
+                "For each finding include claim, severity (warn or info), brief evidence from "
+                "what you see, and optional normalized region [x, y, width, height] between 0 and 1. "
+                "If nothing contradicts the facts, return an empty findings list."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Intended prompt:\n{prompt_text}\n\n"
+                f"Story facts to respect:\n{facts_text or 'None listed.'}\n\n"
+                "Inspect picture 1 and list any visual contradictions."
+            ),
+        },
+    ]
 
 
 def _manifest_dict(m: VisualContextManifest) -> dict[str, Any]:
@@ -458,6 +499,89 @@ class VisualService:
         updated = replace(draft, status=VisualDraftStatus.DISCARDED)
         await self._store.save_draft(updated)
         return updated
+
+    async def check_draft(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        draft_id: str,
+        *,
+        model: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Check a picture draft against story facts using a vision-capable model."""
+        await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        draft = await self._store.get_draft(workspace_id, project_id, draft_id)
+        if draft is None or not draft.object_key:
+            raise NotFoundError("Visual draft not found.")
+        if self._ai is None or not self._ai.capabilities(model=model).sees_images:
+            raise CannotSeePictures(
+                "The active assistant model cannot see pictures; switch to a "
+                "vision-capable model to check this draft."
+            )
+        png_bytes = bytes(
+            self._objects.open(draft.object_key, workspace_id=workspace_id, project_id=project_id)
+        )
+        img = ImageInput(
+            data=png_bytes,
+            content_type="image/png",
+            ref="picture 1",
+            checksum=draft.sha256 or "",
+        )
+        facts_list = draft.manifest.get("facts_used") or []
+        facts_text = "\n".join(f"- {item}" for item in facts_list)
+        resp = await self._ai.generate_structured(
+            messages=visual_continuity_check_messages(facts_text, draft.prompt_text),
+            response_format=VisualCheckSheet,
+            model=model,
+            images=[img],
+        )
+        findings = [f.model_dump() for f in (getattr(resp.parsed, "findings", ()) or ())]
+        updated = replace(draft, manifest={**draft.manifest, "check_findings": findings})
+        await self._store.save_draft(updated)
+        return findings
+
+    async def inpaint_draft(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        draft_id: str,
+        *,
+        region: tuple[float, float, float, float],
+        extra_prompt: str = "",
+        seed: int | None = None,
+    ) -> tuple[Job, VisualContextManifest]:
+        """Queue a targeted inpaint-fix draft over a normalized [x, y, w, h] region."""
+        await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        draft = await self._store.get_draft(workspace_id, project_id, draft_id)
+        if draft is None:
+            raise NotFoundError("Visual draft not found.")
+        x, y, w, h = region
+        if not (
+            0.0 <= x < 1.0
+            and 0.0 <= y < 1.0
+            and 0.0 < w <= 1.0
+            and 0.0 < h <= 1.0
+            and (x + w) <= 1.0001
+            and (y + h) <= 1.0001
+        ):
+            raise ValidationError("Region must lie within the picture (0 to 1).")
+        return await self.start_generate(
+            scope,
+            workspace_id,
+            project_id,
+            target_kind=draft.target_kind,
+            target_id=draft.target_id,
+            task=VisualTask.INPAINT,
+            count=1,
+            story_time=draft.story_time,
+            include_secrets=bool(draft.manifest.get("secrets_included")),
+            extra_prompt=extra_prompt,
+            seed=seed,
+            inpaint_region=region,
+            source_draft_id=draft.id,
+        )
 
 
 def register_visual_tools(registry: Any, visual_service: VisualService) -> None:

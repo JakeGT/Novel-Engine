@@ -411,6 +411,13 @@ _SPECS = (
         _S + "lora_service:LoraCaptionSheet",
     ),
     PromptSpec(
+        "visual-continuity-check",
+        1,
+        "Checks a generated picture draft against established story facts for visual contradictions (ADR-028).",
+        _S + "visual_service:visual_continuity_check_messages",
+        _S + "visual_service:VisualCheckSheet",
+    ),
+    PromptSpec(
         "reply-as-json",
         1,
         "Added to any shaped request for a model that cannot be held to a shape itself.",

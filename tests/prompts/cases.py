@@ -552,6 +552,12 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "notes": "harbour cloak and night lighting",
         },
     },
+    "visual-continuity-check": {
+        "aria cloak clasp check": {
+            "facts_text": "- hair: short grey\n- wears: navy cloak with brass clasp",
+            "prompt_text": "Aria standing on the lantern quay at dusk",
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [

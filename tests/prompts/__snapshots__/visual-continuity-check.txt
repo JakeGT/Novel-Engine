@@ -1,0 +1,73 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: visual-continuity-check
+version: 1
+
+##### case: aria cloak clasp check
+
+=== system ===
+You check a draft illustration (picture 1) against the story's established visual facts. Return only concrete visual contradictions visible in the picture. For each finding include claim, severity (warn or info), brief evidence from what you see, and optional normalized region [x, y, width, height] between 0 and 1. If nothing contradicts the facts, return an empty findings list.
+
+=== user ===
+Intended prompt:
+Aria standing on the lantern quay at dusk
+
+Story facts to respect:
+- hair: short grey
+- wears: navy cloak with brass clasp
+
+Inspect picture 1 and list any visual contradictions.
+
+##### answer shape
+{
+  "$defs": {
+    "VisualCheckFinding": {
+      "properties": {
+        "claim": {
+          "title": "Claim",
+          "type": "string"
+        },
+        "evidence": {
+          "default": "",
+          "title": "Evidence",
+          "type": "string"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "severity": {
+          "default": "warn",
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim"
+      ],
+      "title": "VisualCheckFinding",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/VisualCheckFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    }
+  },
+  "title": "VisualCheckSheet",
+  "type": "object"
+}

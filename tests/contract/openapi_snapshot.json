@@ -10293,6 +10293,68 @@
         "title": "InlinePatchModel",
         "type": "object"
       },
+      "InpaintVisualDraftRequest": {
+        "properties": {
+          "extra_prompt": {
+            "default": "",
+            "title": "Extra Prompt",
+            "type": "string"
+          },
+          "region": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Region",
+            "type": "array"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          }
+        },
+        "required": [
+          "region"
+        ],
+        "title": "InpaintVisualDraftRequest",
+        "type": "object"
+      },
+      "InpaintVisualDraftResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/VisualContextManifestModel"
+          }
+        },
+        "required": [
+          "job_id",
+          "manifest"
+        ],
+        "title": "InpaintVisualDraftResponse",
+        "type": "object"
+      },
       "IntegerObject": {
         "additionalProperties": false,
         "properties": {
@@ -23852,6 +23914,59 @@
           }
         },
         "title": "ViewStatusModel",
+        "type": "object"
+      },
+      "VisualCheckFindingModel": {
+        "properties": {
+          "claim": {
+            "title": "Claim",
+            "type": "string"
+          },
+          "evidence": {
+            "default": "",
+            "title": "Evidence",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "severity": {
+            "default": "warn",
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim"
+        ],
+        "title": "VisualCheckFindingModel",
+        "type": "object"
+      },
+      "VisualCheckResponse": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/VisualCheckFindingModel"
+            },
+            "title": "Findings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "findings"
+        ],
+        "title": "VisualCheckResponse",
         "type": "object"
       },
       "VisualContextManifestModel": {
@@ -45867,6 +45982,57 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/check": {
+      "post": {
+        "operationId": "check_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualCheckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Visual Draft",
+        "tags": [
+          "visuals"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/discard": {
       "post": {
         "operationId": "discard_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__discard_post",
@@ -45962,6 +46128,67 @@
           }
         },
         "summary": "Get Visual Draft Image",
+        "tags": [
+          "visuals"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/inpaint": {
+      "post": {
+        "operationId": "inpaint_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__inpaint_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InpaintVisualDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InpaintVisualDraftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inpaint Visual Draft",
         "tags": [
           "visuals"
         ]
