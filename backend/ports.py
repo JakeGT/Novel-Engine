@@ -6,7 +6,7 @@ process-global singletons. Adapters in ``backend.adapters`` implement them.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -1803,3 +1803,31 @@ class ConnectorStorePort(Protocol):
         ...
 
     async def delete_workspace(self, workspace_id: str) -> int: ...
+
+
+@runtime_checkable
+class ImageGenerationPort(Protocol):
+    """Remote GPU microservice port for canon-grounded image generation (ADR-028)."""
+
+    async def capabilities(self, endpoint: Any) -> Any: ...
+
+    async def submit_generate(self, endpoint: Any, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
+
+    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
+
+    async def cancel(self, endpoint: Any, job_id: str) -> bool: ...
+
+
+@runtime_checkable
+class LoraTrainingPort(Protocol):
+    """Remote GPU microservice port for LoRA adapter training (ADR-028)."""
+
+    async def submit_train(self, endpoint: Any, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
+
+    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
+
+    async def cancel(self, endpoint: Any, job_id: str) -> bool: ...

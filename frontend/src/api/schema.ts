@@ -5885,6 +5885,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/site/gpu-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Site Gpu Setup */
+        get: operations["get_site_gpu_setup_api_v1_site_gpu_setup_get"];
+        /** Put Site Gpu Setup */
+        put: operations["put_site_gpu_setup_api_v1_site_gpu_setup_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/site/search-providers": {
         parameters: {
             query?: never;
@@ -5986,6 +6004,24 @@ export interface paths {
         post?: never;
         /** Delete Workspace */
         delete: operations["delete_workspace_api_v1_workspaces__workspace_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/gpu-endpoint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workspace Gpu Endpoint */
+        get: operations["get_workspace_gpu_endpoint_api_v1_workspaces__workspace_id__gpu_endpoint_get"];
+        /** Put Workspace Gpu Endpoint */
+        put: operations["put_workspace_gpu_endpoint_api_v1_workspaces__workspace_id__gpu_endpoint_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -13304,6 +13340,54 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** SiteGpuSetupRequest */
+        SiteGpuSetupRequest: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** Bearer Token */
+            bearer_token?: string | null;
+            /**
+             * Daily Image Quota
+             * @default 50
+             */
+            daily_image_quota: number;
+            /**
+             * Daily Lora Quota
+             * @default 2
+             */
+            daily_lora_quota: number;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Webhook Secret */
+            webhook_secret?: string | null;
+        };
+        /** SiteGpuSetupResponse */
+        SiteGpuSetupResponse: {
+            /** Base Url */
+            base_url: string;
+            /** Bearer Hint */
+            bearer_hint: string;
+            /** Bearer Set */
+            bearer_set: boolean;
+            /** Daily Image Quota */
+            daily_image_quota: number;
+            /** Daily Lora Quota */
+            daily_lora_quota: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Webhook Secret Hint */
+            webhook_secret_hint: string;
+            /** Webhook Secret Set */
+            webhook_secret_set: boolean;
+        };
         /** SiteSearchSetupRequest */
         SiteSearchSetupRequest: {
             /** Api Key */
@@ -14423,6 +14507,45 @@ export interface components {
             scene_id?: string | null;
             /** When */
             when?: (components["schemas"]["Unknown"] | components["schemas"]["At"] | components["schemas"]["Between"] | components["schemas"]["Relative"]) | null;
+        };
+        /** WorkspaceGpuEndpointRequest */
+        WorkspaceGpuEndpointRequest: {
+            /**
+             * Allow Custom Workflows
+             * @default false
+             */
+            allow_custom_workflows: boolean;
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** Bearer Token */
+            bearer_token?: string | null;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Webhook Secret */
+            webhook_secret?: string | null;
+        };
+        /** WorkspaceGpuEndpointResponse */
+        WorkspaceGpuEndpointResponse: {
+            /** Allow Custom Workflows */
+            allow_custom_workflows: boolean;
+            /** Base Url */
+            base_url: string;
+            /** Bearer Hint */
+            bearer_hint: string;
+            /** Bearer Set */
+            bearer_set: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Workspace Id */
+            workspace_id: string;
         };
         /** WorkspaceKeptModel */
         WorkspaceKeptModel: {
@@ -26753,6 +26876,59 @@ export interface operations {
             };
         };
     };
+    get_site_gpu_setup_api_v1_site_gpu_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteGpuSetupResponse"];
+                };
+            };
+        };
+    };
+    put_site_gpu_setup_api_v1_site_gpu_setup_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteGpuSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteGpuSetupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_search_providers_api_v1_site_search_providers_get: {
         parameters: {
             query?: never;
@@ -26987,6 +27163,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workspace_gpu_endpoint_api_v1_workspaces__workspace_id__gpu_endpoint_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceGpuEndpointResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_workspace_gpu_endpoint_api_v1_workspaces__workspace_id__gpu_endpoint_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceGpuEndpointRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceGpuEndpointResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

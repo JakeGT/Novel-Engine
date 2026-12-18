@@ -170,6 +170,10 @@ class Container:
     what_if_agent: Any = None
     review_bundles: Any = None
     subagent_audit: Any = None
+    # Two-tier GPU routing and canon-grounded visual media (ADR-028).
+    gpu_store: Any = None
+    gpu_adapter: Any = None
+    gpu_routing: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1026,4 +1030,20 @@ def build_container(settings: Settings | None = None) -> Container:
         research_adapter=HttpResearchAdapter(),
         model=resolved.AI_MODEL,
     )
+    from backend.adapters.gpu_http import HttpGpuMediaAdapter
+    from backend.adapters.gpu_store import PostgresGpuStore
+    from backend.services.gpu_routing import GpuRoutingService
+
+    container.gpu_store = PostgresGpuStore(
+        database.session_factory,
+        kek=resolved.CREDENTIAL_KEK,
+        key_version=resolved.CREDENTIAL_KEK_VERSION,
+        previous_keks=resolved.previous_credential_keks,
+    )
+    container.gpu_adapter = HttpGpuMediaAdapter()
+    container.gpu_routing = GpuRoutingService(
+        store=container.gpu_store,
+        hosted_mode=resolved.is_hosted,
+    )
+    purger.attach_gpu(container.gpu_store)
     return container

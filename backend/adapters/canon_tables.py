@@ -28,6 +28,11 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     # Opt-in web research settings and cited notes (ADR-027).
     "research_notes",
     "project_research_settings",
+    # Canon-grounded visual drafts, LoRA datasets/adapters, and visual styles (ADR-028).
+    "visual_drafts",
+    "lora_adapters",
+    "lora_datasets",
+    "visual_styles",
     # The story's ready views (QRY-001): derived, purged with the story, never archived.
     "read_models",
     "archive_imports",

@@ -731,6 +731,16 @@ def _build_fake_container(settings, tmp_path):
         research_store=InMemoryResearchStore(),
         research_adapter=FakeResearchAdapter(),
     )
+    from backend.adapters.gpu_store import InMemoryGpuStore
+    from backend.services.gpu_routing import GpuRoutingService
+    from tests.gpu_doubles import FakeGpuMediaAdapter
+
+    container.gpu_store = InMemoryGpuStore()
+    container.gpu_adapter = FakeGpuMediaAdapter()
+    container.gpu_routing = GpuRoutingService(
+        store=container.gpu_store,
+        hosted_mode=container.settings.is_hosted,
+    )
     return container
 
 

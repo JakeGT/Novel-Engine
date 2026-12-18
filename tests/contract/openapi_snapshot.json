@@ -20404,6 +20404,119 @@
         "title": "SignalModel",
         "type": "object"
       },
+      "SiteGpuSetupRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "bearer_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bearer Token"
+          },
+          "daily_image_quota": {
+            "default": 50,
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Daily Image Quota",
+            "type": "integer"
+          },
+          "daily_lora_quota": {
+            "default": 2,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Daily Lora Quota",
+            "type": "integer"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "webhook_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Secret"
+          }
+        },
+        "title": "SiteGpuSetupRequest",
+        "type": "object"
+      },
+      "SiteGpuSetupResponse": {
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "bearer_hint": {
+            "title": "Bearer Hint",
+            "type": "string"
+          },
+          "bearer_set": {
+            "title": "Bearer Set",
+            "type": "boolean"
+          },
+          "daily_image_quota": {
+            "title": "Daily Image Quota",
+            "type": "integer"
+          },
+          "daily_lora_quota": {
+            "title": "Daily Lora Quota",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "webhook_secret_hint": {
+            "title": "Webhook Secret Hint",
+            "type": "string"
+          },
+          "webhook_secret_set": {
+            "title": "Webhook Secret Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "base_url",
+          "enabled",
+          "daily_image_quota",
+          "daily_lora_quota",
+          "bearer_set",
+          "bearer_hint",
+          "webhook_secret_set",
+          "webhook_secret_hint"
+        ],
+        "title": "SiteGpuSetupResponse",
+        "type": "object"
+      },
       "SiteSearchSetupRequest": {
         "additionalProperties": false,
         "properties": {
@@ -23771,6 +23884,100 @@
           "expected_revision"
         ],
         "title": "WitnessRequest",
+        "type": "object"
+      },
+      "WorkspaceGpuEndpointRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_custom_workflows": {
+            "default": false,
+            "title": "Allow Custom Workflows",
+            "type": "boolean"
+          },
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "bearer_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bearer Token"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "webhook_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Secret"
+          }
+        },
+        "title": "WorkspaceGpuEndpointRequest",
+        "type": "object"
+      },
+      "WorkspaceGpuEndpointResponse": {
+        "properties": {
+          "allow_custom_workflows": {
+            "title": "Allow Custom Workflows",
+            "type": "boolean"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "bearer_hint": {
+            "title": "Bearer Hint",
+            "type": "string"
+          },
+          "bearer_set": {
+            "title": "Bearer Set",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "base_url",
+          "enabled",
+          "allow_custom_workflows",
+          "bearer_set",
+          "bearer_hint"
+        ],
+        "title": "WorkspaceGpuEndpointResponse",
         "type": "object"
       },
       "WorkspaceKeptModel": {
@@ -44827,6 +45034,66 @@
         ]
       }
     },
+    "/api/v1/site/gpu-setup": {
+      "get": {
+        "operationId": "get_site_gpu_setup_api_v1_site_gpu_setup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteGpuSetupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Site Gpu Setup",
+        "tags": [
+          "gpu"
+        ]
+      },
+      "put": {
+        "operationId": "put_site_gpu_setup_api_v1_site_gpu_setup_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteGpuSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteGpuSetupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Site Gpu Setup",
+        "tags": [
+          "gpu"
+        ]
+      }
+    },
     "/api/v1/site/search-providers": {
       "get": {
         "operationId": "list_search_providers_api_v1_site_search_providers_get",
@@ -45109,6 +45376,98 @@
         "summary": "Get Workspace",
         "tags": [
           "tenancy"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/gpu-endpoint": {
+      "get": {
+        "operationId": "get_workspace_gpu_endpoint_api_v1_workspaces__workspace_id__gpu_endpoint_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceGpuEndpointResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Workspace Gpu Endpoint",
+        "tags": [
+          "gpu"
+        ]
+      },
+      "put": {
+        "operationId": "put_workspace_gpu_endpoint_api_v1_workspaces__workspace_id__gpu_endpoint_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceGpuEndpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceGpuEndpointResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Workspace Gpu Endpoint",
+        "tags": [
+          "gpu"
         ]
       }
     },
