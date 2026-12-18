@@ -387,6 +387,42 @@ These IDs are retained for traceability from ADR-001. Identity and isolation wor
 - **QLT-004 · P1 — Accessibility:** keyboard and automated accessibility gates for core workspaces.
   - **Status:** Implemented 2026-10-17 (Phase 7; `e2e/accessibility-sweep.spec.ts`, axe in component tests, keyboard-only browser tests).
 
+## Agent harness, inline collaboration, and encrypted cloud storage (Wave 1, Proposed)
+
+Added 2026-12-18 ([ADR-026](decisions/026-encrypted-r2-object-storage.md), [ADR-027](decisions/027-agent-harness-comments-and-research.md), [`wave-1-agent-harness-todo.md`](wave-1-agent-harness-todo.md)).
+
+- **STR-001 · P2 — Encrypted Cloudflare R2 object store:** client-side chunked AES-256-GCM envelope encryption (`object_envelopes`), AAD tenant binding, `make rekey` DEK rewrapping, and zero-KEK presigned transfer descriptors with local-HTTP fallback.
+  - **Status:** Proposed (ADR-026, Wave 1A). Not built.
+- **HAR-001 · P2 — Internal `AgentToolRegistry` and bounded tool loop:** promote `mcp_tools.py` into a shared internal tool registry, add `search_passages`/`impact_preview`/`run_checks`/`propose_prose_patch`, extend `AIGateway` with bounded tool calling + compaction + redacted `agent_run_events`, and wire verify-and-repair into drafting and God Hand.
+  - **Status:** Proposed (ADR-027, Wave 1B). Not built.
+- **HAR-002 · P2 — Unified inline comments and targeted diff patches:** polymorphic version/range-anchored comments and hunk diffs across Scenes, Source Texts, Plan Cards, and Entity descriptions, unifying AI/deterministic audit findings into one sidebar and routing canon-surface patches through `MutationSet`.
+  - **Status:** Proposed (ADR-027, Wave 1C). Not built.
+- **HAR-003 · P2 — Opt-in world-building web research (`ResearchPort`):** BYOK search APIs (Brave/Tavily/Exa) plus optional AI-provider native web search, SSRF-hardened `fetch_page`, query-only privacy boundary, cited `research_notes`, and permanent exclusion of `web_touched` proposals from `AST-EXP-015` auto-keep.
+  - **Status:** Proposed (ADR-027, Wave 1D). Not built.
+- **HAR-004 · P2 — Long-running autonomous What-If sandbox runs:** fork a dedicated What-If branch for multi-scene refactors, intake, and world-building passes under hard round/token caps and no-progress detection, preserving partial branch work on stop/cancel.
+  - **Status:** Proposed (ADR-027, Wave 1E). Not built.
+- **HAR-005 · P2 — Deterministic review bundler and parallel subagent audits:** partition prose/canon deltas into dependency-connected `ReviewUnit` bundles with free pre-spend preview and isolated read-only dimension subagents (`16-open-code-review-adaptation.md`).
+  - **Status:** Proposed (ADR-027, Wave 1F). Not built.
+- **HAR-006 · P2 — Independent falsifier/skeptic pass:** filter unsupported candidate audit findings against minimal cited canon/prose evidence before posting them as inline comments.
+  - **Status:** Proposed (ADR-027, Wave 1F). Not built.
+
+## Visual generation and LoRA microservice (Wave 2, Proposed)
+
+Added 2026-12-18 ([ADR-028](decisions/028-gpu-media-microservice-comfyui-lora.md), [`wave-2-gpu-media-todo.md`](wave-2-gpu-media-todo.md)). Depends on `STR-001` and integrates with `HAR-001`.
+
+- **VIS-001 · P2 — Visual generation ports, schema, and two-tier GPU routing:** `ImageGenerationPort` / `LoraTrainingPort` with deterministic fakes, project visual tables (`gpu_endpoints`, `visual_styles`, `lora_adapters`, `lora_datasets`, `visual_drafts`), optional quota-capped site GPU + per-workspace BYO GPU endpoint routing with SSRF guards.
+  - **Status:** Proposed (ADR-028, Wave 2A). Not built.
+- **VIS-002 · P2 — Standalone `gpu_service/` microservice:** monorepo-resident CUDA/Python inbound-push HTTP service wrapping ComfyUI + trainer subprocesses behind a serialized VRAM job queue, curated theme workflow catalog (`GET /v1/capabilities`), self-hosted-only custom workflow flag, and encrypted R2 transfers.
+  - **Status:** Proposed (ADR-028, Wave 2B). Not built.
+- **VIS-003 · P2 — Canon-grounded image generation and visual drafts:** branch/story-time/secrecy-aware visual prompt & reference assembly, mandatory `SubprocessImageProcessor` PNG metadata stripping, explainable visual context manifest, and Keep/Discard into `MediaAssetVersion`.
+  - **Status:** Proposed (ADR-028, Wave 2C). Not built.
+- **VIS-004 · P2 — Guided semi-automated LoRA training and time-scoped registry:** turnaround-sheet bootstrap → author frame curation & auto-drafted LoRA captions → `ai-toolkit`/`kohya_ss` training → 4-prompt validation grid → author activation with optional story-time and branch bounds.
+  - **Status:** Proposed (ADR-028, Wave 2D). Not built.
+- **VIS-005 · P2 — Multi-LoRA scene composition and visual continuity loop:** regional conditioning / multi-pass ComfyUI scene workflows preventing concept bleed, reference conditioning for minor props, and optional vision-consistency check + targeted inpaint-fix.
+  - **Status:** Proposed (ADR-028, Wave 2E). Not built.
+- **VIS-006 · P2 — Archive v5 portability, retention, and GPU runbooks:** archive format v5 exporting comments, research notes, visual styles, and LoRA recipes/manifests by default with opt-in `--include-loras` binary weights; retention cleanup and `plan/runbooks/gpu-media-service.md`.
+  - **Status:** Proposed (ADR-026, ADR-028, Wave 2F). Not built.
+
 ## Suggested first implementation sequence
 
 `FND-005A → FND-001 → FND-002 → FND-003 → FND-006 → FND-008 → IDN-001 → IDN-002 → IDN-003 → IDN-004 → IDN-005 → OSS-001 → OSS-003 → CAN-001 → CAN-002 → CAN-008 → QLT-001 → CON-001 → CON-002`
