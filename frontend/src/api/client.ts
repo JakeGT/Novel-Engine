@@ -145,7 +145,12 @@ export type DismissAsk = Omit<Schemas['DismissRequest'], 'applies'> & {
 export type SceneVersion = Schemas['backend__api__v1__studio__VersionModel']
 export type StudioJob = Schemas['JobModel']
 export type DraftEstimate = Schemas['backend__api__v1__studio__EstimateModel']
-export type DraftAsk = Schemas['DraftRequest']
+export type DraftAsk = Omit<Schemas['DraftRequest'], 'verify_and_repair'> & {
+  verify_and_repair?: boolean
+}
+export type AgentRunSummary = Schemas['AgentRunModel']
+export type AgentRunEvent = Schemas['AgentRunEventModel']
+export type AgentRunDetail = Schemas['AgentRunDetailModel']
 export type StoryAssistantSettings = Schemas['StoryAssistantSettingsModel']
 export type SetAssistantSettings = Schemas['SetAssistantSettingsRequest']
 export type WorkspaceLimits = Schemas['WorkspaceLimitsModel']
@@ -1098,6 +1103,11 @@ export const api = {
       headers: { ...branchHeaders(scope), 'Idempotency-Key': key },
       json: ask,
     }),
+  /** Redacted step traces for bounded internal agent runs (ADR-027). */
+  listAgentRuns: (scope: Scope, jobId?: string, limit = 20) =>
+    get<{ items: AgentRunSummary[] }>(scope, '/agent-runs', { job_id: jobId, limit }),
+  getAgentRun: (scope: Scope, runId: string) =>
+    get<AgentRunDetail>(scope, `/agent-runs/${id(runId)}`),
   /** Ask the assistant to check the scene's text, or one draft. */
   startReview: (scope: Scope, planId: string, draftId: string | null, passes?: CheckPass[]) =>
     send<StudioJob>(scope, 'POST', `/plan/${id(planId)}/studio/reviews`, {

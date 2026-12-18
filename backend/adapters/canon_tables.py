@@ -18,6 +18,9 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     "embedding_vectors",
     # Client-side encryption envelopes for R2-stored project objects (ADR-026).
     "object_envelopes",
+    # Bounded internal agent harness runs and redacted step events (ADR-027).
+    "agent_run_events",
+    "agent_runs",
     # The story's ready views (QRY-001): derived, purged with the story, never archived.
     "read_models",
     "archive_imports",

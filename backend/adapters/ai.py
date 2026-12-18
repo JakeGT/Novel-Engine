@@ -17,6 +17,7 @@ from backend.adapters.connector_transport import (
     http_impl,
 )
 from backend.core.logging import log_event
+from backend.domain.agent_harness import ToolCallRequest, ToolTurnResponse
 from backend.domain.connector import MY_COMPUTER, parse_device_address
 from backend.domain.providers import ProviderSpec, StructuredMode, request_model, spec_for_base_url
 from backend.ports import (
@@ -704,6 +705,186 @@ class OpenAIGateway:
             # The text is the model's writing about the author's story: not logged, not surfaced.
             raise AIInvalidOutputError("provider returned JSON of the wrong shape") from error
         return parsed, response
+
+    async def generate_tool_turn(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: Sequence[dict[str, Any]],
+        max_tokens: int = 2048,
+        model: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+    ) -> ToolTurnResponse:
+        from openai import BadRequestError, OpenAIError
+        from pydantic import BaseModel, Field
+
+        class _PromptedCall(BaseModel):
+            name: str
+            arguments: dict[str, Any] = Field(default_factory=dict)
+
+        class _PromptedToolTurn(BaseModel):
+            reply: str = ""
+            tool_calls: list[_PromptedCall] = Field(default_factory=list)
+
+        resolved_model = request_model() or model or self._default_model
+        spec = spec_for_base_url(base_url or self._base_url)
+        force_prompted = parse_device_address(base_url) is not None or (
+            spec is not None and spec.structured is StructuredMode.PROMPTED
+        )
+        await self.refresh_capabilities(base_url=base_url, model=resolved_model)
+        capabilities = self.capabilities(base_url=base_url, model=resolved_model)
+        if not capabilities.structured_output:
+            force_prompted = True
+
+        start = time.perf_counter()
+        per_call_client: Any = None
+        if api_key or base_url:
+            per_call_client = self._build_client(api_key, base_url)
+            client = per_call_client
+        else:
+            client = self.client
+
+        used_fallback = False
+
+        def _prompted_messages() -> list[dict[str, str]]:
+            lines: list[dict[str, str]] = []
+            if tools:
+                catalog = json.dumps(list(tools), ensure_ascii=False)
+                lines.append(
+                    {
+                        "role": "system",
+                        "content": (
+                            "You may request tools by filling tool_calls with exact tool names "
+                            "and JSON arguments, or answer directly in reply with empty tool_calls. "
+                            f"Available tools: {catalog}"
+                        ),
+                    }
+                )
+            for msg in messages:
+                role = str(msg.get("role") or "user")
+                if role == "tool":
+                    role = "user"
+                    content = f"Tool result ({msg.get('name', 'tool')}): {msg.get('content', '')}"
+                else:
+                    content = str(msg.get("content") or "")
+                    if msg.get("tool_calls"):
+                        content = (
+                            f"{content}\nRequested tools: "
+                            f"{json.dumps(msg['tool_calls'], ensure_ascii=False)}"
+                        ).strip()
+                lines.append({"role": role, "content": content})
+            return lines
+
+        try:
+            if not tools or not force_prompted:
+                try:
+                    kwargs: dict[str, Any] = {
+                        "model": resolved_model,
+                        "messages": messages,
+                        "max_tokens": max_tokens,
+                    }
+                    if tools:
+                        kwargs["tools"] = list(tools)
+                    response = await client.chat.completions.create(**kwargs)
+                    choice = response.choices[0] if response.choices else None
+                    msg = choice.message if choice is not None else None
+                    raw_calls = list(getattr(msg, "tool_calls", None) or ())
+                    parsed_calls: list[ToolCallRequest] = []
+                    for idx, tc in enumerate(raw_calls):
+                        fn = getattr(tc, "function", None)
+                        if fn is None:
+                            continue
+                        raw_args = getattr(fn, "arguments", "{}") or "{}"
+                        try:
+                            args_obj = (
+                                json.loads(raw_args)
+                                if isinstance(raw_args, str)
+                                else dict(raw_args)
+                            )
+                        except (ValueError, TypeError):
+                            args_obj = {}
+                        parsed_calls.append(
+                            ToolCallRequest(
+                                id=str(getattr(tc, "id", None) or f"call_{idx + 1}"),
+                                name=str(getattr(fn, "name", "")),
+                                arguments=args_obj if isinstance(args_obj, dict) else {},
+                            )
+                        )
+                    text = str(getattr(msg, "content", None) or "")
+                    usage_model = usage_from(getattr(response, "usage", None))
+                    log_event(
+                        logger,
+                        "ai.generate_tool_turn",
+                        model=resolved_model,
+                        duration_ms=round((time.perf_counter() - start) * 1000, 3),
+                        tools=len(tools),
+                        calls=len(parsed_calls),
+                        prompt_tokens=usage_model.prompt_tokens,
+                        completion_tokens=usage_model.completion_tokens,
+                        fallback=False,
+                    )
+                    return ToolTurnResponse(
+                        text=text,
+                        tool_calls=tuple(parsed_calls),
+                        model=resolved_model,
+                        prompt_tokens=usage_model.prompt_tokens,
+                        completion_tokens=usage_model.completion_tokens,
+                        cached_prompt_tokens=usage_model.cached_prompt_tokens,
+                        cost_usd=usage_model.cost_usd,
+                        used_prompted_fallback=False,
+                    )
+                except BadRequestError:
+                    if not tools:
+                        raise
+                    used_fallback = True
+            else:
+                used_fallback = True
+
+            parsed, response = await self._prompted(
+                client, resolved_model, _prompted_messages(), _PromptedToolTurn
+            )
+            usage_model = usage_from(getattr(response, "usage", None))
+            calls = tuple(
+                ToolCallRequest(id=f"call_{i + 1}", name=c.name, arguments=dict(c.arguments))
+                for i, c in enumerate(parsed.tool_calls)
+            )
+            log_event(
+                logger,
+                "ai.generate_tool_turn",
+                model=resolved_model,
+                duration_ms=round((time.perf_counter() - start) * 1000, 3),
+                tools=len(tools),
+                calls=len(calls),
+                prompt_tokens=usage_model.prompt_tokens,
+                completion_tokens=usage_model.completion_tokens,
+                fallback=used_fallback,
+            )
+            return ToolTurnResponse(
+                text=str(parsed.reply or ""),
+                tool_calls=calls,
+                model=resolved_model,
+                prompt_tokens=usage_model.prompt_tokens,
+                completion_tokens=usage_model.completion_tokens,
+                cached_prompt_tokens=usage_model.cached_prompt_tokens,
+                cost_usd=usage_model.cost_usd,
+                used_prompted_fallback=used_fallback,
+            )
+        except (OpenAIError, http_impl.TransportError) as error:
+            log_event(
+                logger,
+                "ai.generate_tool_turn.error",
+                level=logging.WARNING,
+                model=resolved_model,
+                duration_ms=round((time.perf_counter() - start) * 1000, 3),
+                error_type=type(error).__name__,
+            )
+            if (failure := device_failure(error)) is not None:
+                raise failure from None
+            raise AIProviderError("model provider request failed") from error
+        finally:
+            if per_call_client is not None:
+                await per_call_client.close()
 
     async def list_models(self, *, api_key: str, base_url: str) -> list[str]:
         """The model names this key can use, as the provider reports them."""

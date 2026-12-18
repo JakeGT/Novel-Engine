@@ -130,6 +130,13 @@ ASSISTANT_RULES: tuple[Rule, ...] = (
         "AND later.source_id = v.source_id AND later.number > v.number "
         f"WHERE {_same('v')} AND v.id = t.target_id AND later.created_at < {_CUTOFF}))",
     ),
+    Rule(
+        "finished_agent_runs",
+        "finished assistant step traces",
+        "agent_runs",
+        "t.status NOT IN ('queued', 'running') "
+        f"AND COALESCE(t.finished_at, t.created_at) < {_CUTOFF}",
+    ),
 )
 
 RULES: tuple[Rule, ...] = EXPIRED_RULES + ASSISTANT_RULES

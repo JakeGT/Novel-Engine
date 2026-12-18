@@ -159,6 +159,10 @@ class Container:
     # Client-side encrypted R2 object metadata and GPU transfer descriptors (ADR-026).
     object_envelopes: Any = None
     object_transfers: Any = None
+    # Bounded internal agent harness (ADR-027).
+    agent_run_store: Any = None
+    agent_tools: Any = None
+    agent_runtime: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -996,5 +1000,13 @@ def build_container(settings: Settings | None = None) -> Container:
         corrections=PostgresCorrectionPlanStore(database.session_factory),
         model=resolved.AI_MODEL,
         notices=PostgresNoticeStore(database.session_factory),
+    )
+    from backend.adapters.agent_run_store import PostgresAgentRunStore
+    from backend.services.agent_harness_wiring import wire_agent_harness
+
+    wire_agent_harness(
+        container,
+        run_store=PostgresAgentRunStore(database.session_factory),
+        model=resolved.AI_MODEL,
     )
     return container

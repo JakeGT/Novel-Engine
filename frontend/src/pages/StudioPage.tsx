@@ -60,6 +60,7 @@ import { fullDate, timeAgo } from '../lib/time'
 import { useWorkingWhatIf } from '../lib/whatif'
 import { plural } from '../lib/words'
 import { entryPath, scopedKey, useEntries, useProject } from '../project'
+import { AgentTrace } from '../components/AgentTrace'
 
 type View = 'text' | string
 
@@ -216,7 +217,12 @@ export function StudioPage() {
       api.startDraft(
         scope,
         planId,
-        { variants: choices.variants, words: choices.words, direction: choices.direction.trim() },
+        {
+          variants: choices.variants,
+          words: choices.words,
+          direction: choices.direction.trim(),
+          ...(choices.verify_and_repair ? { verify_and_repair: true } : {}),
+        },
         requestKey.current,
       ),
     onSuccess: (started) => {
@@ -501,6 +507,7 @@ export function StudioPage() {
             onDismiss={() => setDismissed((list) => [...list, outcomeJob.id])}
           />
         )}
+        <AgentTrace jobId={current?.id ?? outcomeJob?.id ?? null} />
         <ErrorNotice error={job.error} prefix="Could not see how the work is going" />
 
         {picturesOpen && canWrite && (

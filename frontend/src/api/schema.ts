@@ -952,6 +952,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/agent-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Runs
+         * @description List redacted agent run traces for a story.
+         */
+        get: operations["list_agent_runs_api_v1_projects__project_id__agent_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/agent-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Run
+         * @description Fetch one redacted agent run and its ordered plain-language step events.
+         */
+        get: operations["get_agent_run_api_v1_projects__project_id__agent_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/archive/export": {
         parameters: {
             query?: never;
@@ -6095,6 +6135,111 @@ export interface components {
             /** Words */
             words: string;
         };
+        /** AgentRunDetailModel */
+        AgentRunDetailModel: {
+            /** Branch Id */
+            branch_id?: string | null;
+            /** Completion Tokens */
+            completion_tokens: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Code */
+            error_code?: string | null;
+            /** Events */
+            events: components["schemas"]["AgentRunEventModel"][];
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id?: string | null;
+            /** Mode */
+            mode: string;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Rounds Used */
+            rounds_used: number;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+            /** Target Id */
+            target_id?: string | null;
+            /** Target Kind */
+            target_kind?: string | null;
+            /** Tool Calls Used */
+            tool_calls_used: number;
+            /** Web Touched */
+            web_touched: boolean;
+        };
+        /** AgentRunEventModel */
+        AgentRunEventModel: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Outcome */
+            outcome: string;
+            /** Seq */
+            seq: number;
+            /** Tokens Delta */
+            tokens_delta: number;
+        };
+        /** AgentRunListModel */
+        AgentRunListModel: {
+            /** Items */
+            items: components["schemas"]["AgentRunModel"][];
+        };
+        /** AgentRunModel */
+        AgentRunModel: {
+            /** Branch Id */
+            branch_id?: string | null;
+            /** Completion Tokens */
+            completion_tokens: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Code */
+            error_code?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id?: string | null;
+            /** Mode */
+            mode: string;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Rounds Used */
+            rounds_used: number;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+            /** Target Id */
+            target_id?: string | null;
+            /** Target Kind */
+            target_kind?: string | null;
+            /** Tool Calls Used */
+            tool_calls_used: number;
+            /** Web Touched */
+            web_touched: boolean;
+        };
         /** AiChoiceModel */
         AiChoiceModel: {
             /** Chosen */
@@ -8366,6 +8511,11 @@ export interface components {
              * @default 1
              */
             variants: number;
+            /**
+             * Verify And Repair
+             * @default false
+             */
+            verify_and_repair: boolean;
             /**
              * Words
              * @default 800
@@ -15717,6 +15867,72 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_agent_runs_api_v1_projects__project_id__agent_runs_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_run_api_v1_projects__project_id__agent_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunDetailModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from backend.domain.agent_harness import ToolTurnResponse
 from backend.domain.archive import ArchiveImport, ImportStatus
 from backend.domain.canon.assertions import Belief, Fact
 from backend.domain.canon.entities import CanonEntity
@@ -521,6 +522,20 @@ class AIGateway(Protocol):
         streams (SCN-002); a route that does not (a computer through the connector) gives
         the whole answer at once and never calls it. Whatever it raises stops the answer
         and closes the connection. The whole answer is returned either way."""
+        ...
+
+    async def generate_tool_turn(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: Sequence[dict[str, Any]],
+        max_tokens: int = 2048,
+        model: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+    ) -> ToolTurnResponse:
+        """One bounded tool-calling turn (ADR-027). Providers without native tool
+        support fall back to prompted JSON output."""
         ...
 
     async def list_models(self, *, api_key: str, base_url: str) -> list[str]: ...

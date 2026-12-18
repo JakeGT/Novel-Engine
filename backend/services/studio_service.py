@@ -320,6 +320,8 @@ class StudioService:
         # Drafts while they are written, for the studio to show (SCN-002); None writes
         # each draft whole, as before.
         self.streams: Any = None
+        # Bounded internal agent harness for optional verify-and-repair drafts (ADR-027).
+        self.agent_runtime: Any = None
         # Deep audits of a part of the story, built on these checks (CON-011).
         from backend.services.story_audit import StoryAudit
 
@@ -1140,6 +1142,7 @@ class StudioService:
         direction: str = "",
         idempotency_key: str = "",
         confirmed_tokens: int | None = None,
+        verify_and_repair: bool = False,
     ) -> Job:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         await self._scene(scope, workspace_id, project_id, plan_id)
@@ -1236,6 +1239,7 @@ class StudioService:
                     # The route and pictures the author agreed to send (CTX-013): the
                     # draft stops as it runs if it would send others, or elsewhere.
                     **agreed,
+                    **({"verify_and_repair": True} if verify_and_repair else {}),
                 },
                 idempotency_key=idempotency_key,
             ),
@@ -1780,19 +1784,88 @@ class StudioService:
                 else None
             )
             try:
-                if writer is not None:
+                if writer is not None and not payload.get("verify_and_repair"):
                     await writer.begin()
-                async with ctx.holding():
-                    response = await self._ai.generate_text(
-                        messages=messages,
-                        max_tokens=max(400, int(words * TOKENS_PER_WORD * 1.6)),
-                        model=self._model,
-                        api_key=api_key,
-                        base_url=base_url,
-                        **({"images": images} if images else {}),
-                        **({"on_text": writer.add} if writer is not None else {}),
+                agent_run_id: str | None = None
+                if payload.get("verify_and_repair") and self.agent_runtime is not None:
+                    from backend.domain.agent_harness import AgentBudget, AgentRunMode
+                    from backend.domain.rules import RuleStatus, violations
+                    from backend.ports import TextResponse
+
+                    async def _verify_draft(text_value: str) -> list[str]:
+                        found_issues: list[str] = []
+                        cleaned = clean_draft(text_value)
+                        if not cleaned or len(cleaned.split()) < 10:
+                            found_issues.append("Write a complete scene draft with real prose.")
+                        rules_svc = getattr(self._context, "_rules", None)
+                        if rules_svc is not None:
+                            try:
+                                readings = await rules_svc.rules(scope, workspace_id, project_id)
+                                for reading in readings:
+                                    if reading.rule.status is not RuleStatus.ON:
+                                        continue
+                                    for v in violations(
+                                        reading.rule.id,
+                                        reading.rule.body,
+                                        await rules_svc.world(
+                                            workspace_id, project_id, [reading.rule.body]
+                                        ),
+                                    ):
+                                        if v.entity_name and v.entity_name in cleaned:
+                                            found_issues.append(
+                                                f"Double-check story rule “{reading.rule.title}” for {v.entity_name}."
+                                            )
+                            except Exception:  # noqa: BLE001 - deterministic hint best-effort
+                                pass
+                        return found_issues
+
+                    async with ctx.holding():
+                        outcome = await self.agent_runtime.run(
+                            scope,
+                            mode=AgentRunMode.VERIFY_REPAIR,
+                            system_prompt=messages[0]["content"],
+                            user_prompt="\n\n".join(m["content"] for m in messages[1:]),
+                            branch_id=payload.get("branch_id"),
+                            target_kind="scene",
+                            target_id=payload["plan_id"],
+                            job_id=job.id,
+                            budget=AgentBudget(
+                                max_rounds=4,
+                                max_repair_cycles=2,
+                                max_tokens=max(8000, per_draft * 4),
+                                max_tool_calls=8,
+                            ),
+                            max_tokens_per_turn=max(400, int(words * TOKENS_PER_WORD * 1.6)),
+                            verify_fn=_verify_draft,
+                            is_cancelled=lambda: (
+                                ctx.is_cancelled()
+                                if hasattr(ctx, "is_cancelled")
+                                else asyncio.sleep(0, result=False)
+                            ),
+                            on_step=ctx.step,
+                        )
+                    agent_run_id = outcome.run.id
+                    response = TextResponse(
+                        text=outcome.text,
+                        model=self._model or "agent",
+                        usage=AIUsage(
+                            prompt_tokens=outcome.run.prompt_tokens,
+                            completion_tokens=outcome.run.completion_tokens,
+                        ),
+                        usage_reported=True,
                     )
-                if writer is not None:
+                else:
+                    async with ctx.holding():
+                        response = await self._ai.generate_text(
+                            messages=messages,
+                            max_tokens=max(400, int(words * TOKENS_PER_WORD * 1.6)),
+                            model=self._model,
+                            api_key=api_key,
+                            base_url=base_url,
+                            **({"images": images} if images else {}),
+                            **({"on_text": writer.add} if writer is not None else {}),
+                        )
+                if writer is not None and agent_run_id is None:
                     await writer.flush()
             except BaseException:
                 if writer is not None and writer.written:
@@ -1825,7 +1898,8 @@ class StudioService:
                         completion_tokens=math.ceil(len(response.text.split()) * TOKENS_PER_WORD),
                     ),
                 )
-            await sink(response.usage, response.model, idempotency_key=call_key(number))
+            if agent_run_id is None:
+                await sink(response.usage, response.model, idempotency_key=call_key(number))
             await ctx.used(
                 response.usage.prompt_tokens,
                 response.usage.completion_tokens,
@@ -1854,14 +1928,17 @@ class StudioService:
                     created_at=job.created_at,
                 )
             )
-            if writer is not None:
+            if writer is not None and agent_run_id is None:
                 # The draft is stored whole: its passing copy is cleared.
                 await writer.end()
             made += 1
         # A stop asked for while the last draft was being written still counts.
         await ctx.step("Finishing", 98)
         log_event(logger, "studio.drafted", drafts=made, prompt_version=DRAFT_PROMPT_VERSION)
-        return {"drafts": len(done) + made, "manifest_id": manifest_id}
+        result: dict[str, Any] = {"drafts": len(done) + made, "manifest_id": manifest_id}
+        if locals().get("agent_run_id"):
+            result["agent_run_id"] = locals()["agent_run_id"]
+        return result
 
     async def _end_streams(self, job: Job) -> None:
         """The work stopped or failed: no words of an unfinished draft are kept. Only the
