@@ -156,6 +156,8 @@ export type InlineComment = Schemas['InlineCommentModel']
 export type CommentReply = Schemas['CommentReplyModel']
 export type InlinePatch = Schemas['InlinePatchModel']
 export type CommentThread = Schemas['CommentThreadModel']
+export type ResearchHit = Schemas['ResearchHitModel']
+export type ResearchNote = Schemas['ResearchNoteModel']
 export type StoryAssistantSettings = Schemas['StoryAssistantSettingsModel']
 export type SetAssistantSettings = Schemas['SetAssistantSettingsRequest']
 export type WorkspaceLimits = Schemas['WorkspaceLimitsModel']
@@ -1142,6 +1144,32 @@ export const api = {
     send<InlinePatch>(scope, 'POST', `/comments/patches/${id(patchId)}/accept`),
   rejectPatch: (scope: Scope, patchId: string) =>
     send<InlinePatch>(scope, 'POST', `/comments/patches/${id(patchId)}/reject`),
+  /** Opt-in world-building web research and cited notes (ADR-027). */
+  getWorkspaceResearch: (workspaceId: string) =>
+    request<Schemas['WorkspaceResearchSettingsModel']>(
+      `/api/v1/workspaces/${id(workspaceId)}/research`,
+      { method: 'GET', workspaceId },
+    ),
+  setWorkspaceResearch: (
+    workspaceId: string,
+    body: Schemas['UpdateWorkspaceResearchRequest'],
+  ) =>
+    request<Schemas['WorkspaceResearchSettingsModel']>(
+      `/api/v1/workspaces/${id(workspaceId)}/research`,
+      { method: 'PUT', workspaceId, json: body },
+    ),
+  getProjectResearchSettings: (scope: Scope) =>
+    get<{ enabled: boolean }>(scope, '/research/settings'),
+  setProjectResearchSettings: (scope: Scope, enabled: boolean) =>
+    send<{ enabled: boolean }>(scope, 'PUT', '/research/settings', { enabled }),
+  searchResearch: (scope: Scope, query: string, limit = 5) =>
+    send<{ query: string; hits: ResearchHit[] }>(scope, 'POST', '/research/search', { query, limit }),
+  listResearchNotes: (scope: Scope, limit = 50) =>
+    get<{ items: ResearchNote[] }>(scope, '/research/notes', { limit }),
+  saveResearchNote: (scope: Scope, body: Schemas['SaveResearchNoteRequest']) =>
+    send<ResearchNote>(scope, 'POST', '/research/notes', body),
+  deleteResearchNote: (scope: Scope, noteId: string) =>
+    send<void>(scope, 'DELETE', `/research/notes/${id(noteId)}`),
   /** Ask the assistant to check the scene's text, or one draft. */
   startReview: (scope: Scope, planId: string, draftId: string | null, passes?: CheckPass[]) =>
     send<StudioJob>(scope, 'POST', `/plan/${id(planId)}/studio/reviews`, {

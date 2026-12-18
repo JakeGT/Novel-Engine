@@ -6,6 +6,7 @@ import { ActivityPanel } from '../components/ActivityPanel'
 import { ArchiveEntry } from '../components/ArchiveEntry'
 import { EntryImpact } from '../components/ChangeImpact'
 import { CommentsDrawer } from '../components/InlineComments'
+import { ResearchDrawer } from '../components/ResearchPanel'
 import { CharacterArcs } from '../components/ArcPath'
 import { EntityForm } from '../components/EntityForm'
 import { EntryImportance } from '../components/EntryImportance'
@@ -310,6 +311,7 @@ export function EntryPage() {
             targetId={entity.id}
             onApplied={() => void client.invalidateQueries({ queryKey: scopedKey(scope, 'entity', entity.id) })}
           />
+          <ResearchDrawer targetKind="entity" targetId={entity.id} />
 
           {/* Kept well away from Edit: an entry is archived deliberately, not by a slip. */}
           {editable && (

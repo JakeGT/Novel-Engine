@@ -1,4 +1,4 @@
-"""Shared wiring helper for the bounded agent harness and inline comments (ADR-027)."""
+"""Shared wiring helper for the bounded agent harness, inline comments, and research (ADR-027)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ def wire_agent_harness(
     *,
     run_store: Any,
     comment_store: Any = None,
+    research_store: Any = None,
+    research_adapter: Any = None,
     model: str | None = None,
 ) -> None:
     container.agent_run_store = run_store
@@ -47,6 +49,24 @@ def wire_agent_harness(
             tenancy=getattr(container, "tenancy_service", None),
             local_mode=not container.settings.is_hosted,
         )
+
+    if research_store is not None and research_adapter is not None:
+        from backend.services.research_service import ResearchService, register_research_tools
+
+        container.research_store = research_store
+        container.research_service = ResearchService(
+            store=research_store,
+            adapter=research_adapter,
+            mutations=container.mutation_service,
+            reader=container.canon_repository,
+            journal=container.journal,
+            tenancy=getattr(container, "tenancy_service", None),
+            local_mode=not container.settings.is_hosted,
+        )
+        register_research_tools(container.agent_tools, container.research_service)
+        purge = getattr(container, "workspace_purge", None)
+        if purge is not None and hasattr(purge, "attach_research"):
+            purge.attach_research(research_store)
 
 
 __all__ = ["wire_agent_harness"]

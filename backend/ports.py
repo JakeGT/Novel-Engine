@@ -555,6 +555,17 @@ class AIGateway(Protocol):
 
 
 @runtime_checkable
+class ResearchPort(Protocol):
+    """Opt-in external web search and SSRF-guarded page fetch boundary (ADR-027)."""
+
+    async def search(
+        self, *, provider: str, query: str, api_key: str, limit: int = 5
+    ) -> list[Any]: ...
+
+    async def fetch_page(self, url: str, *, max_bytes: int = 512 * 1024) -> Any: ...
+
+
+@runtime_checkable
 class ArtifactStore(Protocol):
     """Debug artifact store (text payloads). Product object storage is the ObjectStorePort."""
 

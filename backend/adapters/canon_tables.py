@@ -25,6 +25,9 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     "inline_patches",
     "comment_replies",
     "inline_comments",
+    # Opt-in web research settings and cited notes (ADR-027).
+    "research_notes",
+    "project_research_settings",
     # The story's ready views (QRY-001): derived, purged with the story, never archived.
     "read_models",
     "archive_imports",

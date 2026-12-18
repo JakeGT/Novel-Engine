@@ -4723,6 +4723,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/research/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Research Notes */
+        get: operations["list_research_notes_api_v1_projects__project_id__research_notes_get"];
+        put?: never;
+        /** Save Research Note */
+        post: operations["save_research_note_api_v1_projects__project_id__research_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/research/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Research Note */
+        delete: operations["delete_research_note_api_v1_projects__project_id__research_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/research/notes/{note_id}/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suggest From Research Note */
+        post: operations["suggest_from_research_note_api_v1_projects__project_id__research_notes__note_id__suggest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/research/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search Research */
+        post: operations["search_research_api_v1_projects__project_id__research_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/research/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project Research Settings */
+        get: operations["get_project_research_settings_api_v1_projects__project_id__research_settings_get"];
+        /** Set Project Research Settings */
+        put: operations["set_project_research_settings_api_v1_projects__project_id__research_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/reverts": {
         parameters: {
             query?: never;
@@ -5961,6 +6048,24 @@ export interface paths {
         post?: never;
         /** Delete Project */
         delete: operations["delete_project_api_v1_workspaces__workspace_id__projects__project_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workspace Research */
+        get: operations["get_workspace_research_api_v1_workspaces__workspace_id__research_get"];
+        /** Set Workspace Research */
+        put: operations["set_workspace_research_api_v1_workspaces__workspace_id__research_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -11271,6 +11376,11 @@ export interface components {
             /** Workspace Id */
             workspace_id: string;
         };
+        /** ProjectResearchToggleModel */
+        ProjectResearchToggleModel: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /**
          * PromiseModel
          * @description A thread opened or a fact hinted: something the reader is owed (STY-007).
@@ -11666,6 +11776,74 @@ export interface components {
         ReplyCommentRequest: {
             /** Body */
             body: string;
+        };
+        /** ResearchHitModel */
+        ResearchHitModel: {
+            /**
+             * Provider
+             * @default
+             */
+            provider: string;
+            /** Snippet */
+            snippet: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** ResearchNoteListModel */
+        ResearchNoteListModel: {
+            /** Items */
+            items: components["schemas"]["ResearchNoteModel"][];
+        };
+        /** ResearchNoteModel */
+        ResearchNoteModel: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Excerpt */
+            excerpt: string;
+            /** Id */
+            id: string;
+            /**
+             * Provider
+             * @default
+             */
+            provider: string;
+            /** Query */
+            query: string;
+            /** Target Id */
+            target_id?: string | null;
+            /** Target Kind */
+            target_kind?: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * ResearchProvider
+         * @enum {string}
+         */
+        ResearchProvider: "none" | "brave" | "tavily" | "exa" | "native";
+        /** ResearchSearchRequest */
+        ResearchSearchRequest: {
+            /**
+             * Limit
+             * @default 5
+             */
+            limit: number;
+            /** Query */
+            query: string;
+        };
+        /** ResearchSearchResponse */
+        ResearchSearchResponse: {
+            /** Hits */
+            hits: components["schemas"]["ResearchHitModel"][];
+            /** Query */
+            query: string;
         };
         /**
          * RestoreEntityOp
@@ -12255,6 +12433,29 @@ export interface components {
             base_version_id?: string | null;
             /** Content */
             content: string;
+        };
+        /** SaveResearchNoteRequest */
+        SaveResearchNoteRequest: {
+            /** Excerpt */
+            excerpt: string;
+            /**
+             * Provider
+             * @default
+             */
+            provider: string;
+            /** Query */
+            query: string;
+            /** Target Id */
+            target_id?: string | null;
+            /** Target Kind */
+            target_kind?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Url */
+            url: string;
         };
         /** SaveSearchSetupModel */
         SaveSearchSetupModel: {
@@ -13185,6 +13386,25 @@ export interface components {
             /** Words */
             words: number;
         };
+        /** SuggestFromNoteRequest */
+        SuggestFromNoteRequest: {
+            /** Entity Name */
+            entity_name: string;
+            /**
+             * Entity Type
+             * @default Object
+             */
+            entity_type: string;
+        };
+        /** SuggestFromNoteResponse */
+        SuggestFromNoteResponse: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Status */
+            status: string;
+            /** Via */
+            via: string;
+        };
         /** SuggestionRunListModel */
         SuggestionRunListModel: {
             /** Items */
@@ -13556,6 +13776,17 @@ export interface components {
             summary?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** UpdateWorkspaceResearchRequest */
+        UpdateWorkspaceResearchRequest: {
+            /**
+             * Allow Native Search
+             * @default false
+             */
+            allow_native_search: boolean;
+            /** Api Key */
+            api_key?: string | null;
+            provider: components["schemas"]["ResearchProvider"];
         };
         /** UploadFinishedModel */
         UploadFinishedModel: {
@@ -14045,6 +14276,24 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WorkspaceResearchSettingsModel */
+        WorkspaceResearchSettingsModel: {
+            /** Allow Native Search */
+            allow_native_search: boolean;
+            /** Has Key */
+            has_key: boolean;
+            /**
+             * Key Hint
+             * @default
+             */
+            key_hint: string;
+            provider: components["schemas"]["ResearchProvider"];
             /**
              * Updated At
              * Format: date-time
@@ -23843,6 +24092,241 @@ export interface operations {
             };
         };
     };
+    list_research_notes_api_v1_projects__project_id__research_notes_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchNoteListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_research_note_api_v1_projects__project_id__research_notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveResearchNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchNoteModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_research_note_api_v1_projects__project_id__research_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_from_research_note_api_v1_projects__project_id__research_notes__note_id__suggest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestFromNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestFromNoteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_research_api_v1_projects__project_id__research_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_research_settings_api_v1_projects__project_id__research_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResearchToggleModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_project_research_settings_api_v1_projects__project_id__research_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectResearchToggleModel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResearchToggleModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     commit_revert_api_v1_projects__project_id__reverts_post: {
         parameters: {
             query?: never;
@@ -26551,6 +27035,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workspace_research_api_v1_workspaces__workspace_id__research_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceResearchSettingsModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_workspace_research_api_v1_workspaces__workspace_id__research_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkspaceResearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceResearchSettingsModel"];
+                };
             };
             /** @description Validation Error */
             422: {

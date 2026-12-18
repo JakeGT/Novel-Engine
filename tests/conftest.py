@@ -720,12 +720,16 @@ def _build_fake_container(settings, tmp_path):
     )
     from backend.adapters.agent_run_store import InMemoryAgentRunStore
     from backend.adapters.comment_store import InMemoryCommentStore
+    from backend.adapters.research import InMemoryResearchStore
     from backend.services.agent_harness_wiring import wire_agent_harness
+    from tests.research_doubles import FakeResearchAdapter
 
     wire_agent_harness(
         container,
         run_store=InMemoryAgentRunStore(),
         comment_store=InMemoryCommentStore(),
+        research_store=InMemoryResearchStore(),
+        research_adapter=FakeResearchAdapter(),
     )
     return container
 

@@ -165,6 +165,8 @@ class Container:
     agent_runtime: Any = None
     comment_store: Any = None
     comment_service: Any = None
+    research_store: Any = None
+    research_service: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1005,12 +1007,20 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     from backend.adapters.agent_run_store import PostgresAgentRunStore
     from backend.adapters.comment_store import PostgresCommentStore
+    from backend.adapters.research import HttpResearchAdapter, PostgresResearchStore
     from backend.services.agent_harness_wiring import wire_agent_harness
 
     wire_agent_harness(
         container,
         run_store=PostgresAgentRunStore(database.session_factory),
         comment_store=PostgresCommentStore(database.session_factory),
+        research_store=PostgresResearchStore(
+            database.session_factory,
+            kek=resolved.CREDENTIAL_KEK,
+            kek_version=resolved.CREDENTIAL_KEK_VERSION,
+            previous_keks=resolved.previous_credential_keks,
+        ),
+        research_adapter=HttpResearchAdapter(),
         model=resolved.AI_MODEL,
     )
     return container

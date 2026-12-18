@@ -49,6 +49,7 @@ VIA_SESSION = "session"
 VIA_CLIENT = "client"
 VIA_TEXT = "text"
 VIA_PREMISE = "premise"
+VIA_WEB = "web"
 
 # How a suggestion was decided, as ``delegation_records.how`` says it.
 HOW_BY_HAND = "by_hand"
@@ -343,6 +344,11 @@ def decide(
             "premise",
             "It was suggested from your premise, the start of your story: it waits for you.",
         )
+    if proposal.via == VIA_WEB:
+        return Refusal(
+            "web_touched",
+            "It used web research, so you always review it yourself.",
+        )
     if proposal.via != VIA_SESSION:
         # Connected assistants only ever suggest (QRY-003, ADR-024): never kept for you.
         return Refusal(
@@ -412,6 +418,7 @@ __all__ = [
     "VIA_CLIENT",
     "VIA_PREMISE",
     "VIA_SESSION",
+    "VIA_WEB",
     "DelegationKind",
     "DelegationSettings",
     "OperationFacts",

@@ -138,6 +138,8 @@ async def run(
 
         engine = create_engine(settings)
         factory = create_session_factory(engine)
+        from backend.adapters.research import PostgresResearchStore
+
         container = SimpleNamespace(
             credentials=PostgresCredentialVault(
                 factory,
@@ -152,6 +154,12 @@ async def run(
                 key_version=settings.CREDENTIAL_KEK_VERSION,
                 previous_keks=settings.previous_credential_keks,
             ),
+            research_keys=PostgresResearchStore(
+                factory,
+                kek=settings.CREDENTIAL_KEK,
+                kek_version=settings.CREDENTIAL_KEK_VERSION,
+                previous_keks=settings.previous_credential_keks,
+            ),
             object_envelopes=(
                 PostgresObjectEnvelopeStore(settings.postgres_dsn_psycopg)
                 if settings.OBJECT_STORAGE_KEK
@@ -161,11 +169,14 @@ async def run(
     try:
         vault = container.credentials
         site = getattr(container, "site_search", None)
+        research_keys = getattr(container, "research_keys", None)
         envelopes = getattr(container, "object_envelopes", None)
         if command == "status":
             keys = _counts(await vault.key_versions())
             if site is not None:
                 keys.extend(_counts(site.key_versions()))
+            if research_keys is not None:
+                keys.extend(_counts(await research_keys.key_versions()))
             payload: dict[str, Any] = {
                 "current_version": vault.current_version,
                 "configured_versions": vault.configured_versions,
@@ -185,6 +196,10 @@ async def run(
             if site is not None:
                 report = _merge_rekey(
                     report, site.rekey(dry_run=not apply, audit_actor=OPERATOR_ACTOR)
+                )
+            if research_keys is not None:
+                report = _merge_rekey(
+                    report, await research_keys.rekey(dry_run=not apply, audit_actor=OPERATOR_ACTOR)
                 )
             result: dict[str, Any] = {
                 "ok": report.ok,
@@ -219,6 +234,10 @@ async def run(
             check = await vault.verify(include_revoked=include_revoked)
             if site is not None:
                 check = _merge_verify(check, site.verify(include_revoked=include_revoked))
+            if research_keys is not None:
+                check = _merge_verify(
+                    check, await research_keys.verify(include_revoked=include_revoked)
+                )
             result = {
                 "ok": check.ok,
                 "current_version": check.current_version,
