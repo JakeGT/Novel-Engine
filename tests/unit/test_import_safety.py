@@ -57,6 +57,8 @@ import backend.graph.vector_search  # noqa: E402
 import backend.main  # noqa: E402
 import backend.ports  # noqa: E402
 import backend.services.character_service  # noqa: E402
+import gpu_service.app  # noqa: E402
+import gpu_service.crypto_transfer  # noqa: E402
 
 print("IMPORT_SAFE")
 """
