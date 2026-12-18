@@ -459,6 +459,11 @@ def capabilities(container: Container = Depends(get_container)) -> dict[str, obj
                 "reason": None if sentry_ok else "SENTRY_DSN_BACKEND is not configured",
             },
             "pictures": _picture_capability(container),
+            "object_store": {
+                "backend": container.settings.OBJECT_STORE_BACKEND,
+                "client_side_encrypted": container.settings.OBJECT_STORE_BACKEND == "r2",
+                "optional": False,
+            },
             "auth": {
                 "mode": container.settings.AUTH_MODE,
                 "oidc_configured": oidc_configured,

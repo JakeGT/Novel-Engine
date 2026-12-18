@@ -119,6 +119,7 @@ def _build_fake_container(settings, tmp_path):
     rate_limiter = InMemoryRateLimiter()
     vault = InMemoryCredentialVault()
     usage_store = InMemoryProviderUsageStore()
+    from backend.adapters.objects_r2 import ObjectTransferService
     from backend.adapters.purge import StoreWorkspacePurge
 
     objects = InMemoryObjectStore()
@@ -632,6 +633,9 @@ def _build_fake_container(settings, tmp_path):
         usage=usage_store,
         usage_service=usage_service,
         objects=objects,
+        object_transfers=ObjectTransferService(
+            objects=objects, ttl_seconds=settings.OBJECT_TRANSFER_TTL_SECONDS
+        ),
         schema_versions=schema_versions,
         schema_service=schema_service,
         journal=journal,

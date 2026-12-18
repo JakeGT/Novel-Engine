@@ -16,6 +16,8 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     # Derived search vectors of every generation (CTX-012); the generations themselves
     # are install-wide and hold no project data.
     "embedding_vectors",
+    # Client-side encryption envelopes for R2-stored project objects (ADR-026).
+    "object_envelopes",
     # The story's ready views (QRY-001): derived, purged with the story, never archived.
     "read_models",
     "archive_imports",

@@ -131,6 +131,7 @@ async def run(
         from types import SimpleNamespace
 
         from backend.adapters.credentials import PostgresCredentialVault
+        from backend.adapters.objects_r2 import PostgresObjectEnvelopeStore
         from backend.adapters.site_search import SiteSearchStore
         from backend.adapters.tenancy_store import PostgresTenancyStore
         from backend.core.database import create_engine, create_session_factory
@@ -151,19 +152,31 @@ async def run(
                 key_version=settings.CREDENTIAL_KEK_VERSION,
                 previous_keks=settings.previous_credential_keks,
             ),
+            object_envelopes=(
+                PostgresObjectEnvelopeStore(settings.postgres_dsn_psycopg)
+                if settings.OBJECT_STORAGE_KEK
+                else None
+            ),
         )
     try:
         vault = container.credentials
         site = getattr(container, "site_search", None)
+        envelopes = getattr(container, "object_envelopes", None)
         if command == "status":
             keys = _counts(await vault.key_versions())
             if site is not None:
                 keys.extend(_counts(site.key_versions()))
-            return 0, {
+            payload: dict[str, Any] = {
                 "current_version": vault.current_version,
                 "configured_versions": vault.configured_versions,
                 "keys": keys,
             }
+            if envelopes is not None and settings.OBJECT_STORAGE_KEK:
+                payload["object_envelopes"] = {
+                    "current_version": settings.OBJECT_STORAGE_KEK_VERSION,
+                    "keys": _counts(envelopes.key_versions()),
+                }
+            return 0, payload
         if command == "rekey":
             # Each move's audit event is written with the move itself, in one transaction.
             report = await vault.rekey(
@@ -173,7 +186,7 @@ async def run(
                 report = _merge_rekey(
                     report, site.rekey(dry_run=not apply, audit_actor=OPERATOR_ACTOR)
                 )
-            return (0 if report.ok else 1), {
+            result: dict[str, Any] = {
                 "ok": report.ok,
                 "dry_run": report.dry_run,
                 "current_version": report.current_version,
@@ -184,11 +197,29 @@ async def run(
                 "missing_version": {str(k): v for k, v in report.missing_version.items()},
                 "unopenable": report.unopenable,
             }
+            if envelopes is not None and settings.OBJECT_STORAGE_KEK:
+                obj_report = envelopes.rekey(
+                    current_kek=settings.OBJECT_STORAGE_KEK,
+                    current_version=settings.OBJECT_STORAGE_KEK_VERSION,
+                    previous_keks=settings.previous_object_keks,
+                    dry_run=not apply,
+                )
+                result["ok"] = bool(result["ok"] and obj_report.ok)
+                result["object_envelopes"] = {
+                    "ok": obj_report.ok,
+                    "current_version": obj_report.current_version,
+                    "examined": obj_report.examined,
+                    "already_current": obj_report.already_current,
+                    ("would_move" if obj_report.dry_run else "moved"): len(obj_report.rekeyed),
+                    "missing_version": {str(k): v for k, v in obj_report.missing_version.items()},
+                    "unopenable": obj_report.unopenable,
+                }
+            return (0 if result["ok"] else 1), result
         if command == "verify":
             check = await vault.verify(include_revoked=include_revoked)
             if site is not None:
                 check = _merge_verify(check, site.verify(include_revoked=include_revoked))
-            return (0 if check.ok else 1), {
+            result = {
                 "ok": check.ok,
                 "current_version": check.current_version,
                 "configured_versions": check.configured_versions,
@@ -200,6 +231,22 @@ async def run(
                 "versions_safe_to_remove": check.retirable_versions,
                 "keys": _counts(check.by_version),
             }
+            if envelopes is not None and settings.OBJECT_STORAGE_KEK:
+                obj_check = envelopes.verify(
+                    current_kek=settings.OBJECT_STORAGE_KEK,
+                    current_version=settings.OBJECT_STORAGE_KEK_VERSION,
+                    previous_keks=settings.previous_object_keks,
+                )
+                result["ok"] = bool(result["ok"] and obj_check.ok)
+                result["object_envelopes"] = {
+                    "ok": obj_check.ok,
+                    "current_version": obj_check.current_version,
+                    "checked": obj_check.checked,
+                    "opened": obj_check.opened,
+                    "missing_version": {str(k): v for k, v in obj_check.missing_version.items()},
+                    "unopenable": obj_check.unopenable,
+                }
+            return (0 if result["ok"] else 1), result
         raise ValueError(f"unknown command {command!r}")
     finally:
         if engine is not None:

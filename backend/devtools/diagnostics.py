@@ -176,6 +176,10 @@ def build_diagnostics(
             "credentials_configured": bool(settings.CREDENTIAL_KEK),
             "embeddings": embedding_route(settings),
             "pictures": picture_capability(settings),
+            "object_store": {
+                "backend": settings.OBJECT_STORE_BACKEND,
+                "client_side_encrypted": settings.OBJECT_STORE_BACKEND == "r2",
+            },
         },
         "stores": {
             "postgres_host": _safe_dsn_host(settings.POSTGRES_HOST),

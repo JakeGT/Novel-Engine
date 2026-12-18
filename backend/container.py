@@ -156,6 +156,9 @@ class Container:
     correction_plans: Any = None
     what_if_audit: Any = None
     finding_proposals: Any = None
+    # Client-side encrypted R2 object metadata and GPU transfer descriptors (ADR-026).
+    object_envelopes: Any = None
+    object_transfers: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -179,8 +182,32 @@ def build_container(settings: Settings | None = None) -> Container:
         else NullArtifactStore()
     )
     from backend.adapters.objects import FilesystemObjectStore
+    from backend.adapters.objects_r2 import (
+        EncryptedR2ObjectStore,
+        ObjectTransferService,
+        PostgresObjectEnvelopeStore,
+    )
 
-    objects = FilesystemObjectStore(resolved.OBJECT_STORE_DIR)
+    object_envelopes: Any = None
+    if resolved.OBJECT_STORE_BACKEND == "r2":
+        object_envelopes = PostgresObjectEnvelopeStore(resolved.postgres_dsn_psycopg)
+        objects: Any = EncryptedR2ObjectStore(
+            endpoint_url=resolved.r2_endpoint_url,
+            bucket=resolved.R2_BUCKET,
+            access_key_id=resolved.R2_ACCESS_KEY_ID,
+            secret_access_key=resolved.R2_SECRET_ACCESS_KEY,
+            envelopes=object_envelopes,
+            kek=resolved.OBJECT_STORAGE_KEK,
+            key_version=resolved.OBJECT_STORAGE_KEK_VERSION,
+            previous_keks=resolved.previous_object_keks,
+            region=resolved.R2_REGION,
+        )
+    else:
+        objects = FilesystemObjectStore(resolved.OBJECT_STORE_DIR)
+    object_transfers = ObjectTransferService(
+        objects=objects,
+        ttl_seconds=resolved.OBJECT_TRANSFER_TTL_SECONDS,
+    )
 
     embeddings = SentenceTransformerEmbedding(
         model_name=resolved.EMBEDDING_MODEL_NAME,
@@ -245,6 +272,8 @@ def build_container(settings: Settings | None = None) -> Container:
         ids=TimeOrderedIdGenerator(),
         artifacts=artifacts,
         objects=objects,
+        object_envelopes=object_envelopes,
+        object_transfers=object_transfers,
         neo4j_migrations=Neo4jMigrationVerifier(Neo4jMigrationRunner(manager.driver)),
         database=database,
         identity_provider=identity_provider,

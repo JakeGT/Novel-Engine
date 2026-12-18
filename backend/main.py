@@ -206,6 +206,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     app.include_router(projection_router, prefix="/api/v1")
     app.include_router(access_keys_router, prefix="/api/v1")
     app.include_router(connector_router, prefix="/api/v1")
+    from backend.api.v1.transfers import router as transfers_router
+
+    app.include_router(transfers_router, prefix="/api/v1")
     # Other assistants, with an access key (QRY-003). JSON-RPC, so not in the OpenAPI document.
     app.include_router(mcp_router)
     app.include_router(health_router)
