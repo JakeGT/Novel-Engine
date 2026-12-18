@@ -151,6 +151,11 @@ export type DraftAsk = Omit<Schemas['DraftRequest'], 'verify_and_repair'> & {
 export type AgentRunSummary = Schemas['AgentRunModel']
 export type AgentRunEvent = Schemas['AgentRunEventModel']
 export type AgentRunDetail = Schemas['AgentRunDetailModel']
+export type CommentTargetKind = Schemas['CommentTargetKind']
+export type InlineComment = Schemas['InlineCommentModel']
+export type CommentReply = Schemas['CommentReplyModel']
+export type InlinePatch = Schemas['InlinePatchModel']
+export type CommentThread = Schemas['CommentThreadModel']
 export type StoryAssistantSettings = Schemas['StoryAssistantSettingsModel']
 export type SetAssistantSettings = Schemas['SetAssistantSettingsRequest']
 export type WorkspaceLimits = Schemas['WorkspaceLimitsModel']
@@ -1108,6 +1113,35 @@ export const api = {
     get<{ items: AgentRunSummary[] }>(scope, '/agent-runs', { job_id: jobId, limit }),
   getAgentRun: (scope: Scope, runId: string) =>
     get<AgentRunDetail>(scope, `/agent-runs/${id(runId)}`),
+  /** Unified inline comments and targeted patches across all 4 surfaces (ADR-027). */
+  listComments: (scope: Scope, targetKind: CommentTargetKind, targetId: string, includeFindings = true) =>
+    get<{ items: CommentThread[] }>(scope, '/comments', {
+      target_kind: targetKind,
+      target_id: targetId,
+      include_findings: includeFindings,
+    }),
+  createComment: (scope: Scope, body: Schemas['CreateCommentRequest']) =>
+    send<InlineComment>(scope, 'POST', '/comments', body),
+  replyComment: (scope: Scope, commentId: string, body: string) =>
+    send<CommentReply>(scope, 'POST', `/comments/${id(commentId)}/reply`, { body }),
+  askComment: (scope: Scope, commentId: string, mode: 'reply' | 'patch' | 'story_change', confirmedTokens?: number) =>
+    request<Schemas['AskCommentResponse']>(`${project(scope)}/comments/${id(commentId)}/ask`, {
+      method: 'POST',
+      workspaceId: scope.workspaceId,
+      headers: {
+        ...branchHeaders(scope),
+        ...(confirmedTokens !== undefined ? { 'X-Confirm-Tokens': String(confirmedTokens) } : {}),
+      },
+      json: { mode },
+    }),
+  resolveComment: (scope: Scope, commentId: string) =>
+    send<InlineComment>(scope, 'POST', `/comments/${id(commentId)}/resolve`),
+  reopenComment: (scope: Scope, commentId: string) =>
+    send<InlineComment>(scope, 'POST', `/comments/${id(commentId)}/reopen`),
+  acceptPatch: (scope: Scope, patchId: string) =>
+    send<InlinePatch>(scope, 'POST', `/comments/patches/${id(patchId)}/accept`),
+  rejectPatch: (scope: Scope, patchId: string) =>
+    send<InlinePatch>(scope, 'POST', `/comments/patches/${id(patchId)}/reject`),
   /** Ask the assistant to check the scene's text, or one draft. */
   startReview: (scope: Scope, planId: string, draftId: string | null, passes?: CheckPass[]) =>
     send<StudioJob>(scope, 'POST', `/plan/${id(planId)}/studio/reviews`, {

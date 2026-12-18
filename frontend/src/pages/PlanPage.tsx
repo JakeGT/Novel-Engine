@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api, type AssistSession, type ConditionState, type PlanItem, type PlanKind } from '../api/client'
 import { ArcPathDialog, ArcStages } from '../components/ArcPath'
+import { CommentsDrawer } from '../components/InlineComments'
 import { SuggestBridges, SuggestGapScene, SuggestIntent, SuggestStages } from '../components/PlanHelp'
 import { StoryScales } from '../components/StoryScales'
 import { AuditDialog } from '../components/AuditDialog'
@@ -75,6 +76,7 @@ const addLabel = (kind: PlanKind, under: PlanItem) =>
  */
 export function PlanPage() {
   const { scope, canWrite } = useProject()
+  const client = useQueryClient()
   const entries = useEntries(scope)
   const outline = useQuery({
     queryKey: scopedKey(scope, 'plan'),
@@ -365,6 +367,11 @@ export function PlanPage() {
           {item.summary && <p className="plan-summary">{item.summary}</p>}
           {intentOf(item)}
           {item.kind === 'scene' && canWrite && <SuggestIntent scene={item} />}
+          <CommentsDrawer
+            targetKind="plan_item"
+            targetId={item.id}
+            onApplied={() => void client.invalidateQueries({ queryKey: scopedKey(scope, 'plan') })}
+          />
           {about(item)}
           {Object.keys(item.details).length > 0 && (
             <p className="plan-about">

@@ -378,6 +378,12 @@ _SPECS = (
         _S + "character_service:GraphUpdate",
     ),
     PromptSpec(
+        "inline-comment-assist",
+        1,
+        "Answers an author's inline comment or proposes a targeted edit or review suggestion (ADR-027).",
+        _S + "comment_service:inline_comment_messages",
+    ),
+    PromptSpec(
         "reply-as-json",
         1,
         "Added to any shaped request for a model that cannot be held to a shape itself.",

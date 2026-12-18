@@ -61,6 +61,7 @@ import { useWorkingWhatIf } from '../lib/whatif'
 import { plural } from '../lib/words'
 import { entryPath, scopedKey, useEntries, useProject } from '../project'
 import { AgentTrace } from '../components/AgentTrace'
+import { CommentsDrawer } from '../components/InlineComments'
 
 type View = 'text' | string
 
@@ -508,6 +509,11 @@ export function StudioPage() {
           />
         )}
         <AgentTrace jobId={current?.id ?? outcomeJob?.id ?? null} />
+        <CommentsDrawer
+          targetKind="scene"
+          targetId={planId}
+          onApplied={() => void client.invalidateQueries({ queryKey: studioKey })}
+        />
         <ErrorNotice error={job.error} prefix="Could not see how the work is going" />
 
         {picturesOpen && canWrite && (

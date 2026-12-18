@@ -2077,6 +2077,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Comments */
+        get: operations["list_comments_api_v1_projects__project_id__comments_get"];
+        put?: never;
+        /** Create Comment */
+        post: operations["create_comment_api_v1_projects__project_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/comments/patches/{patch_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Patch */
+        post: operations["accept_patch_api_v1_projects__project_id__comments_patches__patch_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/comments/patches/{patch_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Patch */
+        post: operations["reject_patch_api_v1_projects__project_id__comments_patches__patch_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/comments/{comment_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Comment */
+        post: operations["ask_comment_api_v1_projects__project_id__comments__comment_id__ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/comments/{comment_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen Comment */
+        post: operations["reopen_comment_api_v1_projects__project_id__comments__comment_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/comments/{comment_id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reply Comment */
+        post: operations["reply_comment_api_v1_projects__project_id__comments__comment_id__reply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/comments/{comment_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Comment */
+        post: operations["resolve_comment_api_v1_projects__project_id__comments__comment_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/corrections/{plan_id}/items/{index}": {
         parameters: {
             query?: never;
@@ -6337,6 +6457,27 @@ export interface components {
             starts?: (components["schemas"]["Unknown"] | components["schemas"]["At"] | components["schemas"]["Between"] | components["schemas"]["Relative"]) | null;
             visibility?: components["schemas"]["FactVisibility"] | null;
         };
+        /** AnchorModel */
+        AnchorModel: {
+            /** End */
+            end: number;
+            /**
+             * Prefix
+             * @default
+             */
+            prefix: string;
+            /** Quote */
+            quote: string;
+            /** Start */
+            start: number;
+            /**
+             * Suffix
+             * @default
+             */
+            suffix: string;
+            /** Version Id */
+            version_id: string;
+        };
         /** AppliedSuggestionsModel */
         AppliedSuggestionsModel: {
             /** Added */
@@ -6392,6 +6533,20 @@ export interface components {
             scene_id: string | null;
             /** Scene Number */
             scene_number: number | null;
+        };
+        /** AskCommentRequest */
+        AskCommentRequest: {
+            /**
+             * Mode
+             * @default reply
+             * @enum {string}
+             */
+            mode: "reply" | "patch" | "story_change";
+        };
+        /** AskCommentResponse */
+        AskCommentResponse: {
+            patch?: components["schemas"]["InlinePatchModel"] | null;
+            reply: components["schemas"]["CommentReplyModel"];
         };
         /** AssertBeliefOp */
         AssertBeliefOp: {
@@ -7418,6 +7573,58 @@ export interface components {
             /** Expected Revision */
             expected_revision: number;
         };
+        /** CommentReplyModel */
+        CommentReplyModel: {
+            /** Agent Run Id */
+            agent_run_id?: string | null;
+            /** Author Kind */
+            author_kind: string;
+            /** Body */
+            body: string;
+            /** Comment Id */
+            comment_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Proposal Id */
+            proposal_id?: string | null;
+        };
+        /**
+         * CommentTargetKind
+         * @enum {string}
+         */
+        CommentTargetKind: "scene" | "source_text" | "plan_item" | "entity";
+        /** CommentThreadListModel */
+        CommentThreadListModel: {
+            /** Items */
+            items: components["schemas"]["CommentThreadModel"][];
+        };
+        /** CommentThreadModel */
+        CommentThreadModel: {
+            comment: components["schemas"]["InlineCommentModel"];
+            /** Located End */
+            located_end?: number | null;
+            /** Located Start */
+            located_start?: number | null;
+            /**
+             * Orphaned
+             * @default false
+             */
+            orphaned: boolean;
+            /** Patches */
+            patches?: components["schemas"]["InlinePatchModel"][];
+            /**
+             * Read Only Finding
+             * @default false
+             */
+            read_only_finding: boolean;
+            /** Replies */
+            replies?: components["schemas"]["CommentReplyModel"][];
+        };
         /** ComparisonModel */
         ComparisonModel: {
             /** Conflicts */
@@ -7930,6 +8137,28 @@ export interface components {
             name: string;
             /** Project Id */
             project_id?: string | null;
+        };
+        /** CreateCommentRequest */
+        CreateCommentRequest: {
+            /** Body */
+            body: string;
+            /** End */
+            end?: number | null;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
+            /** Start */
+            start?: number | null;
+            /**
+             * Target Field
+             * @default
+             */
+            target_field: string;
+            /** Target Id */
+            target_id: string;
+            target_kind: components["schemas"]["CommentTargetKind"];
         };
         /** CreateCredentialRequest */
         CreateCredentialRequest: {
@@ -9252,6 +9481,78 @@ export interface components {
             event_id: string;
             /** Revision */
             revision: number;
+        };
+        /** InlineCommentModel */
+        InlineCommentModel: {
+            anchor: components["schemas"]["AnchorModel"];
+            /** Author Kind */
+            author_kind: string;
+            /** Body */
+            body: string;
+            /** Branch Id */
+            branch_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Source Finding Id */
+            source_finding_id?: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Target Field
+             * @default
+             */
+            target_field: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Kind */
+            target_kind: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** InlinePatchModel */
+        InlinePatchModel: {
+            /** Agent Run Id */
+            agent_run_id?: string | null;
+            anchor: components["schemas"]["AnchorModel"];
+            /** Applied Version Id */
+            applied_version_id?: string | null;
+            /** Comment Id */
+            comment_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Replacement */
+            replacement: string;
+            /** Status */
+            status: string;
+            /**
+             * Target Field
+             * @default
+             */
+            target_field: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Kind */
+            target_kind: string;
         };
         /** IntegerObject */
         IntegerObject: {
@@ -11360,6 +11661,11 @@ export interface components {
             removed: number;
             /** Revision */
             revision: number;
+        };
+        /** ReplyCommentRequest */
+        ReplyCommentRequest: {
+            /** Body */
+            body: string;
         };
         /**
          * RestoreEntityOp
@@ -18192,6 +18498,278 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_comments_api_v1_projects__project_id__comments_get: {
+        parameters: {
+            query: {
+                target_kind: components["schemas"]["CommentTargetKind"];
+                target_id: string;
+                include_findings?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreadListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_comment_api_v1_projects__project_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InlineCommentModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_patch_api_v1_projects__project_id__comments_patches__patch_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                patch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InlinePatchModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_patch_api_v1_projects__project_id__comments_patches__patch_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                patch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InlinePatchModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_comment_api_v1_projects__project_id__comments__comment_id__ask_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Confirm-Tokens"?: string | null;
+            };
+            path: {
+                project_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskCommentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_comment_api_v1_projects__project_id__comments__comment_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InlineCommentModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reply_comment_api_v1_projects__project_id__comments__comment_id__reply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentReplyModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_comment_api_v1_projects__project_id__comments__comment_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InlineCommentModel"];
                 };
             };
             /** @description Validation Error */

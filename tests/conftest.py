@@ -719,9 +719,14 @@ def _build_fake_container(settings, tmp_path):
         notices=InMemoryNoticeStore(),
     )
     from backend.adapters.agent_run_store import InMemoryAgentRunStore
+    from backend.adapters.comment_store import InMemoryCommentStore
     from backend.services.agent_harness_wiring import wire_agent_harness
 
-    wire_agent_harness(container, run_store=InMemoryAgentRunStore())
+    wire_agent_harness(
+        container,
+        run_store=InMemoryAgentRunStore(),
+        comment_store=InMemoryCommentStore(),
+    )
     return container
 
 

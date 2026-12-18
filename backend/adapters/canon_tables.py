@@ -21,6 +21,10 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     # Bounded internal agent harness runs and redacted step events (ADR-027).
     "agent_run_events",
     "agent_runs",
+    # Unified inline comments, replies, and targeted patches across all 4 surfaces (ADR-027).
+    "inline_patches",
+    "comment_replies",
+    "inline_comments",
     # The story's ready views (QRY-001): derived, purged with the story, never archived.
     "read_models",
     "archive_imports",

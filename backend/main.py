@@ -212,6 +212,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     from backend.api.v1.agent_runs import router as agent_runs_router
 
     app.include_router(agent_runs_router, prefix="/api/v1")
+    from backend.api.v1.comments import router as comments_router
+
+    app.include_router(comments_router, prefix="/api/v1")
     # Other assistants, with an access key (QRY-003). JSON-RPC, so not in the OpenAPI document.
     app.include_router(mcp_router)
     app.include_router(health_router)

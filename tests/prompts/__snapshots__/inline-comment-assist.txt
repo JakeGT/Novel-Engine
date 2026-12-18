@@ -1,0 +1,20 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: inline-comment-assist
+version: 1
+
+##### case: reply and patch
+
+=== system ===
+You are a careful fiction editor. Answer the comment and call propose_prose_patch with a minimal replacement for the quoted passage.
+
+=== user ===
+Surface: scene
+Quoted text:
+<<<
+The lamps were out.
+>>>
+Author comment:
+Make the quay feel colder.
+
+Nearby text:
+Mara waited on the quay. The lamps were out. Tobin came late.

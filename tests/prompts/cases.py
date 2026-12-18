@@ -515,6 +515,15 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "edge_types": ["LOCATED_AT"],
         },
     },
+    "inline-comment-assist": {
+        "reply and patch": {
+            "mode": "patch",
+            "target_kind": "scene",
+            "quote": "The lamps were out.",
+            "comment_body": "Make the quay feel colder.",
+            "surrounding": "Mara waited on the quay. The lamps were out. Tobin came late.",
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [
