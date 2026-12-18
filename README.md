@@ -24,8 +24,14 @@ background jobs, and reading scenes back into reviewed proposals. Phase 7's code
 is done. Later batches added pictures (prepared, described and sent to models that can see them),
 richer context, checks kept as runs and worked out only where something changed, planning help,
 voice and scheduled audits, connected assistants over MCP, and a model on the author's own
-computer. Still open are owner items (a licence, the first hosted CI run, a restore drill on a clean
-host) and any measurement of a real model's output. The status of each capability is in
+computer. Wave 1 (encrypted Cloudflare R2 object storage, bounded internal agent harness, unified
+inline comments and targeted patches, opt-in web research, What-If sandbox agent runs, and
+parallel subagent audits with a falsifier pass) and Wave 2 (two-tier GPU routing, standalone
+`gpu_service/` microservice, canon-grounded image drafts with PNG metadata stripping, guided
+two-gate LoRA training, multi-LoRA scene composition with vision check and inpaint, and archive
+format v5) are implemented against deterministic fakes and stand-ins. Still open are owner items
+(a licence, the first hosted CI run, a restore drill on a clean host), live-model output
+evaluation, and real CUDA/ComfyUI/trainer hardware verification. The status of each capability is in
 [the backlog](plan/10-backlog.md); see also [the implementation plan](plan/README.md).
 
 ## Quick start

@@ -1,0 +1,29 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: lora-training-caption
+version: 1
+
+##### case: aria portrait frames
+
+=== system ===
+You write concise image-training captions for a LoRA dataset. Start every caption with the exact trigger token 'ne_aria_01'. Omit fixed identity traits so the model binds them to the trigger; describe variable clothing, pose, angle, background, and lighting instead.
+
+=== user ===
+Subject: Aria
+Frames to caption: 3
+Extra notes: harbour cloak and night lighting
+Return exactly 3 short captions.
+
+##### answer shape
+{
+  "properties": {
+    "captions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Captions",
+      "type": "array"
+    }
+  },
+  "title": "LoraCaptionSheet",
+  "type": "object"
+}

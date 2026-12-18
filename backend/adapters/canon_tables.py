@@ -16,6 +16,23 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     # Derived search vectors of every generation (CTX-012); the generations themselves
     # are install-wide and hold no project data.
     "embedding_vectors",
+    # Client-side encryption envelopes for R2-stored project objects (ADR-026).
+    "object_envelopes",
+    # Bounded internal agent harness runs and redacted step events (ADR-027).
+    "agent_run_events",
+    "agent_runs",
+    # Unified inline comments, replies, and targeted patches across all 4 surfaces (ADR-027).
+    "inline_patches",
+    "comment_replies",
+    "inline_comments",
+    # Opt-in web research settings and cited notes (ADR-027).
+    "research_notes",
+    "project_research_settings",
+    # Canon-grounded visual drafts, LoRA datasets/adapters, and visual styles (ADR-028).
+    "visual_drafts",
+    "lora_adapters",
+    "lora_datasets",
+    "visual_styles",
     # The story's ready views (QRY-001): derived, purged with the story, never archived.
     "read_models",
     "archive_imports",

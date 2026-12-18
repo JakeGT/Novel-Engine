@@ -4,7 +4,7 @@ export UV_CACHE_DIR
 # pnpm run/exec verify dependencies against the configured store; keep it the one frontend-install used.
 export pnpm_config_store_dir = $(PNPM_STORE_DIR)
 
-TYPE_CHECK_TARGETS = backend connector
+TYPE_CHECK_TARGETS = backend connector gpu_service
 
 .PHONY: help install install-dev lock lock-check infra-up infra-down migrate migrate-verify verify seed reset-dev diagnostics retention rekey media read-models read-models-verify reindex reindex-refresh reindex-status reindex-activate reindex-rollback reindex-cancel eval-media eval eval-model reconcile project watch archive audit api test test-integration integration-test coverage-unit coverage-integration typecheck import-check lint format-check secret-scan frontend-install frontend-api-check frontend-lint frontend-typecheck frontend-test frontend-build frontend-e2e-install e2e release release-check check
 
@@ -188,10 +188,10 @@ import-check:
 	uv run --locked python -c "import backend.main; print('import ok')"
 
 lint:
-	uv run --locked ruff check backend connector tests
+	uv run --locked ruff check backend connector gpu_service tests
 
 format-check:
-	uv run --locked ruff format --check backend connector tests
+	uv run --locked ruff format --check backend connector gpu_service tests
 
 secret-scan:
 	uv run --locked python -m scripts.ci.secret_scan

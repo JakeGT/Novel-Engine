@@ -206,9 +206,10 @@ export interface DraftChoices {
   variants: number
   words: number
   direction: string
+  verify_and_repair?: boolean
 }
 
-export const DEFAULT_CHOICES: DraftChoices = { variants: 1, words: 800, direction: '' }
+export const DEFAULT_CHOICES: DraftChoices = { variants: 1, words: 800, direction: '', verify_and_repair: false }
 export const MAX_DIRECTION = 2000
 export const MAX_VOICE = 4000
 

@@ -6,11 +6,12 @@ process-global singletons. Adapters in ``backend.adapters`` implement them.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from backend.domain.agent_harness import ToolTurnResponse
 from backend.domain.archive import ArchiveImport, ImportStatus
 from backend.domain.canon.assertions import Belief, Fact
 from backend.domain.canon.entities import CanonEntity
@@ -523,6 +524,20 @@ class AIGateway(Protocol):
         and closes the connection. The whole answer is returned either way."""
         ...
 
+    async def generate_tool_turn(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: Sequence[dict[str, Any]],
+        max_tokens: int = 2048,
+        model: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+    ) -> ToolTurnResponse:
+        """One bounded tool-calling turn (ADR-027). Providers without native tool
+        support fall back to prompted JSON output."""
+        ...
+
     async def list_models(self, *, api_key: str, base_url: str) -> list[str]: ...
 
     async def check_key(
@@ -537,6 +552,17 @@ class AIGateway(Protocol):
         ...
 
     async def aclose(self) -> None: ...
+
+
+@runtime_checkable
+class ResearchPort(Protocol):
+    """Opt-in external web search and SSRF-guarded page fetch boundary (ADR-027)."""
+
+    async def search(
+        self, *, provider: str, query: str, api_key: str, limit: int = 5
+    ) -> list[Any]: ...
+
+    async def fetch_page(self, url: str, *, max_bytes: int = 512 * 1024) -> Any: ...
 
 
 @runtime_checkable
@@ -1777,3 +1803,31 @@ class ConnectorStorePort(Protocol):
         ...
 
     async def delete_workspace(self, workspace_id: str) -> int: ...
+
+
+@runtime_checkable
+class ImageGenerationPort(Protocol):
+    """Remote GPU microservice port for canon-grounded image generation (ADR-028)."""
+
+    async def capabilities(self, endpoint: Any) -> Any: ...
+
+    async def submit_generate(self, endpoint: Any, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
+
+    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
+
+    async def cancel(self, endpoint: Any, job_id: str) -> bool: ...
+
+
+@runtime_checkable
+class LoraTrainingPort(Protocol):
+    """Remote GPU microservice port for LoRA adapter training (ADR-028)."""
+
+    async def submit_train(self, endpoint: Any, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
+
+    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
+
+    async def cancel(self, endpoint: Any, job_id: str) -> bool: ...

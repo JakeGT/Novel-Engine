@@ -163,6 +163,11 @@ def test_health_capabilities(fake_container) -> None:
     assert capabilities["embeddings"]["available"] is True
     assert capabilities["ai"]["available"] is True
     assert capabilities["telemetry"]["sentry_backend"] is False
+    assert capabilities["web_research"]["available"] is True
+    assert "brave" in capabilities["web_research"]["providers"]
+    assert capabilities["gpu_media"]["available"] is True
+    assert capabilities["gpu_media"]["archive_format_version"] == "5"
+    assert "anime-manga" in capabilities["gpu_media"]["themes"]
 
 
 def test_startup_fails_when_migrations_pending(fake_container) -> None:

@@ -515,6 +515,49 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "edge_types": ["LOCATED_AT"],
         },
     },
+    "inline-comment-assist": {
+        "reply and patch": {
+            "mode": "patch",
+            "target_kind": "scene",
+            "quote": "The lamps were out.",
+            "comment_body": "Make the quay feel colder.",
+            "surrounding": "Mara waited on the quay. The lamps were out. Tobin came late.",
+        },
+    },
+    "what-if-sandbox-agent": {
+        "harbour watch sandbox": {
+            "goal": "Explore how the harbour watch reacts if Mara hides the letter.",
+            "branch_name": "What if Mara hid the letter?",
+        },
+    },
+    "subagent-bundle-audit": {
+        "viewpoint bundle": {
+            "dimension": "Viewpoint and secrets",
+            "scenes_text": "### Scene sc1 (The quay)\nMara knew Tobin was the informer.",
+            "canon_text": "- ent_tobin: Tobin (Character)\n- SECRET: Tobin is the informer.",
+        },
+    },
+    "falsify-findings": {
+        "two candidate findings": {
+            "candidates_text": "[0] (pov) scene=sc1 claim=Mara knows a secret.\n[1] (state) scene=sc1 claim=The sky is green.",
+            "canon_text": "- ent_mara: Mara Voss (Character)",
+            "scenes_text": "### Scene sc1 (The quay)\nMara waited on the quay.",
+        },
+    },
+    "lora-training-caption": {
+        "aria portrait frames": {
+            "trigger_word": "ne_aria_01",
+            "subject_name": "Aria",
+            "count": 3,
+            "notes": "harbour cloak and night lighting",
+        },
+    },
+    "visual-continuity-check": {
+        "aria cloak clasp check": {
+            "facts_text": "- hair: short grey\n- wears: navy cloak with brass clasp",
+            "prompt_text": "Aria standing on the lantern quay at dusk",
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [

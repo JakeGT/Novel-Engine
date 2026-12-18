@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type WhatIf, type WhatIfChange } from '../api/client'
 import { Badge, Button, EmptyState, ErrorNotice, Field, Loading, ReadOnlyNotice } from '../components/ui'
+import { WhatIfAgentDialog } from '../components/WhatIfAgentDialog'
 import { useWorkingWhatIf } from '../lib/whatif'
 import { objectText, plural, predicateLabel } from '../lib/words'
 import { scopedKey, useEntries, useInvalidateProject, useProject } from '../project'
@@ -61,6 +62,8 @@ export function WhatIfsPage() {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [trying, setTrying] = useState(false)
+  const [started, setStarted] = useState<{ what_if_id: string; branch_name: string } | null>(null)
 
   const start = useMutation({
     mutationFn: () => api.startWhatIf(scope, { name: name.trim(), description: description.trim() || null }),
@@ -97,10 +100,23 @@ export function WhatIfsPage() {
             your story as it is now; compare the two and bring back what you want to keep.
           </p>
         </div>
+        {canWrite && (
+          <div className="actions">
+            <Button icon="spark" onClick={() => setTrying(true)}>
+              Try a what-if with the assistant
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="section-gap">
         <ReadOnlyNotice canWrite={canWrite} />
+        {started && (
+          <p className="notice ok" role="status">
+            Started “{started.branch_name}” in a fresh what-if branch.{' '}
+            <Link to={`/projects/${scope.projectId}/what-ifs/${started.what_if_id}`}>Open it</Link>
+          </p>
+        )}
 
         {list.isPending && <Loading>Loading what-ifs…</Loading>}
         <ErrorNotice error={list.error} prefix="Could not load what-ifs" />
@@ -188,6 +204,15 @@ export function WhatIfsPage() {
           </form>
         )}
       </div>
+      {trying && (
+        <WhatIfAgentDialog
+          onClose={() => setTrying(false)}
+          onStarted={(result) => {
+            setStarted(result)
+            void invalidate()
+          }}
+        />
+      )}
     </>
   )
 }

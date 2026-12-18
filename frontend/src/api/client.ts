@@ -145,7 +145,19 @@ export type DismissAsk = Omit<Schemas['DismissRequest'], 'applies'> & {
 export type SceneVersion = Schemas['backend__api__v1__studio__VersionModel']
 export type StudioJob = Schemas['JobModel']
 export type DraftEstimate = Schemas['backend__api__v1__studio__EstimateModel']
-export type DraftAsk = Schemas['DraftRequest']
+export type DraftAsk = Omit<Schemas['DraftRequest'], 'verify_and_repair'> & {
+  verify_and_repair?: boolean
+}
+export type AgentRunSummary = Schemas['AgentRunModel']
+export type AgentRunEvent = Schemas['AgentRunEventModel']
+export type AgentRunDetail = Schemas['AgentRunDetailModel']
+export type CommentTargetKind = Schemas['CommentTargetKind']
+export type InlineComment = Schemas['InlineCommentModel']
+export type CommentReply = Schemas['CommentReplyModel']
+export type InlinePatch = Schemas['InlinePatchModel']
+export type CommentThread = Schemas['CommentThreadModel']
+export type ResearchHit = Schemas['ResearchHitModel']
+export type ResearchNote = Schemas['ResearchNoteModel']
 export type StoryAssistantSettings = Schemas['StoryAssistantSettingsModel']
 export type SetAssistantSettings = Schemas['SetAssistantSettingsRequest']
 export type WorkspaceLimits = Schemas['WorkspaceLimitsModel']
@@ -1098,6 +1110,226 @@ export const api = {
       headers: { ...branchHeaders(scope), 'Idempotency-Key': key },
       json: ask,
     }),
+  /** Redacted step traces for bounded internal agent runs (ADR-027). */
+  listAgentRuns: (scope: Scope, jobId?: string, limit = 20) =>
+    get<{ items: AgentRunSummary[] }>(scope, '/agent-runs', { job_id: jobId, limit }),
+  getAgentRun: (scope: Scope, runId: string) =>
+    get<AgentRunDetail>(scope, `/agent-runs/${id(runId)}`),
+  startWhatIfAgent: (
+    scope: Scope,
+    body: {
+      goal: string
+      title?: string
+      max_rounds?: number
+      max_tokens?: number
+      idempotency_key?: string
+      confirmed_tokens?: number | null
+    },
+  ) => send<Schemas['StartWhatIfAgentResponse']>(scope, 'POST', '/agent-runs/what-if', body),
+  /** Deterministic subagent audit bundle preview (free) and parallel falsifier check (ADR-027). */
+  previewAuditBundles: (
+    scope: Scope,
+    body: { scene_ids?: string[] | null; dimensions?: string[] | null; max_bundle_tokens?: number } = {},
+  ) => send<Schemas['ReviewBundlePlanModel']>(scope, 'POST', '/audits/bundles/preview', body),
+  startSubagentAudit: (
+    scope: Scope,
+    body: {
+      scene_ids?: string[] | null
+      dimensions?: string[] | null
+      max_bundle_tokens?: number
+      post_inline_comments?: boolean
+      idempotency_key?: string
+      confirmed_tokens?: number | null
+    } = {},
+  ) => send<Schemas['StartSubagentAuditResponse']>(scope, 'POST', '/audits/subagents', body),
+  /** Canon-grounded visual drafts and workspace GPU settings (ADR-028). */
+  getWorkspaceGpuEndpoint: (workspaceId: string) =>
+    request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {
+      workspaceId,
+    }),
+  putWorkspaceGpuEndpoint: (
+    workspaceId: string,
+    body: {
+      base_url?: string
+      enabled?: boolean
+      allow_custom_workflows?: boolean
+      bearer_token?: string | null
+      webhook_secret?: string | null
+    },
+  ) =>
+    request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {
+      method: 'PUT',
+      workspaceId,
+      json: body,
+    }),
+  getSiteGpuSetup: () => request<Schemas['SiteGpuSetupResponse']>('/api/v1/site/gpu-setup'),
+  putSiteGpuSetup: (body: {
+    base_url?: string
+    enabled?: boolean
+    daily_image_quota?: number
+    daily_lora_quota?: number
+    bearer_token?: string | null
+    webhook_secret?: string | null
+  }) =>
+    request<Schemas['SiteGpuSetupResponse']>('/api/v1/site/gpu-setup', {
+      method: 'PUT',
+      json: body,
+    }),
+  getVisualStyle: (scope: Scope) => get<Schemas['VisualStyleModel']>(scope, '/visual-style'),
+  setVisualStyle: (
+    scope: Scope,
+    body: {
+      theme_id: Schemas['ThemeId']
+      base_checkpoint?: string | null
+      seed_policy?: string
+      negative_guidance?: string
+      style_lora_id?: string | null
+    },
+  ) => send<Schemas['VisualStyleModel']>(scope, 'PUT', '/visual-style', body),
+  previewVisualContext: (
+    scope: Scope,
+    body: {
+      target_kind: string
+      target_id: string
+      task?: Schemas['VisualTask']
+      story_time?: number | null
+      include_secrets?: boolean
+      extra_prompt?: string
+    },
+  ) => send<Schemas['VisualContextManifestModel']>(scope, 'POST', '/visual-context/preview', body),
+  createVisualDrafts: (
+    scope: Scope,
+    body: {
+      target_kind: string
+      target_id: string
+      task?: Schemas['VisualTask']
+      count?: number
+      story_time?: number | null
+      include_secrets?: boolean
+      extra_prompt?: string
+      seed?: number | null
+      idempotency_key?: string
+    },
+  ) => send<Schemas['CreateVisualDraftResponse']>(scope, 'POST', '/visual-drafts', body),
+  listVisualDrafts: (scope: Scope, targetKind?: string, targetId?: string) =>
+    get<Schemas['VisualDraftListModel']>(scope, '/visual-drafts', {
+      target_kind: targetKind,
+      target_id: targetId,
+    }),
+  keepVisualDraft: (scope: Scope, draftId: string, body: { name?: string | null; expected_revision?: number | null } = {}) =>
+    send<Schemas['VisualDraftModel']>(scope, 'POST', `/visual-drafts/${id(draftId)}/keep`, body),
+  discardVisualDraft: (scope: Scope, draftId: string) =>
+    send<Schemas['VisualDraftModel']>(scope, 'POST', `/visual-drafts/${id(draftId)}/discard`),
+  checkVisualDraft: (scope: Scope, draftId: string) =>
+    send<{ findings: { claim: string; severity: string; evidence: string; region?: number[] | null }[] }>(
+      scope,
+      'POST',
+      `/visual-drafts/${id(draftId)}/check`,
+    ),
+  inpaintVisualDraft: (
+    scope: Scope,
+    draftId: string,
+    body: { region: [number, number, number, number]; extra_prompt?: string },
+  ) => send<{ job_id: string }>(scope, 'POST', `/visual-drafts/${id(draftId)}/inpaint`, body),
+  /** Guided two-gate LoRA datasets and adapter lifecycle (ADR-028). */
+  bootstrapLora: (scope: Scope, body: { entity_id: string; count?: number; extra_prompt?: string }) =>
+    send<{ job_id: string }>(scope, 'POST', '/loras/bootstrap', body),
+  listLoraDatasets: (scope: Scope) => get<Schemas['LoraDatasetListModel']>(scope, '/lora-datasets'),
+  createLoraDataset: (
+    scope: Scope,
+    body: {
+      entity_id?: string | null
+      scope_kind?: Schemas['LoraScopeKind']
+      name: string
+      items?: Record<string, unknown>[]
+    },
+  ) => send<Schemas['LoraDatasetModel']>(scope, 'POST', '/lora-datasets', body),
+  updateLoraDataset: (scope: Scope, datasetId: string, body: { items: Record<string, unknown>[] }) =>
+    send<Schemas['LoraDatasetModel']>(scope, 'PUT', `/lora-datasets/${id(datasetId)}`, body),
+  captionLoraDataset: (scope: Scope, datasetId: string, body: { subject_name: string; notes?: string }) =>
+    send<Schemas['LoraDatasetModel']>(scope, 'POST', `/lora-datasets/${id(datasetId)}/caption`, body),
+  lockLoraDataset: (scope: Scope, datasetId: string) =>
+    send<Schemas['LoraDatasetModel']>(scope, 'POST', `/lora-datasets/${id(datasetId)}/lock`),
+  listLoras: (scope: Scope, entityId?: string) =>
+    get<Schemas['LoraAdapterListModel']>(scope, '/loras', { entity_id: entityId }),
+  trainLora: (
+    scope: Scope,
+    body: {
+      dataset_id: string
+      name: string
+      base_checkpoint?: string | null
+      steps?: number
+      default_strength?: number
+      idempotency_key?: string
+    },
+  ) => send<Schemas['TrainLoraResponse']>(scope, 'POST', '/loras/train', body),
+  activateLora: (
+    scope: Scope,
+    adapterId: string,
+    body: {
+      applies_from?: number | null
+      applies_until?: number | null
+      branch_id?: string | null
+      default_strength?: number | null
+    } = {},
+  ) => send<Schemas['LoraAdapterModel']>(scope, 'POST', `/loras/${id(adapterId)}/activate`, body),
+  retireLora: (scope: Scope, adapterId: string) =>
+    send<Schemas['LoraAdapterModel']>(scope, 'POST', `/loras/${id(adapterId)}/retire`),
+  /** Unified inline comments and targeted patches across all 4 surfaces (ADR-027). */
+  listComments: (scope: Scope, targetKind: CommentTargetKind, targetId: string, includeFindings = true) =>
+    get<{ items: CommentThread[] }>(scope, '/comments', {
+      target_kind: targetKind,
+      target_id: targetId,
+      include_findings: includeFindings,
+    }),
+  createComment: (scope: Scope, body: Schemas['CreateCommentRequest']) =>
+    send<InlineComment>(scope, 'POST', '/comments', body),
+  replyComment: (scope: Scope, commentId: string, body: string) =>
+    send<CommentReply>(scope, 'POST', `/comments/${id(commentId)}/reply`, { body }),
+  askComment: (scope: Scope, commentId: string, mode: 'reply' | 'patch' | 'story_change', confirmedTokens?: number) =>
+    request<Schemas['AskCommentResponse']>(`${project(scope)}/comments/${id(commentId)}/ask`, {
+      method: 'POST',
+      workspaceId: scope.workspaceId,
+      headers: {
+        ...branchHeaders(scope),
+        ...(confirmedTokens !== undefined ? { 'X-Confirm-Tokens': String(confirmedTokens) } : {}),
+      },
+      json: { mode },
+    }),
+  resolveComment: (scope: Scope, commentId: string) =>
+    send<InlineComment>(scope, 'POST', `/comments/${id(commentId)}/resolve`),
+  reopenComment: (scope: Scope, commentId: string) =>
+    send<InlineComment>(scope, 'POST', `/comments/${id(commentId)}/reopen`),
+  acceptPatch: (scope: Scope, patchId: string) =>
+    send<InlinePatch>(scope, 'POST', `/comments/patches/${id(patchId)}/accept`),
+  rejectPatch: (scope: Scope, patchId: string) =>
+    send<InlinePatch>(scope, 'POST', `/comments/patches/${id(patchId)}/reject`),
+  /** Opt-in world-building web research and cited notes (ADR-027). */
+  getWorkspaceResearch: (workspaceId: string) =>
+    request<Schemas['WorkspaceResearchSettingsModel']>(
+      `/api/v1/workspaces/${id(workspaceId)}/research`,
+      { method: 'GET', workspaceId },
+    ),
+  setWorkspaceResearch: (
+    workspaceId: string,
+    body: Schemas['UpdateWorkspaceResearchRequest'],
+  ) =>
+    request<Schemas['WorkspaceResearchSettingsModel']>(
+      `/api/v1/workspaces/${id(workspaceId)}/research`,
+      { method: 'PUT', workspaceId, json: body },
+    ),
+  getProjectResearchSettings: (scope: Scope) =>
+    get<{ enabled: boolean }>(scope, '/research/settings'),
+  setProjectResearchSettings: (scope: Scope, enabled: boolean) =>
+    send<{ enabled: boolean }>(scope, 'PUT', '/research/settings', { enabled }),
+  searchResearch: (scope: Scope, query: string, limit = 5) =>
+    send<{ query: string; hits: ResearchHit[] }>(scope, 'POST', '/research/search', { query, limit }),
+  listResearchNotes: (scope: Scope, limit = 50) =>
+    get<{ items: ResearchNote[] }>(scope, '/research/notes', { limit }),
+  saveResearchNote: (scope: Scope, body: Schemas['SaveResearchNoteRequest']) =>
+    send<ResearchNote>(scope, 'POST', '/research/notes', body),
+  deleteResearchNote: (scope: Scope, noteId: string) =>
+    send<void>(scope, 'DELETE', `/research/notes/${id(noteId)}`),
   /** Ask the assistant to check the scene's text, or one draft. */
   startReview: (scope: Scope, planId: string, draftId: string | null, passes?: CheckPass[]) =>
     send<StudioJob>(scope, 'POST', `/plan/${id(planId)}/studio/reviews`, {

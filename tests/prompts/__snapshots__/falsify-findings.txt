@@ -1,0 +1,60 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: falsify-findings
+version: 1
+
+##### case: two candidate findings
+
+=== system ===
+You are an independent skeptic reviewing candidate story-audit findings. Try to disprove each finding using the cited story bible and scene text. Mark refuted=true when a finding is unsupported, speculative, or contradicts the text.
+
+=== user ===
+Story bible evidence:
+- ent_mara: Mara Voss (Character)
+
+Scenes:
+### Scene sc1 (The quay)
+Mara waited on the quay.
+
+Candidate findings:
+[0] (pov) scene=sc1 claim=Mara knows a secret.
+[1] (state) scene=sc1 claim=The sky is green.
+
+##### answer shape
+{
+  "$defs": {
+    "FalsifierVerdict": {
+      "properties": {
+        "finding_index": {
+          "title": "Finding Index",
+          "type": "integer"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "refuted": {
+          "title": "Refuted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "finding_index",
+        "refuted",
+        "reason"
+      ],
+      "title": "FalsifierVerdict",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "verdicts": {
+      "items": {
+        "$ref": "#/$defs/FalsifierVerdict"
+      },
+      "title": "Verdicts",
+      "type": "array"
+    }
+  },
+  "title": "FalsifierVerdictSheet",
+  "type": "object"
+}

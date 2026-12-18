@@ -374,6 +374,8 @@ class MediaService:
         # search by meaning (``MediaSearchService``), when it is set up.
         self.observation_store: Any = None
         self.search: Any = None
+        # Set by the container: protect active LoRA/visual draft object keys from orphan cleanup.
+        self.gpu_store: Any = None
         # One lock per workspace around "is there room?" and the write that takes it.
         self._quota_locks: dict[str, asyncio.Lock] = {}
 
@@ -2539,7 +2541,21 @@ class MediaService:
             ]
         for ws, pid in projects:
             report.projects += 1
-            known = await self._processing.known_object_keys(workspace_id=ws, project_id=pid)
+            known = set(await self._processing.known_object_keys(workspace_id=ws, project_id=pid))
+            if self.gpu_store is not None:
+                for draft in await self.gpu_store.list_drafts(ws, pid):
+                    if getattr(draft.status, "value", str(draft.status)) == "discarded":
+                        continue
+                    for key in (draft.object_key, draft.preview_key, draft.thumb_key):
+                        if key:
+                            known.add(key)
+                for adapter in await self.gpu_store.list_adapters(ws, pid):
+                    for key in (adapter.validation_grid_key, adapter.weights_object_key):
+                        if key:
+                            known.add(key)
+                for dataset in await self.gpu_store.list_datasets(ws, pid):
+                    if dataset.bundle_object_key:
+                        known.add(dataset.bundle_object_key)
             for stat in self._objects.list_objects(workspace_id=ws, project_id=pid):
                 if stat.key in known or stat.created_at > cutoff:
                     continue

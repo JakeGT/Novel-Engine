@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, type PassageRead, type SourceTextDetail, type TextMention } from '../api/client'
 import { AllowanceNote } from '../components/Allowance'
+import { CommentsDrawer } from '../components/InlineComments'
 import { MentionTextarea } from '../components/MentionTextarea'
 import { NameQuestions } from '../components/NameQuestions'
 import { Icon } from '../components/icons'
@@ -273,6 +274,11 @@ export function TextPage() {
                 </p>
               </section>
             )}
+            <CommentsDrawer
+              targetKind="source_text"
+              targetId={detail.text.id}
+              onApplied={() => void client.invalidateQueries({ queryKey: scopedKey(scope, 'text', detail.text.id) })}
+            />
           </aside>
         </div>
       </div>

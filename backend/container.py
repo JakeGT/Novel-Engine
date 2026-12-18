@@ -156,6 +156,26 @@ class Container:
     correction_plans: Any = None
     what_if_audit: Any = None
     finding_proposals: Any = None
+    # Client-side encrypted R2 object metadata and GPU transfer descriptors (ADR-026).
+    object_envelopes: Any = None
+    object_transfers: Any = None
+    # Bounded internal agent harness (ADR-027).
+    agent_run_store: Any = None
+    agent_tools: Any = None
+    agent_runtime: Any = None
+    comment_store: Any = None
+    comment_service: Any = None
+    research_store: Any = None
+    research_service: Any = None
+    what_if_agent: Any = None
+    review_bundles: Any = None
+    subagent_audit: Any = None
+    # Two-tier GPU routing and canon-grounded visual media (ADR-028).
+    gpu_store: Any = None
+    gpu_adapter: Any = None
+    gpu_routing: Any = None
+    visual_service: Any = None
+    lora_service: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -179,8 +199,32 @@ def build_container(settings: Settings | None = None) -> Container:
         else NullArtifactStore()
     )
     from backend.adapters.objects import FilesystemObjectStore
+    from backend.adapters.objects_r2 import (
+        EncryptedR2ObjectStore,
+        ObjectTransferService,
+        PostgresObjectEnvelopeStore,
+    )
 
-    objects = FilesystemObjectStore(resolved.OBJECT_STORE_DIR)
+    object_envelopes: Any = None
+    if resolved.OBJECT_STORE_BACKEND == "r2":
+        object_envelopes = PostgresObjectEnvelopeStore(resolved.postgres_dsn_psycopg)
+        objects: Any = EncryptedR2ObjectStore(
+            endpoint_url=resolved.r2_endpoint_url,
+            bucket=resolved.R2_BUCKET,
+            access_key_id=resolved.R2_ACCESS_KEY_ID,
+            secret_access_key=resolved.R2_SECRET_ACCESS_KEY,
+            envelopes=object_envelopes,
+            kek=resolved.OBJECT_STORAGE_KEK,
+            key_version=resolved.OBJECT_STORAGE_KEK_VERSION,
+            previous_keks=resolved.previous_object_keks,
+            region=resolved.R2_REGION,
+        )
+    else:
+        objects = FilesystemObjectStore(resolved.OBJECT_STORE_DIR)
+    object_transfers = ObjectTransferService(
+        objects=objects,
+        ttl_seconds=resolved.OBJECT_TRANSFER_TTL_SECONDS,
+    )
 
     embeddings = SentenceTransformerEmbedding(
         model_name=resolved.EMBEDDING_MODEL_NAME,
@@ -245,6 +289,8 @@ def build_container(settings: Settings | None = None) -> Container:
         ids=TimeOrderedIdGenerator(),
         artifacts=artifacts,
         objects=objects,
+        object_envelopes=object_envelopes,
+        object_transfers=object_transfers,
         neo4j_migrations=Neo4jMigrationVerifier(Neo4jMigrationRunner(manager.driver)),
         database=database,
         identity_provider=identity_provider,
@@ -968,4 +1014,76 @@ def build_container(settings: Settings | None = None) -> Container:
         model=resolved.AI_MODEL,
         notices=PostgresNoticeStore(database.session_factory),
     )
+    from backend.adapters.agent_run_store import PostgresAgentRunStore
+    from backend.adapters.comment_store import PostgresCommentStore
+    from backend.adapters.research import HttpResearchAdapter, PostgresResearchStore
+    from backend.services.agent_harness_wiring import wire_agent_harness
+
+    wire_agent_harness(
+        container,
+        run_store=PostgresAgentRunStore(database.session_factory),
+        comment_store=PostgresCommentStore(database.session_factory),
+        research_store=PostgresResearchStore(
+            database.session_factory,
+            kek=resolved.CREDENTIAL_KEK,
+            kek_version=resolved.CREDENTIAL_KEK_VERSION,
+            previous_keks=resolved.previous_credential_keks,
+        ),
+        research_adapter=HttpResearchAdapter(),
+        model=resolved.AI_MODEL,
+    )
+    from backend.adapters.gpu_http import HttpGpuMediaAdapter
+    from backend.adapters.gpu_store import PostgresGpuStore
+    from backend.services.gpu_routing import GpuRoutingService
+
+    container.gpu_store = PostgresGpuStore(
+        database.session_factory,
+        kek=resolved.CREDENTIAL_KEK,
+        key_version=resolved.CREDENTIAL_KEK_VERSION,
+        previous_keks=resolved.previous_credential_keks,
+    )
+    container.gpu_adapter = HttpGpuMediaAdapter()
+    container.gpu_routing = GpuRoutingService(
+        store=container.gpu_store,
+        hosted_mode=resolved.is_hosted,
+    )
+    purger.attach_gpu(container.gpu_store)
+    from backend.services.visual_service import VisualService, register_visual_tools
+
+    container.visual_service = VisualService(
+        store=container.gpu_store,
+        routing=container.gpu_routing,
+        adapter=container.gpu_adapter,
+        objects=container.objects,
+        image_processor=container.image_processor,
+        media_service=container.media_service,
+        reader=container.canon_repository,
+        journal=container.journal,
+        runner=container.job_runner,
+        tenancy=container.tenancy_service,
+        local_mode=not resolved.is_hosted,
+        ai=container.ai,
+    )
+    container.visual_service.register_jobs()
+    register_visual_tools(container.agent_tools, container.visual_service)
+    from backend.services.lora_service import LoraService
+
+    container.lora_service = LoraService(
+        store=container.gpu_store,
+        routing=container.gpu_routing,
+        adapter=container.gpu_adapter,
+        objects=container.objects,
+        visual_service=container.visual_service,
+        image_processor=container.image_processor,
+        runner=container.job_runner,
+        ai=container.ai,
+        tenancy=container.tenancy_service,
+        local_mode=not resolved.is_hosted,
+        model=resolved.AI_MODEL,
+    )
+    container.lora_service.register_jobs()
+    container.archive_service.comment_store = container.comment_store
+    container.archive_service.research_store = container.research_store
+    container.archive_service.gpu_store = container.gpu_store
+    container.media_service.gpu_store = container.gpu_store
     return container

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { api, type Asset, type FoundPicture, type LibraryPicture, type PictureStorage } from '../api/client'
 import { Icon } from '../components/icons'
 import { PictureImage } from '../components/Pictures'
+import { LoraDrawer } from '../components/LoraPanel'
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorNotice, Loading, WriteProblem } from '../components/ui'
 import { usePictureLibrary } from '../lib/pictures'
 import { fullDate, timeAgo } from '../lib/time'
@@ -546,6 +547,7 @@ export function MediaPage() {
       <div className="media-tools">
         {canWrite && <AddPicture />}
         <FindPictures />
+        <LoraDrawer />
       </div>
       <div className="section-gap">
         <h2 className="media-list-head">Everything in the story</h2>

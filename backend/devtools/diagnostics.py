@@ -176,6 +176,19 @@ def build_diagnostics(
             "credentials_configured": bool(settings.CREDENTIAL_KEK),
             "embeddings": embedding_route(settings),
             "pictures": picture_capability(settings),
+            "object_store": {
+                "backend": settings.OBJECT_STORE_BACKEND,
+                "client_side_encrypted": settings.OBJECT_STORE_BACKEND == "r2",
+            },
+            "web_research": {
+                "supported": True,
+                "providers": ["brave", "tavily", "exa", "native"],
+            },
+            "gpu_media": {
+                "supported": True,
+                "themes": ["anime-manga", "western-animation", "realism", "painterly"],
+                "archive_format_version": "5",
+            },
         },
         "stores": {
             "postgres_host": _safe_dsn_host(settings.POSTGRES_HOST),

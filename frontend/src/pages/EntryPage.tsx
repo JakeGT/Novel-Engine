@@ -1,10 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, type CanonEntity } from '../api/client'
 import { ActivityPanel } from '../components/ActivityPanel'
 import { ArchiveEntry } from '../components/ArchiveEntry'
 import { EntryImpact } from '../components/ChangeImpact'
+import { CommentsDrawer } from '../components/InlineComments'
+import { ResearchDrawer } from '../components/ResearchPanel'
+import { VisualStudioDrawer } from '../components/VisualStudioPanel'
+import { LoraDrawer } from '../components/LoraPanel'
 import { CharacterArcs } from '../components/ArcPath'
 import { EntityForm } from '../components/EntityForm'
 import { EntryImportance } from '../components/EntryImportance'
@@ -185,6 +189,7 @@ function Assistant({ entity, bare }: { entity: CanonEntity; bare: boolean }) {
 /** One entry of the story bible: what it is, what is true about it, and how it got that way. */
 export function EntryPage() {
   const { scope, canWrite } = useProject()
+  const client = useQueryClient()
   const { entityId = '' } = useParams()
   const [editing, setEditing] = useState(false)
   const [merging, setMerging] = useState(false)
@@ -302,6 +307,15 @@ export function EntryPage() {
             </section>
           )}
           {merging && <MergeDialog entity={entity} onClose={() => setMerging(false)} />}
+
+          <CommentsDrawer
+            targetKind="entity"
+            targetId={entity.id}
+            onApplied={() => void client.invalidateQueries({ queryKey: scopedKey(scope, 'entity', entity.id) })}
+          />
+          <ResearchDrawer targetKind="entity" targetId={entity.id} />
+          <VisualStudioDrawer targetKind="entity" targetId={entity.id} />
+          <LoraDrawer entityId={entity.id} subjectName={entity.name} />
 
           {/* Kept well away from Edit: an entry is archived deliberately, not by a slip. */}
           {editable && (

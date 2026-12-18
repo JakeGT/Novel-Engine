@@ -119,6 +119,14 @@ export function DraftForm({
           />
         )}
       </Field>
+      <label className="row small" style={{ gap: '0.5rem', alignItems: 'center' }}>
+        <input
+          type="checkbox"
+          checked={Boolean(choices.verify_and_repair)}
+          onChange={(event) => set({ verify_and_repair: event.target.checked })}
+        />
+        <span>Double-check and fix against story rules while drafting</span>
+      </label>
 
       <div className="studio-cost" role="note" aria-live="polite">
         {estimate.isPending && <span className="muted">Working out what it will read…</span>}

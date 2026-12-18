@@ -44,6 +44,8 @@ class StoreWorkspacePurge:
         self._rules = rules
         self._access_keys: Any = None
         self._connector: Any = None
+        self._research: Any = None
+        self._gpu: Any = None
 
     def attach_canon(self, *, canon: Any, canon_writer: Any = None) -> None:
         """Late-bind canon stores, which are constructed after the tenancy service."""
@@ -57,6 +59,14 @@ class StoreWorkspacePurge:
     def attach_connector(self, connector: Any) -> None:
         """Late-bind the connector store (SCN-002A): computers go with their workspace."""
         self._connector = connector
+
+    def attach_research(self, research: Any) -> None:
+        """Late-bind the web research store (ADR-027): keys and settings go with their workspace."""
+        self._research = research
+
+    def attach_gpu(self, gpu: Any) -> None:
+        """Late-bind the GPU store (ADR-028): endpoints and quotas go with their workspace."""
+        self._gpu = gpu
 
     async def purge_workspace(self, workspace_id: str) -> dict[str, int]:
         canon: dict[str, int] = {}
@@ -80,6 +90,10 @@ class StoreWorkspacePurge:
             canon["access_keys"] = await self._access_keys.delete_workspace(workspace_id)
         if self._connector is not None:
             canon["connected_computers"] = await self._connector.delete_workspace(workspace_id)
+        if self._research is not None:
+            canon["research_settings"] = await self._research.delete_workspace(workspace_id)
+        if self._gpu is not None:
+            canon["gpu_endpoints"] = await self._gpu.delete_workspace(workspace_id)
         return {
             **canon,
             "graph_nodes": self._graph.delete_workspace_nodes(workspace_id),

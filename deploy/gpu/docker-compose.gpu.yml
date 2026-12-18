@@ -1,0 +1,30 @@
+services:
+  gpu-service:
+    build:
+      context: ../..
+      dockerfile: gpu_service/Dockerfile
+    restart: unless-stopped
+    environment:
+      GPU_SERVICE_BEARER_TOKEN: "${GPU_SERVICE_BEARER_TOKEN}"
+      GPU_SERVICE_WEBHOOK_SECRET: "${GPU_SERVICE_WEBHOOK_SECRET}"
+      GPU_SERVICE_ALLOW_CUSTOM_WORKFLOWS: "${GPU_SERVICE_ALLOW_CUSTOM_WORKFLOWS:-false}"
+      GPU_SERVICE_COMFY_URL: "${GPU_SERVICE_COMFY_URL:-http://comfyui:8188}"
+      GPU_SERVICE_TRAINER_BACKEND: "${GPU_SERVICE_TRAINER_BACKEND:-ai-toolkit}"
+      GPU_SERVICE_WORKER_LABEL: "${GPU_SERVICE_WORKER_LABEL:-personal-gpu}"
+      GPU_SERVICE_STAND_IN_MODE: "${GPU_SERVICE_STAND_IN_MODE:-false}"
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - gpu_scratch:/tmp/novel-engine-gpu-scratch
+      - gpu_lora_cache:/tmp/novel-engine-gpu-loras
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  gpu_scratch:
+  gpu_lora_cache:

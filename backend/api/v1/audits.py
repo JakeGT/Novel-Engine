@@ -767,4 +767,117 @@ async def audit_what_if(
     )
 
 
+class BundlePreviewRequest(BaseModel):
+    scene_ids: list[str] | None = None
+    dimensions: list[str] | None = None
+    max_bundle_tokens: int = Field(default=6000, ge=400, le=32_000)
+
+
+class ReviewUnitModel(BaseModel):
+    id: str
+    dimension: str
+    scene_ids: list[str]
+    entity_ids: list[str]
+    estimated_tokens: int
+    reason: str
+    truncated_fallback: bool = False
+
+
+class ReviewBundlePlanModel(BaseModel):
+    units: list[ReviewUnitModel]
+    total_estimated_tokens: int
+    scenes_covered: list[str]
+    coverage_complete: bool
+    fallback_notes: list[str]
+
+
+class StartSubagentAuditRequest(BundlePreviewRequest):
+    post_inline_comments: bool = True
+    idempotency_key: str = ""
+    confirmed_tokens: int | None = None
+
+
+class StartSubagentAuditResponse(BaseModel):
+    job_id: str
+    plan: ReviewBundlePlanModel
+
+
+def _bundle_plan_model(plan: Any) -> ReviewBundlePlanModel:
+    return ReviewBundlePlanModel(
+        units=[
+            ReviewUnitModel(
+                id=u.id,
+                dimension=u.dimension.value,
+                scene_ids=list(u.scene_ids),
+                entity_ids=list(u.entity_ids),
+                estimated_tokens=u.estimated_tokens,
+                reason=u.reason,
+                truncated_fallback=u.truncated_fallback,
+            )
+            for u in plan.units
+        ],
+        total_estimated_tokens=plan.total_estimated_tokens,
+        scenes_covered=list(plan.scenes_covered),
+        coverage_complete=plan.coverage_complete,
+        fallback_notes=list(plan.fallback_notes),
+    )
+
+
+def _parse_dimensions(raw: list[str] | None) -> list[Any] | None:
+    if not raw:
+        return None
+    from backend.domain.subagent_bundles import ReviewDimension
+
+    return [ReviewDimension(item) for item in raw]
+
+
+@router.post("/audits/bundles/preview", response_model=ReviewBundlePlanModel)
+async def preview_audit_bundles(
+    project_id: str,
+    body: BundlePreviewRequest,
+    scope: AccessScope = Depends(get_project_scope),
+    container: Container = Depends(get_container),
+) -> ReviewBundlePlanModel:
+    """Preview deterministic subagent review bundles without calling any model."""
+    from backend.domain.errors import CapabilityUnavailableError
+
+    if container.review_bundles is None:
+        raise CapabilityUnavailableError("Bundle preview is unavailable right now.")
+    plan = await container.review_bundles.preview(
+        scope,
+        scope.workspace_id or "",
+        project_id,
+        scene_ids=body.scene_ids,
+        dimensions=_parse_dimensions(body.dimensions),
+        max_bundle_tokens=body.max_bundle_tokens,
+    )
+    return _bundle_plan_model(plan)
+
+
+@router.post("/audits/subagents", status_code=202, response_model=StartSubagentAuditResponse)
+async def start_subagent_audit(
+    project_id: str,
+    body: StartSubagentAuditRequest,
+    scope: AccessScope = Depends(require_project_scope),
+    container: Container = Depends(get_container),
+) -> StartSubagentAuditResponse:
+    """Start parallel read-only subagent audits with an independent falsifier pass."""
+    from backend.domain.errors import CapabilityUnavailableError
+
+    if container.subagent_audit is None:
+        raise CapabilityUnavailableError("Subagent audits are unavailable right now.")
+    job, plan = await container.subagent_audit.start(
+        scope,
+        scope.workspace_id or "",
+        project_id,
+        scene_ids=body.scene_ids,
+        dimensions=_parse_dimensions(body.dimensions),
+        max_bundle_tokens=body.max_bundle_tokens,
+        post_inline_comments=body.post_inline_comments,
+        idempotency_key=body.idempotency_key,
+        confirmed_tokens=body.confirmed_tokens,
+    )
+    return StartSubagentAuditResponse(job_id=job.id, plan=_bundle_plan_model(plan))
+
+
 __all__ = ["router"]

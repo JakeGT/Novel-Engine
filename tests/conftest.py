@@ -119,6 +119,7 @@ def _build_fake_container(settings, tmp_path):
     rate_limiter = InMemoryRateLimiter()
     vault = InMemoryCredentialVault()
     usage_store = InMemoryProviderUsageStore()
+    from backend.adapters.objects_r2 import ObjectTransferService
     from backend.adapters.purge import StoreWorkspacePurge
 
     objects = InMemoryObjectStore()
@@ -632,6 +633,9 @@ def _build_fake_container(settings, tmp_path):
         usage=usage_store,
         usage_service=usage_service,
         objects=objects,
+        object_transfers=ObjectTransferService(
+            objects=objects, ttl_seconds=settings.OBJECT_TRANSFER_TTL_SECONDS
+        ),
         schema_versions=schema_versions,
         schema_service=schema_service,
         journal=journal,
@@ -714,6 +718,67 @@ def _build_fake_container(settings, tmp_path):
         corrections=InMemoryCorrectionPlanStore(),
         notices=InMemoryNoticeStore(),
     )
+    from backend.adapters.agent_run_store import InMemoryAgentRunStore
+    from backend.adapters.comment_store import InMemoryCommentStore
+    from backend.adapters.research import InMemoryResearchStore
+    from backend.services.agent_harness_wiring import wire_agent_harness
+    from tests.research_doubles import FakeResearchAdapter
+
+    wire_agent_harness(
+        container,
+        run_store=InMemoryAgentRunStore(),
+        comment_store=InMemoryCommentStore(),
+        research_store=InMemoryResearchStore(),
+        research_adapter=FakeResearchAdapter(),
+    )
+    from backend.adapters.gpu_store import InMemoryGpuStore
+    from backend.services.gpu_routing import GpuRoutingService
+    from tests.gpu_doubles import FakeGpuMediaAdapter
+
+    container.gpu_store = InMemoryGpuStore()
+    container.gpu_adapter = FakeGpuMediaAdapter()
+    container.gpu_routing = GpuRoutingService(
+        store=container.gpu_store,
+        hosted_mode=container.settings.is_hosted,
+    )
+    from backend.services.visual_service import VisualService, register_visual_tools
+
+    container.visual_service = VisualService(
+        store=container.gpu_store,
+        routing=container.gpu_routing,
+        adapter=container.gpu_adapter,
+        objects=container.objects,
+        image_processor=container.image_processor,
+        media_service=container.media_service,
+        reader=container.canon_repository,
+        journal=container.journal,
+        runner=container.job_runner,
+        tenancy=container.tenancy_service,
+        local_mode=not container.settings.is_hosted,
+        ai=container.ai,
+    )
+    container.visual_service.register_jobs()
+    register_visual_tools(container.agent_tools, container.visual_service)
+    from backend.services.lora_service import LoraService
+
+    container.lora_service = LoraService(
+        store=container.gpu_store,
+        routing=container.gpu_routing,
+        adapter=container.gpu_adapter,
+        objects=container.objects,
+        visual_service=container.visual_service,
+        image_processor=container.image_processor,
+        runner=container.job_runner,
+        ai=container.ai,
+        tenancy=container.tenancy_service,
+        local_mode=not container.settings.is_hosted,
+        model=container.settings.AI_MODEL,
+    )
+    container.lora_service.register_jobs()
+    container.archive_service.comment_store = container.comment_store
+    container.archive_service.research_store = container.research_store
+    container.archive_service.gpu_store = container.gpu_store
+    container.media_service.gpu_store = container.gpu_store
     return container
 
 

@@ -705,6 +705,66 @@ class ScriptedAIGateway:
             streamed=True,
         )
 
+    async def generate_tool_turn(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: Any,
+        max_tokens: int = 2048,
+        model: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+    ) -> Any:
+        from backend.domain.agent_harness import ToolCallRequest, ToolTurnResponse
+
+        self.calls.append(
+            {
+                "messages": list(messages),
+                "tools": list(tools),
+                "max_tokens": max_tokens,
+                "model": model,
+                "api_key": api_key,
+                "base_url": base_url,
+                "route_model": request_model(),
+                "tool_turn": True,
+            }
+        )
+        if self._index >= len(self._responses):
+            raise AssertionError("ScriptedAIGateway has no response queued")
+        item = self._responses[self._index]
+        self._index += 1
+        if isinstance(item, BaseException):
+            raise item
+        if isinstance(item, ToolTurnResponse):
+            return item
+        if isinstance(item, dict):
+            raw_calls = item.get("tool_calls") or ()
+            calls = tuple(
+                tc
+                if isinstance(tc, ToolCallRequest)
+                else ToolCallRequest(
+                    id=str(tc.get("id") or f"call_{i + 1}"),
+                    name=str(tc["name"]),
+                    arguments=dict(tc.get("arguments") or {}),
+                )
+                for i, tc in enumerate(raw_calls)
+            )
+            text = str(item.get("text") or "")
+            return ToolTurnResponse(
+                text=text,
+                tool_calls=calls,
+                model=model or "fake",
+                prompt_tokens=int(item.get("prompt_tokens", 80)),
+                completion_tokens=int(item.get("completion_tokens", len(text.split()))),
+            )
+        text = str(item)
+        return ToolTurnResponse(
+            text=text,
+            model=model or "fake",
+            prompt_tokens=80,
+            completion_tokens=len(text.split()),
+        )
+
     async def list_models(self, *, api_key: str, base_url: str) -> list[str]:
         self.model_list_calls.append({"api_key": api_key, "base_url": base_url})
         if isinstance(self.models, BaseException):

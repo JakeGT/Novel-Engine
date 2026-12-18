@@ -133,6 +133,19 @@ class Settings(BaseSettings):
     ENABLE_DEBUG_ARTIFACTS: bool = False
     ARTIFACT_STORE_DIR: str = "backend/debug"
     OBJECT_STORE_DIR: str = "data/objects"
+    # Object storage backend (ADR-026): "filesystem" (local volume, default) or "r2"
+    # (Cloudflare R2 with mandatory client-side chunked AES-256-GCM envelope encryption).
+    OBJECT_STORE_BACKEND: Literal["filesystem", "r2"] = "filesystem"
+    OBJECT_STORAGE_KEK: str = ""
+    OBJECT_STORAGE_KEK_VERSION: int = 1
+    OBJECT_STORAGE_PREVIOUS_KEKS: str = ""
+    R2_ACCOUNT_ID: str = ""
+    R2_ENDPOINT_URL: str = ""
+    R2_BUCKET: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_REGION: str = "auto"
+    OBJECT_TRANSFER_TTL_SECONDS: int = 900
 
     # Picture processing (AST-003/AST-006, OPS-007). Every picture is decoded once in a
     # separate worker process held to these limits, and turned into smaller copies.
@@ -254,6 +267,38 @@ class Settings(BaseSettings):
             keys[int(version)] = kek
         return keys
 
+    @property
+    def previous_object_keks(self) -> dict[int, str]:
+        """``OBJECT_STORAGE_PREVIOUS_KEKS`` as {version: key}, parsed like credential KEKs."""
+        keys: dict[int, str] = {}
+        for position, pair in enumerate(self.OBJECT_STORAGE_PREVIOUS_KEKS.split(","), start=1):
+            entry = pair.strip()
+            if not entry:
+                continue
+            version, colon, kek = entry.partition(":")
+            version, kek = version.strip(), kek.strip()
+            if not colon or not version.isdigit() or int(version) < 1 or not kek:
+                raise ValueError(
+                    f"Entry {position} of OBJECT_STORAGE_PREVIOUS_KEKS is not in the form "
+                    "version:key (a whole number from 1, a colon, then the key)."
+                )
+            if keys.get(int(version), kek) != kek:
+                raise ValueError(
+                    f"Entry {position} of OBJECT_STORAGE_PREVIOUS_KEKS lists version "
+                    f"{int(version)} again with a different key. Give each older key its own version."
+                )
+            keys[int(version)] = kek
+        return keys
+
+    @property
+    def r2_endpoint_url(self) -> str:
+        """Resolved S3-compatible R2 endpoint URL without trailing slash."""
+        if self.R2_ENDPOINT_URL.strip():
+            return self.R2_ENDPOINT_URL.strip().rstrip("/")
+        if self.R2_ACCOUNT_ID.strip():
+            return f"https://{self.R2_ACCOUNT_ID.strip()}.r2.cloudflarestorage.com"
+        return ""
+
     def _postgres_dsn(self, scheme: str) -> str:
         user = quote_plus(self.POSTGRES_USER)
         password = quote_plus(self.POSTGRES_PASSWORD)
@@ -303,6 +348,46 @@ class Settings(BaseSettings):
         from backend.domain.model_capabilities import parse_operator_table
 
         parse_operator_table(self.AI_MODEL_CAPABILITIES)
+        return self
+
+    @model_validator(mode="after")
+    def _validate_object_storage(self) -> "Settings":
+        if self.OBJECT_TRANSFER_TTL_SECONDS < 30 or self.OBJECT_TRANSFER_TTL_SECONDS > 3600:
+            raise ValueError("OBJECT_TRANSFER_TTL_SECONDS must be between 30 and 3600")
+        if self.OBJECT_STORE_BACKEND == "r2":
+            missing = [
+                name
+                for name, value in (
+                    ("OBJECT_STORAGE_KEK", self.OBJECT_STORAGE_KEK),
+                    ("R2_BUCKET", self.R2_BUCKET),
+                    ("R2_ACCESS_KEY_ID", self.R2_ACCESS_KEY_ID),
+                    ("R2_SECRET_ACCESS_KEY", self.R2_SECRET_ACCESS_KEY),
+                    ("R2_ENDPOINT_URL or R2_ACCOUNT_ID", self.r2_endpoint_url),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(
+                    "OBJECT_STORE_BACKEND=r2 requires configuration: " + ", ".join(missing)
+                )
+            from backend.core.crypto import check_kek
+
+            check_kek(self.OBJECT_STORAGE_KEK)
+            prev = self.previous_object_keks
+            if (
+                self.OBJECT_STORAGE_KEK_VERSION in prev
+                and prev[self.OBJECT_STORAGE_KEK_VERSION] != self.OBJECT_STORAGE_KEK
+            ):
+                raise ValueError(
+                    "OBJECT_STORAGE_KEK_VERSION conflicts with OBJECT_STORAGE_PREVIOUS_KEKS"
+                )
+            for version, kek in prev.items():
+                try:
+                    check_kek(kek)
+                except Exception as error:
+                    raise ValueError(
+                        f"OBJECT_STORAGE_PREVIOUS_KEKS version {version} is invalid"
+                    ) from error
         return self
 
     @model_validator(mode="after")

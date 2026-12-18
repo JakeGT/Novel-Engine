@@ -262,6 +262,7 @@ class DraftRequest(BaseModel):
     variants: int = Field(default=1, ge=1, le=MAX_VARIANTS)
     words: int = Field(default=800, ge=MIN_WORDS, le=MAX_WORDS)
     direction: str = Field(default="", max_length=MAX_DIRECTION)
+    verify_and_repair: bool = False
 
 
 class ReviewRequest(BaseModel):
@@ -660,6 +661,7 @@ async def start_draft(
         direction=body.direction,
         idempotency_key=idempotency_key or "",
         confirmed_tokens=confirmed,
+        verify_and_repair=body.verify_and_repair,
     )
     return _job(job)
 
