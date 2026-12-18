@@ -1142,6 +1142,95 @@ export const api = {
       confirmed_tokens?: number | null
     } = {},
   ) => send<Schemas['StartSubagentAuditResponse']>(scope, 'POST', '/audits/subagents', body),
+  /** Canon-grounded visual drafts and workspace GPU settings (ADR-028). */
+  getWorkspaceGpuEndpoint: (workspaceId: string) =>
+    request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {
+      workspaceId,
+    }),
+  putWorkspaceGpuEndpoint: (
+    workspaceId: string,
+    body: {
+      base_url?: string
+      enabled?: boolean
+      allow_custom_workflows?: boolean
+      bearer_token?: string | null
+      webhook_secret?: string | null
+    },
+  ) =>
+    request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {
+      method: 'PUT',
+      workspaceId,
+      json: body,
+    }),
+  getSiteGpuSetup: () => request<Schemas['SiteGpuSetupResponse']>('/api/v1/site/gpu-setup'),
+  putSiteGpuSetup: (body: {
+    base_url?: string
+    enabled?: boolean
+    daily_image_quota?: number
+    daily_lora_quota?: number
+    bearer_token?: string | null
+    webhook_secret?: string | null
+  }) =>
+    request<Schemas['SiteGpuSetupResponse']>('/api/v1/site/gpu-setup', {
+      method: 'PUT',
+      json: body,
+    }),
+  getVisualStyle: (scope: Scope) => get<Schemas['VisualStyleModel']>(scope, '/visual-style'),
+  setVisualStyle: (
+    scope: Scope,
+    body: {
+      theme_id: Schemas['ThemeId']
+      base_checkpoint?: string | null
+      seed_policy?: string
+      negative_guidance?: string
+      style_lora_id?: string | null
+    },
+  ) => send<Schemas['VisualStyleModel']>(scope, 'PUT', '/visual-style', body),
+  previewVisualContext: (
+    scope: Scope,
+    body: {
+      target_kind: string
+      target_id: string
+      task?: Schemas['VisualTask']
+      story_time?: number | null
+      include_secrets?: boolean
+      extra_prompt?: string
+    },
+  ) => send<Schemas['VisualContextManifestModel']>(scope, 'POST', '/visual-context/preview', body),
+  createVisualDrafts: (
+    scope: Scope,
+    body: {
+      target_kind: string
+      target_id: string
+      task?: Schemas['VisualTask']
+      count?: number
+      story_time?: number | null
+      include_secrets?: boolean
+      extra_prompt?: string
+      seed?: number | null
+      idempotency_key?: string
+    },
+  ) => send<Schemas['CreateVisualDraftResponse']>(scope, 'POST', '/visual-drafts', body),
+  listVisualDrafts: (scope: Scope, targetKind?: string, targetId?: string) =>
+    get<Schemas['VisualDraftListModel']>(scope, '/visual-drafts', {
+      target_kind: targetKind,
+      target_id: targetId,
+    }),
+  keepVisualDraft: (scope: Scope, draftId: string, body: { name?: string | null; expected_revision?: number | null } = {}) =>
+    send<Schemas['VisualDraftModel']>(scope, 'POST', `/visual-drafts/${id(draftId)}/keep`, body),
+  discardVisualDraft: (scope: Scope, draftId: string) =>
+    send<Schemas['VisualDraftModel']>(scope, 'POST', `/visual-drafts/${id(draftId)}/discard`),
+  checkVisualDraft: (scope: Scope, draftId: string) =>
+    send<{ findings: { claim: string; severity: string; evidence: string; region?: number[] | null }[] }>(
+      scope,
+      'POST',
+      `/visual-drafts/${id(draftId)}/check`,
+    ),
+  inpaintVisualDraft: (
+    scope: Scope,
+    draftId: string,
+    body: { region: [number, number, number, number]; extra_prompt?: string },
+  ) => send<{ job_id: string }>(scope, 'POST', `/visual-drafts/${id(draftId)}/inpaint`, body),
   /** Unified inline comments and targeted patches across all 4 surfaces (ADR-027). */
   listComments: (scope: Scope, targetKind: CommentTargetKind, targetId: string, includeFindings = true) =>
     get<{ items: CommentThread[] }>(scope, '/comments', {

@@ -741,6 +741,24 @@ def _build_fake_container(settings, tmp_path):
         store=container.gpu_store,
         hosted_mode=container.settings.is_hosted,
     )
+    from backend.services.visual_service import VisualService, register_visual_tools
+
+    container.visual_service = VisualService(
+        store=container.gpu_store,
+        routing=container.gpu_routing,
+        adapter=container.gpu_adapter,
+        objects=container.objects,
+        image_processor=container.image_processor,
+        media_service=container.media_service,
+        reader=container.canon_repository,
+        journal=container.journal,
+        runner=container.job_runner,
+        tenancy=container.tenancy_service,
+        local_mode=not container.settings.is_hosted,
+        ai=container.ai,
+    )
+    container.visual_service.register_jobs()
+    register_visual_tools(container.agent_tools, container.visual_service)
     return container
 
 

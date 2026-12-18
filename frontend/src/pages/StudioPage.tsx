@@ -63,6 +63,7 @@ import { entryPath, scopedKey, useEntries, useProject } from '../project'
 import { AgentTrace } from '../components/AgentTrace'
 import { CommentsDrawer } from '../components/InlineComments'
 import { ResearchDrawer } from '../components/ResearchPanel'
+import { VisualStudioDrawer } from '../components/VisualStudioPanel'
 
 type View = 'text' | string
 
@@ -516,6 +517,7 @@ export function StudioPage() {
           onApplied={() => void client.invalidateQueries({ queryKey: studioKey })}
         />
         <ResearchDrawer targetKind="scene" targetId={planId} />
+        <VisualStudioDrawer targetKind="scene" targetId={planId} defaultTask="scene_compose" />
         <ErrorNotice error={job.error} prefix="Could not see how the work is going" />
 
         {picturesOpen && canWrite && (

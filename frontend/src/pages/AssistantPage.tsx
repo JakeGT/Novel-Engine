@@ -4,6 +4,7 @@ import { SearchWhereCard } from '../components/SearchWhereCard'
 import { WorkspaceKeptCard } from '../components/KeptForYou'
 import { MyComputerCard } from '../components/MyComputer'
 import { WorkspaceResearchCard } from '../components/ResearchPanel'
+import { WorkspaceGpuCard } from '../components/VisualStudioPanel'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, isApiError, type AiChoice, type AiProvider } from '../api/client'
@@ -434,6 +435,7 @@ export function AssistantPage() {
         {!credentials.isPending && <SpendingCard />}
         {!credentials.isPending && <SearchWhereCard />}
         {!credentials.isPending && !forbidden && <WorkspaceResearchCard workspaceId={workspaceId} />}
+        {!credentials.isPending && !forbidden && <WorkspaceGpuCard workspaceId={workspaceId} />}
       </div>
     </>
   )

@@ -12,6 +12,7 @@ import {
 } from '../api/client'
 import { Logo } from '../components/Logo'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { SiteGpuCard } from '../components/VisualStudioPanel'
 import { Button, ConfirmDialog, ErrorNotice, Field, Loading } from '../components/ui'
 import { displayName, useSession, useSignOut } from '../lib/session'
 import { timeAgo } from '../lib/time'
@@ -681,7 +682,10 @@ export function SitePage() {
           </div>
         </div>
         {admin ? (
-          <SearchMeaningSection />
+          <>
+            <SearchMeaningSection />
+            <SiteGpuCard />
+          </>
         ) : (
           <p className="notice plain" role="note">
             Only the site’s administrators can change these settings.

@@ -174,6 +174,7 @@ class Container:
     gpu_store: Any = None
     gpu_adapter: Any = None
     gpu_routing: Any = None
+    visual_service: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1046,4 +1047,22 @@ def build_container(settings: Settings | None = None) -> Container:
         hosted_mode=resolved.is_hosted,
     )
     purger.attach_gpu(container.gpu_store)
+    from backend.services.visual_service import VisualService, register_visual_tools
+
+    container.visual_service = VisualService(
+        store=container.gpu_store,
+        routing=container.gpu_routing,
+        adapter=container.gpu_adapter,
+        objects=container.objects,
+        image_processor=container.image_processor,
+        media_service=container.media_service,
+        reader=container.canon_repository,
+        journal=container.journal,
+        runner=container.job_runner,
+        tenancy=container.tenancy_service,
+        local_mode=not resolved.is_hosted,
+        ai=container.ai,
+    )
+    container.visual_service.register_jobs()
+    register_visual_tools(container.agent_tools, container.visual_service)
     return container

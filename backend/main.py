@@ -221,6 +221,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     from backend.api.v1.gpu_settings import router as gpu_settings_router
 
     app.include_router(gpu_settings_router, prefix="/api/v1")
+    from backend.api.v1.visuals import router as visuals_router
+
+    app.include_router(visuals_router, prefix="/api/v1")
     # Other assistants, with an access key (QRY-003). JSON-RPC, so not in the OpenAPI document.
     app.include_router(mcp_router)
     app.include_router(health_router)

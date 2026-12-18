@@ -6793,6 +6793,90 @@
         "title": "CreateProjectRequest",
         "type": "object"
       },
+      "CreateVisualDraftRequest": {
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "extra_prompt": {
+            "default": "",
+            "title": "Extra Prompt",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "default": "",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "include_secrets": {
+            "default": false,
+            "title": "Include Secrets",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "story_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Story Time"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_kind": {
+            "pattern": "^(entity|scene|plan_item)$",
+            "title": "Target Kind",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/VisualTask",
+            "default": "portrait"
+          }
+        },
+        "required": [
+          "target_kind",
+          "target_id"
+        ],
+        "title": "CreateVisualDraftRequest",
+        "type": "object"
+      },
+      "CreateVisualDraftResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/VisualContextManifestModel"
+          }
+        },
+        "required": [
+          "job_id",
+          "manifest"
+        ],
+        "title": "CreateVisualDraftResponse",
+        "type": "object"
+      },
       "CreateWorkspaceRequest": {
         "properties": {
           "name": {
@@ -10504,6 +10588,34 @@
           "since"
         ],
         "title": "KeepRuleModel",
+        "type": "object"
+      },
+      "KeepVisualDraftRequest": {
+        "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "KeepVisualDraftRequest",
         "type": "object"
       },
       "KeptContextModel": {
@@ -21717,6 +21829,16 @@
         "title": "TextModel",
         "type": "object"
       },
+      "ThemeId": {
+        "enum": [
+          "anime-manga",
+          "western-animation",
+          "realism",
+          "painterly"
+        ],
+        "title": "ThemeId",
+        "type": "string"
+      },
       "ThreadModel": {
         "properties": {
           "id": {
@@ -22506,6 +22628,50 @@
         "title": "UpdatePlanItemOp",
         "type": "object"
       },
+      "UpdateVisualStyleRequest": {
+        "properties": {
+          "base_checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Checkpoint"
+          },
+          "negative_guidance": {
+            "default": "",
+            "title": "Negative Guidance",
+            "type": "string"
+          },
+          "seed_policy": {
+            "default": "random",
+            "title": "Seed Policy",
+            "type": "string"
+          },
+          "style_lora_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Lora Id"
+          },
+          "theme_id": {
+            "$ref": "#/components/schemas/ThemeId"
+          }
+        },
+        "required": [
+          "theme_id"
+        ],
+        "title": "UpdateVisualStyleRequest",
+        "type": "object"
+      },
       "UpdateWorkspaceResearchRequest": {
         "additionalProperties": false,
         "properties": {
@@ -23206,6 +23372,368 @@
         },
         "title": "ViewStatusModel",
         "type": "object"
+      },
+      "VisualContextManifestModel": {
+        "properties": {
+          "base_checkpoint": {
+            "title": "Base Checkpoint",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "composition_slots": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Composition Slots",
+            "type": "array"
+          },
+          "facts_used": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Facts Used",
+            "type": "array"
+          },
+          "loras_used": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Loras Used",
+            "type": "array"
+          },
+          "negative_prompt": {
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "reference_asset_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Asset Ids",
+            "type": "array"
+          },
+          "secrets_excluded": {
+            "title": "Secrets Excluded",
+            "type": "integer"
+          },
+          "secrets_included": {
+            "title": "Secrets Included",
+            "type": "boolean"
+          },
+          "story_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Story Time"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_kind": {
+            "title": "Target Kind",
+            "type": "string"
+          },
+          "theme_id": {
+            "title": "Theme Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_kind",
+          "target_id",
+          "theme_id",
+          "base_checkpoint",
+          "prompt",
+          "negative_prompt",
+          "facts_used",
+          "secrets_excluded",
+          "secrets_included",
+          "reference_asset_ids",
+          "loras_used",
+          "composition_slots"
+        ],
+        "title": "VisualContextManifestModel",
+        "type": "object"
+      },
+      "VisualContextPreviewRequest": {
+        "properties": {
+          "extra_prompt": {
+            "default": "",
+            "title": "Extra Prompt",
+            "type": "string"
+          },
+          "include_secrets": {
+            "default": false,
+            "title": "Include Secrets",
+            "type": "boolean"
+          },
+          "story_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Story Time"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_kind": {
+            "pattern": "^(entity|scene|plan_item)$",
+            "title": "Target Kind",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/VisualTask",
+            "default": "portrait"
+          }
+        },
+        "required": [
+          "target_kind",
+          "target_id"
+        ],
+        "title": "VisualContextPreviewRequest",
+        "type": "object"
+      },
+      "VisualDraftListModel": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VisualDraftModel"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "VisualDraftListModel",
+        "type": "object"
+      },
+      "VisualDraftModel": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "kept_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Asset Id"
+          },
+          "kept_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Version Id"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "title": "Manifest",
+            "type": "object"
+          },
+          "negative_prompt": {
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "prompt_text": {
+            "title": "Prompt Text",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "story_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Story Time"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_kind": {
+            "title": "Target Kind",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "theme_id": {
+            "title": "Theme Id",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "target_kind",
+          "target_id",
+          "task",
+          "theme_id",
+          "status",
+          "prompt_text",
+          "negative_prompt",
+          "manifest",
+          "width",
+          "height",
+          "created_at"
+        ],
+        "title": "VisualDraftModel",
+        "type": "object"
+      },
+      "VisualStyleModel": {
+        "properties": {
+          "base_checkpoint": {
+            "title": "Base Checkpoint",
+            "type": "string"
+          },
+          "negative_guidance": {
+            "default": "",
+            "title": "Negative Guidance",
+            "type": "string"
+          },
+          "seed_policy": {
+            "default": "random",
+            "title": "Seed Policy",
+            "type": "string"
+          },
+          "style_lora_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Lora Id"
+          },
+          "theme_id": {
+            "$ref": "#/components/schemas/ThemeId"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "theme_id",
+          "base_checkpoint"
+        ],
+        "title": "VisualStyleModel",
+        "type": "object"
+      },
+      "VisualTask": {
+        "enum": [
+          "portrait",
+          "prop_sheet",
+          "location_card",
+          "scene_illustration",
+          "scene_compose",
+          "inpaint"
+        ],
+        "title": "VisualTask",
+        "type": "string"
       },
       "VocabularyModel": {
         "description": "The entity types and predicates a write to this project may use right now.",
@@ -44089,6 +44617,435 @@
         "summary": "Finish Upload",
         "tags": [
           "media"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/visual-context/preview": {
+      "post": {
+        "operationId": "preview_visual_context_api_v1_projects__project_id__visual_context_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualContextPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualContextManifestModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Visual Context",
+        "tags": [
+          "visuals"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/visual-drafts": {
+      "get": {
+        "operationId": "list_visual_drafts_api_v1_projects__project_id__visual_drafts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDraftListModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Visual Drafts",
+        "tags": [
+          "visuals"
+        ]
+      },
+      "post": {
+        "operationId": "create_visual_drafts_api_v1_projects__project_id__visual_drafts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVisualDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateVisualDraftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Visual Drafts",
+        "tags": [
+          "visuals"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/discard": {
+      "post": {
+        "operationId": "discard_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDraftModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Visual Draft",
+        "tags": [
+          "visuals"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/image": {
+      "get": {
+        "operationId": "get_visual_draft_image_api_v1_projects__project_id__visual_drafts__draft_id__image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Visual Draft Image",
+        "tags": [
+          "visuals"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/keep": {
+      "post": {
+        "operationId": "keep_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__keep_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepVisualDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDraftModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep Visual Draft",
+        "tags": [
+          "visuals"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/visual-style": {
+      "get": {
+        "operationId": "get_visual_style_api_v1_projects__project_id__visual_style_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualStyleModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Visual Style",
+        "tags": [
+          "visuals"
+        ]
+      },
+      "put": {
+        "operationId": "put_visual_style_api_v1_projects__project_id__visual_style_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVisualStyleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualStyleModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Visual Style",
+        "tags": [
+          "visuals"
         ]
       }
     },

@@ -5610,6 +5610,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/visual-context/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Visual Context */
+        post: operations["preview_visual_context_api_v1_projects__project_id__visual_context_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visual-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Visual Drafts */
+        get: operations["list_visual_drafts_api_v1_projects__project_id__visual_drafts_get"];
+        put?: never;
+        /** Create Visual Drafts */
+        post: operations["create_visual_drafts_api_v1_projects__project_id__visual_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard Visual Draft */
+        post: operations["discard_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Visual Draft Image */
+        get: operations["get_visual_draft_image_api_v1_projects__project_id__visual_drafts__draft_id__image_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visual-drafts/{draft_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep Visual Draft */
+        post: operations["keep_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visual-style": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Visual Style */
+        get: operations["get_visual_style_api_v1_projects__project_id__visual_style_get"];
+        /** Put Visual Style */
+        put: operations["put_visual_style_api_v1_projects__project_id__visual_style_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/voice": {
         parameters: {
             query?: never;
@@ -8521,6 +8625,45 @@ export interface components {
              */
             slug: string;
         };
+        /** CreateVisualDraftRequest */
+        CreateVisualDraftRequest: {
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /**
+             * Extra Prompt
+             * @default
+             */
+            extra_prompt: string;
+            /**
+             * Idempotency Key
+             * @default
+             */
+            idempotency_key: string;
+            /**
+             * Include Secrets
+             * @default false
+             */
+            include_secrets: boolean;
+            /** Seed */
+            seed?: number | null;
+            /** Story Time */
+            story_time?: number | null;
+            /** Target Id */
+            target_id: string;
+            /** Target Kind */
+            target_kind: string;
+            /** @default portrait */
+            task: components["schemas"]["VisualTask"];
+        };
+        /** CreateVisualDraftResponse */
+        CreateVisualDraftResponse: {
+            /** Job Id */
+            job_id: string;
+            manifest: components["schemas"]["VisualContextManifestModel"];
+        };
         /** CreateWorkspaceRequest */
         CreateWorkspaceRequest: {
             /** Name */
@@ -9927,6 +10070,13 @@ export interface components {
             on: boolean;
             /** Since */
             since: string | null;
+        };
+        /** KeepVisualDraftRequest */
+        KeepVisualDraftRequest: {
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Name */
+            name?: string | null;
         };
         /**
          * KeptContextModel
@@ -13787,6 +13937,11 @@ export interface components {
             /** Versions */
             versions: number;
         };
+        /**
+         * ThemeId
+         * @enum {string}
+         */
+        ThemeId: "anime-manga" | "western-animation" | "realism" | "painterly";
         /** ThreadModel */
         ThreadModel: {
             /** Id */
@@ -14033,6 +14188,24 @@ export interface components {
             summary?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** UpdateVisualStyleRequest */
+        UpdateVisualStyleRequest: {
+            /** Base Checkpoint */
+            base_checkpoint?: string | null;
+            /**
+             * Negative Guidance
+             * @default
+             */
+            negative_guidance: string;
+            /**
+             * Seed Policy
+             * @default random
+             */
+            seed_policy: string;
+            /** Style Lora Id */
+            style_lora_id?: string | null;
+            theme_id: components["schemas"]["ThemeId"];
         };
         /** UpdateWorkspaceResearchRequest */
         UpdateWorkspaceResearchRequest: {
@@ -14300,6 +14473,136 @@ export interface components {
             /** Views */
             views?: components["schemas"]["ViewStateModel"][];
         };
+        /** VisualContextManifestModel */
+        VisualContextManifestModel: {
+            /** Base Checkpoint */
+            base_checkpoint: string;
+            /** Branch Id */
+            branch_id?: string | null;
+            /** Composition Slots */
+            composition_slots: {
+                [key: string]: unknown;
+            }[];
+            /** Facts Used */
+            facts_used: string[];
+            /** Loras Used */
+            loras_used: {
+                [key: string]: unknown;
+            }[];
+            /** Negative Prompt */
+            negative_prompt: string;
+            /** Prompt */
+            prompt: string;
+            /** Reference Asset Ids */
+            reference_asset_ids: string[];
+            /** Secrets Excluded */
+            secrets_excluded: number;
+            /** Secrets Included */
+            secrets_included: boolean;
+            /** Story Time */
+            story_time?: number | null;
+            /** Target Id */
+            target_id: string;
+            /** Target Kind */
+            target_kind: string;
+            /** Theme Id */
+            theme_id: string;
+        };
+        /** VisualContextPreviewRequest */
+        VisualContextPreviewRequest: {
+            /**
+             * Extra Prompt
+             * @default
+             */
+            extra_prompt: string;
+            /**
+             * Include Secrets
+             * @default false
+             */
+            include_secrets: boolean;
+            /** Story Time */
+            story_time?: number | null;
+            /** Target Id */
+            target_id: string;
+            /** Target Kind */
+            target_kind: string;
+            /** @default portrait */
+            task: components["schemas"]["VisualTask"];
+        };
+        /** VisualDraftListModel */
+        VisualDraftListModel: {
+            /** Items */
+            items: components["schemas"]["VisualDraftModel"][];
+        };
+        /** VisualDraftModel */
+        VisualDraftModel: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Height */
+            height: number;
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id?: string | null;
+            /** Kept Asset Id */
+            kept_asset_id?: string | null;
+            /** Kept Version Id */
+            kept_version_id?: string | null;
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /** Negative Prompt */
+            negative_prompt: string;
+            /** Prompt Text */
+            prompt_text: string;
+            /** Seed */
+            seed?: number | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Status */
+            status: string;
+            /** Story Time */
+            story_time?: number | null;
+            /** Target Id */
+            target_id: string;
+            /** Target Kind */
+            target_kind: string;
+            /** Task */
+            task: string;
+            /** Theme Id */
+            theme_id: string;
+            /** Width */
+            width: number;
+        };
+        /** VisualStyleModel */
+        VisualStyleModel: {
+            /** Base Checkpoint */
+            base_checkpoint: string;
+            /**
+             * Negative Guidance
+             * @default
+             */
+            negative_guidance: string;
+            /**
+             * Seed Policy
+             * @default random
+             */
+            seed_policy: string;
+            /** Style Lora Id */
+            style_lora_id?: string | null;
+            theme_id: components["schemas"]["ThemeId"];
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * VisualTask
+         * @enum {string}
+         */
+        VisualTask: "portrait" | "prop_sheet" | "location_card" | "scene_illustration" | "scene_compose" | "inpaint";
         /**
          * VocabularyModel
          * @description The entity types and predicates a write to this project may use right now.
@@ -26255,6 +26558,276 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UploadFinishedModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_visual_context_api_v1_projects__project_id__visual_context_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisualContextPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualContextManifestModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_visual_drafts_api_v1_projects__project_id__visual_drafts_get: {
+        parameters: {
+            query?: {
+                target_kind?: string | null;
+                target_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualDraftListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_visual_drafts_api_v1_projects__project_id__visual_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVisualDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateVisualDraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualDraftModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_visual_draft_image_api_v1_projects__project_id__visual_drafts__draft_id__image_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_visual_draft_api_v1_projects__project_id__visual_drafts__draft_id__keep_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepVisualDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualDraftModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_visual_style_api_v1_projects__project_id__visual_style_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualStyleModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_visual_style_api_v1_projects__project_id__visual_style_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateVisualStyleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualStyleModel"];
                 };
             };
             /** @description Validation Error */
