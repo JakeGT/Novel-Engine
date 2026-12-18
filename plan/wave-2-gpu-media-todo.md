@@ -1,7 +1,6 @@
 # Wave 2 implementation plan: separate GPU media microservice (ComfyUI + LoRA training) and archive v5
 
-- Status: Proposed (2026-12-18). Ready for owner review; depends on Wave 1 Slice 1A (ADR-026
-  encrypted R2 transfers) and integrates with Wave 1 Slice 1B (`AgentToolRegistry`).
+- Status: Implemented (2026-12-18, Slices 2A–2F on `plan-agent-harness-gpu-media`). All automated unit, contract, component, and database integration tests pass against `FakeGpuMediaAdapter`, `ScriptedAIGateway`, and real `SubprocessImageProcessor`; real CUDA/ComfyUI/trainer hardware rehearsal and live vision-model output checks remain open owner gates.
 - Governing decisions: [ADR-028](decisions/028-gpu-media-microservice-comfyui-lora.md),
   [ADR-026](decisions/026-encrypted-r2-object-storage.md), ADR-008, ADR-010, ADR-020, ADR-022.
 - Governing design docs: `17-multimodal-context.md`, `19-assistant-first-experience.md`,

@@ -4,8 +4,9 @@ Operator tool, not a request path. The operator acts as ``--actor`` (a user id),
 which is authorized like any other caller in a hosted deployment and recorded in
 the security audit log together with counts and checksums, never content.
 
-    --export PATH                       write a complete project archive (format v4)
-    --import PATH                       restore one (v3 or v4) into --target-workspace/--target-project
+    --export PATH                       write a complete project archive (format v5)
+    --include-loras                     include LoRA .safetensors binary weights in export
+    --import PATH                       restore one (v3, v4, or v5) into --target-workspace/--target-project
     --imports                           show the target project's import ledger
     --remove-import ID                  erase the canon a failed import wrote
     --upgrade-graph PATH                file a Phase 1 graph archive as a review proposal
@@ -30,6 +31,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--workspace", default=None)
     parser.add_argument("--project", default=None)
     parser.add_argument("--export", metavar="PATH")
+    parser.add_argument(
+        "--include-loras",
+        action="store_true",
+        help="Include binary LoRA .safetensors weights in the exported archive.",
+    )
     parser.add_argument("--import", dest="import_path", metavar="PATH")
     parser.add_argument("--imports", action="store_true", help="List the import ledger.")
     parser.add_argument("--remove-import", metavar="IMPORT_ID")
@@ -67,7 +73,10 @@ async def _run(args: argparse.Namespace) -> int:
             workspace = args.workspace or container.settings.AUTH_LOCAL_WORKSPACE_ID
             project = args.project or container.settings.AUTH_LOCAL_PROJECT_ID
             archive = await container.archive_service.export_project_as(
-                _scope(container, args, workspace, project), workspace, project
+                _scope(container, args, workspace, project),
+                workspace,
+                project,
+                include_loras=bool(args.include_loras),
             )
             with open(args.export, "w", encoding="utf-8") as handle:
                 json.dump(archive, handle, indent=2, sort_keys=True)

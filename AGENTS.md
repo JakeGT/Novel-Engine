@@ -48,10 +48,18 @@ Still open and operational: the first hosted CI run and the clean-host backup/re
   when what they said changes, and impact preview; deep and scheduled audits, correction plans and
   voice; planning help; read-only MCP with access keys (ADR-024); and a connector for a model on the
   author's own computer (ADR-025).
+- Built in Waves 1–2 (2026-12-18, ADR-026–028): client-side `NVLE1` encrypted Cloudflare R2 object
+  storage (`0064`), bounded internal `AgentToolRegistry` loop (`0065`), unified inline comments and
+  targeted patches (`0066`), opt-in BYOK web research with SSRF guard and `VIA_WEB` auto-keep
+  refusal (`0067`), isolated What-If sandbox agent runs, parallel read-only subagent audits with a
+  falsifier pass, two-tier GPU routing (`0068`), standalone `gpu_service/` microservice,
+  canon-grounded image drafts with PNG metadata stripping, guided two-gate LoRA training,
+  multi-LoRA scene composition with vision continuity check and inpaint, and Archive Format v5.
 - Still planned or partial: sound and film, release hardening items that are the owner's (licence,
-  hosted CI run, restore drill on a clean host), and any measurement of a real model's output.
-  Every assistant path has run against the scripted model and the local stand-in only. Each
-  backlog item's status line lists what it still lacks.
+  hosted CI run, restore drill on a clean host), live-model output measurements, and real
+  R2/CUDA/ComfyUI/trainer hardware rehearsals. Every assistant, research, and GPU path has run
+  against deterministic fakes and local stand-ins only. Each backlog item's status line lists what
+  it still lacks.
 
 Do not describe a planned capability as implemented. When changing a capability, update its
 status in `plan/`.

@@ -29,6 +29,7 @@ the same commands with `uv run --locked` in place of `docker compose exec server
 | [Suspected exposure of keys or stories](suspected-exposure.md) | A key, the credential key, a backup or a workspace's stories may have been seen |
 | [A model on the author's own computer](local-connector.md) | Connecting a computer with the connector; "not connected right now"; a computer disconnected; raising the minimum connector version |
 | [Audits on a schedule, correction plans and voice](scheduled-audits.md) | A scheduled audit never runs or runs too often; spending from schedules; a correction plan failed; voice notes look wrong |
+| [GPU media microservice and LoRA training](gpu-media-service.md) | Picture generation failing or quota exhausted; stuck GPU jobs; restored LoRA shows `needs_retrain`; cleaning discarded drafts |
 
 Every command was checked against the code (2026-10-18). The read-only ones (the migration
 check, the story check, the SQL queries, the retention dry run, diagnostics, the readiness

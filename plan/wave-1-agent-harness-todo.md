@@ -1,6 +1,6 @@
 # Wave 1 implementation plan: encrypted R2 storage, agent harness, inline comments, and web research
 
-- Status: Proposed (2026-12-18). Ready for owner review before implementation.
+- Status: Implemented (2026-12-18, Slices 1A–1F on `plan-agent-harness-gpu-media`). All automated unit, contract, component, and database integration tests pass against `ScriptedAIGateway`, `FakeResearchAdapter`, and local stand-ins; live-model evaluation and hosted R2 bucket rehearsal remain open owner gates.
 - Governing decisions: [ADR-026](decisions/026-encrypted-r2-object-storage.md),
   [ADR-027](decisions/027-agent-harness-comments-and-research.md), ADR-012, ADR-014, ADR-018,
   ADR-020, ADR-022, ADR-024.

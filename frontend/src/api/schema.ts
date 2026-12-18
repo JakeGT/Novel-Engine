@@ -17549,7 +17549,9 @@ export interface operations {
     };
     export_archive_api_v1_projects__project_id__archive_export_post: {
         parameters: {
-            query?: never;
+            query?: {
+                include_loras?: boolean;
+            };
             header?: never;
             path: {
                 project_id: string;

@@ -28557,6 +28557,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_loras",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Loras",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

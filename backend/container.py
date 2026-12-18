@@ -1082,4 +1082,8 @@ def build_container(settings: Settings | None = None) -> Container:
         model=resolved.AI_MODEL,
     )
     container.lora_service.register_jobs()
+    container.archive_service.comment_store = container.comment_store
+    container.archive_service.research_store = container.research_store
+    container.archive_service.gpu_store = container.gpu_store
+    container.media_service.gpu_store = container.gpu_store
     return container

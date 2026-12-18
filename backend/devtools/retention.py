@@ -137,6 +137,12 @@ ASSISTANT_RULES: tuple[Rule, ...] = (
         "t.status NOT IN ('queued', 'running') "
         f"AND COALESCE(t.finished_at, t.created_at) < {_CUTOFF}",
     ),
+    Rule(
+        "discarded_visual_drafts",
+        "discarded picture drafts",
+        "visual_drafts",
+        f"t.status = 'discarded' AND t.created_at < {_CUTOFF}",
+    ),
 )
 
 RULES: tuple[Rule, ...] = EXPIRED_RULES + ASSISTANT_RULES

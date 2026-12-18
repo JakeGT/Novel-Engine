@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_archive_service
@@ -43,11 +43,14 @@ def import_summary(record: ArchiveImport) -> dict[str, Any]:
 @router.post("/archive/export")
 async def export_archive(
     project_id: str,
+    include_loras: bool = Query(default=False),
     scope: AccessScope = Depends(require_project_scope),
     archive: CanonArchiveService = Depends(get_archive_service),
 ) -> dict[str, Any]:
     """Export the project's full canonical history (owner only, audited)."""
-    return await archive.export_project_as(scope, scope.workspace_id or "", project_id)
+    return await archive.export_project_as(
+        scope, scope.workspace_id or "", project_id, include_loras=include_loras
+    )
 
 
 @router.get("/imports")

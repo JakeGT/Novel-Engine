@@ -464,6 +464,12 @@ def capabilities(container: Container = Depends(get_container)) -> dict[str, obj
                 "client_side_encrypted": container.settings.OBJECT_STORE_BACKEND == "r2",
                 "optional": False,
             },
+            "web_research": {
+                "available": container.research_service is not None,
+                "optional": True,
+                "providers": ["brave", "tavily", "exa", "native"],
+            },
+            "gpu_media": _gpu_media_capability(container),
             "auth": {
                 "mode": container.settings.AUTH_MODE,
                 "oidc_configured": oidc_configured,
@@ -538,3 +544,16 @@ def _picture_sandbox(container: Container) -> dict[str, object] | None:
         str(level), "Whether pictures are opened in a sandbox could not be found out."
     )
     return status
+
+
+def _gpu_media_capability(container: Container) -> dict[str, object]:
+    """Redacted GPU media capability status (never exposes URLs, keys, or tokens)."""
+    from backend.domain.visuals import ThemeId
+
+    return {
+        "available": container.visual_service is not None and container.gpu_routing is not None,
+        "optional": True,
+        "loras_available": container.lora_service is not None,
+        "themes": [theme.value for theme in ThemeId],
+        "archive_format_version": "5",
+    }

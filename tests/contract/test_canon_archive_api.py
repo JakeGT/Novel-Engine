@@ -349,7 +349,7 @@ async def test_what_ifs_their_scene_texts_readings_and_conversations_travel_and_
     )
 
     archive = auth_client.post(f"{base}/archive/export").json()
-    assert archive["format_version"] == "4"
+    assert archive["format_version"] == "5"
     assert any("Drafts waiting" in line for line in archive["left_out"])
     (exported,) = archive["what_ifs"]
     assert exported["name"] == "Mara comes" and exported["status"] == "set_aside"
@@ -485,12 +485,19 @@ async def test_an_older_version_3_archive_still_restores(auth_client, fake_conta
         workspace_id=workspace_id, project_id="from_v3", entity_id=w["mara"]
     )
 
+    # A version 4 archive restores cleanly alongside version 3.
+    v4 = {k: v for k, v in archive.items() if k != "checksum"}
+    v4["format_version"] = "4"
+    v4["checksum"] = _checksum(v4)
+    v4_result = await service.import_project(workspace_id, "from_v4", v4)
+    assert v4_result["verified"] and v4_result["commits"] == len(archive["commits"])
+
     # A version this code does not know is refused before anything is written.
-    newer = {**older, "format_version": "5"}
+    newer = {**older, "format_version": "6"}
     newer["checksum"] = _checksum(newer)
     with pytest.raises(ArchiveError, match="unsupported archive format version"):
-        await service.import_project(workspace_id, "from_v5", newer)
-    assert await canon.list_imports(workspace_id=workspace_id, project_id="from_v5") == []
+        await service.import_project(workspace_id, "from_v6", newer)
+    assert await canon.list_imports(workspace_id=workspace_id, project_id="from_v6") == []
 
 
 @pytest.mark.asyncio

@@ -93,12 +93,17 @@ from backend.ports import (
     ObjectStorePort,
     SchemaVersionStorePort,
 )
+from backend.services.archive_v5 import (
+    collect_excluded_keys,
+    export_v5_sections,
+    restore_v5_sections,
+    validate_v5_sections,
+)
 
 ARCHIVE_FORMAT = "novel-engine/canon-archive"
-FORMAT_VERSION = "4"
-# Every version this code can restore. A version 3 archive has no what-ifs,
-# conversations or readings; it restores exactly as it always did.
-READABLE_VERSIONS = frozenset({"3", "4"})
+FORMAT_VERSION = "5"
+# Every version this code can restore. Versions 3 and 4 remain readable unchanged.
+READABLE_VERSIONS = frozenset({"3", "4", "5"})
 # What an archive does not carry, in the author's words.
 LEFT_OUT = (
     "Drafts waiting for you to keep or discard: they are working material, not the story.",
@@ -353,6 +358,10 @@ class CanonArchiveService:
         self.dismissal_archive: Any = None
         # Scenes the author left out of their usual voice (CON-018); set by the container.
         self.voice: Any = None
+        # Archive format v5 stores (ADR-026, ADR-028); set by the container.
+        self.comment_store: Any = None
+        self.research_store: Any = None
+        self.gpu_store: Any = None
 
     # ----------------------------------------------- authorized entry points
     async def _require_owner(self, scope: AccessScope, workspace_id: str, project_id: str) -> None:
@@ -385,11 +394,19 @@ class CanonArchiveService:
         )
 
     async def export_project_as(
-        self, scope: AccessScope, workspace_id: str, project_id: str
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        *,
+        include_loras: bool = False,
     ) -> dict[str, Any]:
         await self._require_owner(scope, workspace_id, project_id)
         archive = await self.export_project(
-            workspace_id, project_id, actor_user_id=scope.actor_user_id
+            workspace_id,
+            project_id,
+            actor_user_id=scope.actor_user_id,
+            include_loras=include_loras,
         )
         await self._record_audit(
             scope,
@@ -404,6 +421,7 @@ class CanonArchiveService:
                 "head_revision": archive["project"]["head_revision"],
                 "what_ifs": len(archive.get("what_ifs", [])),
                 "conversations": len(archive.get("conversations", [])),
+                "include_loras": include_loras,
             },
         )
         return archive
@@ -566,13 +584,20 @@ class CanonArchiveService:
 
     # ---------------------------------------------------------------- export
     async def export_project(
-        self, workspace_id: str, project_id: str, *, actor_user_id: str | None = None
+        self,
+        workspace_id: str,
+        project_id: str,
+        *,
+        actor_user_id: str | None = None,
+        include_loras: bool = False,
     ) -> dict[str, Any]:
         # An archive is the main story, whatever what-if the request was made from:
         # its records and its history must come from the same line (ADR-020).
         # ``actor_user_id``: who is exporting; only their own assistant threads go in.
         with working_in(None):
-            return await self._export_main(workspace_id, project_id, actor_user_id)
+            return await self._export_main(
+                workspace_id, project_id, actor_user_id, include_loras=include_loras
+            )
 
     async def _export_commits(
         self,
@@ -654,7 +679,12 @@ class CanonArchiveService:
         return commits
 
     async def _export_main(
-        self, workspace_id: str, project_id: str, actor_user_id: str | None = None
+        self,
+        workspace_id: str,
+        project_id: str,
+        actor_user_id: str | None = None,
+        *,
+        include_loras: bool = False,
     ) -> dict[str, Any]:
         branch_id = await self._root_branch_id(workspace_id, project_id)
         schema_versions = await self._schemas.list(workspace_id=workspace_id, project_id=project_id)
@@ -709,8 +739,16 @@ class CanonArchiveService:
             if self.pictures is not None
             else set()
         )
+        version_keys = {v.object_key for v in versions if v.object_key}
+        excluded_v5, omitted_loras, gpu_adapters = await collect_excluded_keys(
+            gpu_store=self.gpu_store,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            version_keys=version_keys,
+            include_loras=include_loras,
+        )
         for stat in self._objects.list_objects(workspace_id=workspace_id, project_id=project_id):
-            if stat.key in copies:
+            if stat.key in copies or stat.key in excluded_v5:
                 continue
             payload = self._objects.open(stat.key, workspace_id=workspace_id, project_id=project_id)
             objects.append(
@@ -872,6 +910,19 @@ class CanonArchiveService:
             left_out = await self.voice.export_left_out(workspace_id, project_id)
             if left_out:
                 body["voice_left_out"] = left_out
+        v5_sections = await export_v5_sections(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            what_if_ids=[str(w["id"]) for w in (what_ifs or [])],
+            comment_store=self.comment_store,
+            research_store=self.research_store,
+            gpu_store=self.gpu_store,
+            adapters=gpu_adapters,
+            omitted_loras=omitted_loras,
+            max_entries=MAX_ENTRIES,
+        )
+        if v5_sections:
+            body.update(v5_sections)
         # Said in the archive itself, so whoever opens it knows what is not there.
         body["left_out"] = list(LEFT_OUT)
         body["checksum"] = _checksum(body)
@@ -1700,6 +1751,7 @@ class CanonArchiveService:
             result = await self._restore(
                 target_workspace_id, target_project_id, archive, import_id=import_id
             )
+            object_key_map = result.pop("_object_key_map", {})
             # Only once the story itself is back: its texts, name answers and rules.
             result = {
                 **result,
@@ -1804,6 +1856,18 @@ class CanonArchiveService:
             result["voice_left_out"] = await self.voice.restore_left_out(
                 target_workspace_id, target_project_id, archive["voice_left_out"]
             )
+        v5_counts = await restore_v5_sections(
+            workspace_id=target_workspace_id,
+            project_id=target_project_id,
+            archive=archive,
+            branches=branches,
+            object_key_map=object_key_map,
+            comment_store=self.comment_store,
+            research_store=self.research_store,
+            gpu_store=self.gpu_store,
+        )
+        if v5_counts:
+            result.update(v5_counts)
         result["pictures_queued"] = await self._queue_pictures(
             target_workspace_id, target_project_id, actor_user_id
         )
@@ -2182,6 +2246,7 @@ class CanonArchiveService:
             "checksum": archive_checksum,
             "projection_rebuilt": projection_rebuilt,
             "verified": verified,
+            "_object_key_map": object_key_map,
         }
 
     async def _replay_commit(
@@ -2706,6 +2771,7 @@ class CanonArchiveService:
         )
 
         decoded_bytes = 0
+        decoded_objects: dict[str, bytes] = {}
         for raw in archive.get("objects", []):
             if not _safe_object_key(raw.get("key")):
                 raise ArchiveError(f"unsafe object key: {raw.get('key')!r}")
@@ -2723,6 +2789,10 @@ class CanonArchiveService:
                 raise ArchiveError("object checksum does not match its payload")
             if raw.get("byte_length") is not None and int(raw["byte_length"]) != len(decoded):
                 raise ArchiveError("object byte_length does not match its payload")
+            decoded_objects[str(raw["key"])] = decoded
+        v5_error = validate_v5_sections(archive, decoded_objects)
+        if v5_error is not None:
+            raise ArchiveError(v5_error)
 
 
 __all__ = [

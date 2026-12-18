@@ -215,6 +215,7 @@ class PostgresCommentStore:
                         :workspace_id, :project_id, :id, :comment_id, :author_kind,
                         :author_user_id, :body, :agent_run_id, :proposal_id, :created_at
                     )
+                    ON CONFLICT (workspace_id, project_id, id) DO NOTHING
                     """
                 ),
                 {
@@ -390,6 +391,8 @@ class InMemoryCommentStore:
     async def add_reply(self, reply: CommentReply) -> None:
         key = (reply.workspace_id, reply.project_id, reply.comment_id)
         bucket = self._replies.setdefault(key, [])
+        if any(existing.id == reply.id for existing in bucket):
+            return
         bucket.append(reply)
         bucket.sort(key=lambda r: r.created_at)
 
