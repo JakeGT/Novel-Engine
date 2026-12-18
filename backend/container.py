@@ -168,6 +168,8 @@ class Container:
     research_store: Any = None
     research_service: Any = None
     what_if_agent: Any = None
+    review_bundles: Any = None
+    subagent_audit: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:

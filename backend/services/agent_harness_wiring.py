@@ -83,5 +83,34 @@ def wire_agent_harness(
         )
         container.what_if_agent.register_jobs()
 
+    from backend.services.review_bundles import ReviewBundleService
+
+    container.review_bundles = ReviewBundleService(
+        plan_service=getattr(container, "plan_service", None),
+        studio=studio,
+        reader=container.canon_repository,
+        tenancy=getattr(container, "tenancy_service", None),
+        local_mode=not container.settings.is_hosted,
+    )
+    if runner is not None:
+        from backend.services.subagent_audit import SubagentAuditService
+
+        container.subagent_audit = SubagentAuditService(
+            bundler=container.review_bundles,
+            ai=container.ai,
+            runner=runner,
+            reader=container.canon_repository,
+            run_store=run_store,
+            comment_store=comment_store,
+            settings=container.settings,
+            credentials=container.credential_service,
+            usage=container.usage_service,
+            previews=getattr(studio, "previews", None) if studio is not None else None,
+            tenancy=getattr(container, "tenancy_service", None),
+            local_mode=not container.settings.is_hosted,
+            model=model,
+        )
+        container.subagent_audit.register_jobs()
+
 
 __all__ = ["wire_agent_harness"]

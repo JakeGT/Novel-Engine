@@ -1126,6 +1126,22 @@ export const api = {
       confirmed_tokens?: number | null
     },
   ) => send<Schemas['StartWhatIfAgentResponse']>(scope, 'POST', '/agent-runs/what-if', body),
+  /** Deterministic subagent audit bundle preview (free) and parallel falsifier check (ADR-027). */
+  previewAuditBundles: (
+    scope: Scope,
+    body: { scene_ids?: string[] | null; dimensions?: string[] | null; max_bundle_tokens?: number } = {},
+  ) => send<Schemas['ReviewBundlePlanModel']>(scope, 'POST', '/audits/bundles/preview', body),
+  startSubagentAudit: (
+    scope: Scope,
+    body: {
+      scene_ids?: string[] | null
+      dimensions?: string[] | null
+      max_bundle_tokens?: number
+      post_inline_comments?: boolean
+      idempotency_key?: string
+      confirmed_tokens?: number | null
+    } = {},
+  ) => send<Schemas['StartSubagentAuditResponse']>(scope, 'POST', '/audits/subagents', body),
   /** Unified inline comments and targeted patches across all 4 surfaces (ADR-027). */
   listComments: (scope: Scope, targetKind: CommentTargetKind, targetId: string, includeFindings = true) =>
     get<{ items: CommentThread[] }>(scope, '/comments', {

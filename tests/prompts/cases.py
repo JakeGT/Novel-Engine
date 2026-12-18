@@ -530,6 +530,20 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "branch_name": "What if Mara hid the letter?",
         },
     },
+    "subagent-bundle-audit": {
+        "viewpoint bundle": {
+            "dimension": "Viewpoint and secrets",
+            "scenes_text": "### Scene sc1 (The quay)\nMara knew Tobin was the informer.",
+            "canon_text": "- ent_tobin: Tobin (Character)\n- SECRET: Tobin is the informer.",
+        },
+    },
+    "falsify-findings": {
+        "two candidate findings": {
+            "candidates_text": "[0] (pov) scene=sc1 claim=Mara knows a secret.\n[1] (state) scene=sc1 claim=The sky is green.",
+            "canon_text": "- ent_mara: Mara Voss (Character)",
+            "scenes_text": "### Scene sc1 (The quay)\nMara waited on the quay.",
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [

@@ -1,0 +1,72 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: subagent-bundle-audit
+version: 1
+
+##### case: viewpoint bundle
+
+=== system ===
+You are a focused read-only story auditor checking only: Viewpoint and secrets. Report only concrete issues anchored with an exact quote from the scene text and specific evidence from the story bible. Return an empty findings list if clean.
+
+=== user ===
+Story bible evidence:
+- ent_tobin: Tobin (Character)
+- SECRET: Tobin is the informer.
+
+Scenes:
+### Scene sc1 (The quay)
+Mara knew Tobin was the informer.
+
+##### answer shape
+{
+  "$defs": {
+    "CandidateFinding": {
+      "properties": {
+        "claim": {
+          "title": "Claim",
+          "type": "string"
+        },
+        "evidence": {
+          "default": "",
+          "title": "Evidence",
+          "type": "string"
+        },
+        "quote": {
+          "default": "",
+          "title": "Quote",
+          "type": "string"
+        },
+        "scene_id": {
+          "title": "Scene Id",
+          "type": "string"
+        },
+        "severity": {
+          "default": "warn",
+          "enum": [
+            "note",
+            "warn",
+            "high"
+          ],
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene_id",
+        "claim"
+      ],
+      "title": "CandidateFinding",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/CandidateFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    }
+  },
+  "title": "CandidateFindingSheet",
+  "type": "object"
+}

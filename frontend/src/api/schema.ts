@@ -1795,6 +1795,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/audits/bundles/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Audit Bundles
+         * @description Preview deterministic subagent review bundles without calling any model.
+         */
+        post: operations["preview_audit_bundles_api_v1_projects__project_id__audits_bundles_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/audits/estimate": {
         parameters: {
             query?: never;
@@ -1810,6 +1830,26 @@ export interface paths {
         get: operations["audit_estimate_api_v1_projects__project_id__audits_estimate_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/audits/subagents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Subagent Audit
+         * @description Start parallel read-only subagent audits with an independent falsifier pass.
+         */
+        post: operations["start_subagent_audit_api_v1_projects__project_id__audits_subagents_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7180,6 +7220,18 @@ export interface components {
             /** Model */
             model: string;
         };
+        /** BundlePreviewRequest */
+        BundlePreviewRequest: {
+            /** Dimensions */
+            dimensions?: string[] | null;
+            /**
+             * Max Bundle Tokens
+             * @default 6000
+             */
+            max_bundle_tokens: number;
+            /** Scene Ids */
+            scene_ids?: string[] | null;
+        };
         /** CalibrationList */
         CalibrationList: {
             /** Items */
@@ -11997,6 +12049,19 @@ export interface components {
             /** To Revision */
             to_revision?: number | null;
         };
+        /** ReviewBundlePlanModel */
+        ReviewBundlePlanModel: {
+            /** Coverage Complete */
+            coverage_complete: boolean;
+            /** Fallback Notes */
+            fallback_notes: string[];
+            /** Scenes Covered */
+            scenes_covered: string[];
+            /** Total Estimated Tokens */
+            total_estimated_tokens: number;
+            /** Units */
+            units: components["schemas"]["ReviewUnitModel"][];
+        };
         /** ReviewCalibrationList */
         ReviewCalibrationList: {
             /** Items */
@@ -12104,6 +12169,26 @@ export interface components {
             draft_id?: string | null;
             /** Passes */
             passes?: components["schemas"]["CheckPass"][] | null;
+        };
+        /** ReviewUnitModel */
+        ReviewUnitModel: {
+            /** Dimension */
+            dimension: string;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Estimated Tokens */
+            estimated_tokens: number;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Scene Ids */
+            scene_ids: string[];
+            /**
+             * Truncated Fallback
+             * @default false
+             */
+            truncated_fallback: boolean;
         };
         /** ReviseOperationRequest */
         ReviseOperationRequest: {
@@ -13296,6 +13381,36 @@ export interface components {
             stage: "gather" | "checks" | "keep";
             /** Words */
             words: string;
+        };
+        /** StartSubagentAuditRequest */
+        StartSubagentAuditRequest: {
+            /** Confirmed Tokens */
+            confirmed_tokens?: number | null;
+            /** Dimensions */
+            dimensions?: string[] | null;
+            /**
+             * Idempotency Key
+             * @default
+             */
+            idempotency_key: string;
+            /**
+             * Max Bundle Tokens
+             * @default 6000
+             */
+            max_bundle_tokens: number;
+            /**
+             * Post Inline Comments
+             * @default true
+             */
+            post_inline_comments: boolean;
+            /** Scene Ids */
+            scene_ids?: string[] | null;
+        };
+        /** StartSubagentAuditResponse */
+        StartSubagentAuditResponse: {
+            /** Job Id */
+            job_id: string;
+            plan: components["schemas"]["ReviewBundlePlanModel"];
         };
         /** StartWhatIfAgentRequest */
         StartWhatIfAgentRequest: {
@@ -18243,6 +18358,41 @@ export interface operations {
             };
         };
     };
+    preview_audit_bundles_api_v1_projects__project_id__audits_bundles_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundlePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewBundlePlanModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     audit_estimate_api_v1_projects__project_id__audits_estimate_get: {
         parameters: {
             query?: {
@@ -18264,6 +18414,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditEstimateModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_subagent_audit_api_v1_projects__project_id__audits_subagents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartSubagentAuditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartSubagentAuditResponse"];
                 };
             };
             /** @description Validation Error */

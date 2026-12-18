@@ -5,6 +5,7 @@ import { api, isApiError, type AuditScene, type CheckPass, type CorrectionPlan }
 import { AuditNotices } from '../components/AuditNotices'
 import { AuditRecord } from '../components/CheckHistory'
 import { JobProgress } from '../components/StudioWork'
+import { SubagentAuditDrawer } from '../components/SubagentAuditDrawer'
 import { Badge, Button, ErrorNotice, Loading } from '../components/ui'
 import { AUDIT_STATUS, NOTE_KINDS, PASS_NAMES, isFinished, scenePath, tokenCount } from '../lib/studio'
 import { fullDate } from '../lib/time'
@@ -113,6 +114,8 @@ export function AuditPage() {
       {finished && <AuditNotices jobId={jobId} />}
 
       {finished && <AuditRecord jobId={jobId} refresh={found.job.status} />}
+
+      {finished && <SubagentAuditDrawer sceneIds={found.scenes.map((scene) => scene.plan_id)} />}
 
       {finished && <Corrections jobId={jobId} />}
 

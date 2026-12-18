@@ -3231,6 +3231,47 @@
         "title": "BuiltInModel",
         "type": "object"
       },
+      "BundlePreviewRequest": {
+        "properties": {
+          "dimensions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "max_bundle_tokens": {
+            "default": 6000,
+            "maximum": 32000.0,
+            "minimum": 400.0,
+            "title": "Max Bundle Tokens",
+            "type": "integer"
+          },
+          "scene_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Ids"
+          }
+        },
+        "title": "BundlePreviewRequest",
+        "type": "object"
+      },
       "CalibrationList": {
         "properties": {
           "items": {
@@ -16697,6 +16738,48 @@
         "title": "RevertPreviewRequest",
         "type": "object"
       },
+      "ReviewBundlePlanModel": {
+        "properties": {
+          "coverage_complete": {
+            "title": "Coverage Complete",
+            "type": "boolean"
+          },
+          "fallback_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fallback Notes",
+            "type": "array"
+          },
+          "scenes_covered": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scenes Covered",
+            "type": "array"
+          },
+          "total_estimated_tokens": {
+            "title": "Total Estimated Tokens",
+            "type": "integer"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewUnitModel"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "units",
+          "total_estimated_tokens",
+          "scenes_covered",
+          "coverage_complete",
+          "fallback_notes"
+        ],
+        "title": "ReviewBundlePlanModel",
+        "type": "object"
+      },
       "ReviewCalibrationList": {
         "properties": {
           "items": {
@@ -16980,6 +17063,55 @@
           }
         },
         "title": "ReviewRequest",
+        "type": "object"
+      },
+      "ReviewUnitModel": {
+        "properties": {
+          "dimension": {
+            "title": "Dimension",
+            "type": "string"
+          },
+          "entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "estimated_tokens": {
+            "title": "Estimated Tokens",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scene_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scene Ids",
+            "type": "array"
+          },
+          "truncated_fallback": {
+            "default": false,
+            "title": "Truncated Fallback",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "dimension",
+          "scene_ids",
+          "entity_ids",
+          "estimated_tokens",
+          "reason"
+        ],
+        "title": "ReviewUnitModel",
         "type": "object"
       },
       "ReviseOperationRequest": {
@@ -20492,6 +20624,85 @@
           "ms"
         ],
         "title": "StageModel",
+        "type": "object"
+      },
+      "StartSubagentAuditRequest": {
+        "properties": {
+          "confirmed_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Tokens"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "idempotency_key": {
+            "default": "",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "max_bundle_tokens": {
+            "default": 6000,
+            "maximum": 32000.0,
+            "minimum": 400.0,
+            "title": "Max Bundle Tokens",
+            "type": "integer"
+          },
+          "post_inline_comments": {
+            "default": true,
+            "title": "Post Inline Comments",
+            "type": "boolean"
+          },
+          "scene_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Ids"
+          }
+        },
+        "title": "StartSubagentAuditRequest",
+        "type": "object"
+      },
+      "StartSubagentAuditResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ReviewBundlePlanModel"
+          }
+        },
+        "required": [
+          "job_id",
+          "plan"
+        ],
+        "title": "StartSubagentAuditResponse",
         "type": "object"
       },
       "StartWhatIfAgentRequest": {
@@ -30120,6 +30331,59 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/audits/bundles/preview": {
+      "post": {
+        "description": "Preview deterministic subagent review bundles without calling any model.",
+        "operationId": "preview_audit_bundles_api_v1_projects__project_id__audits_bundles_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundlePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewBundlePlanModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Audit Bundles",
+        "tags": [
+          "audits"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/audits/estimate": {
       "get": {
         "description": "What auditing this part of the story would read and use, before anything is sent.\nEvery pass when none are named. Calls no model.",
@@ -30189,6 +30453,59 @@
           }
         },
         "summary": "Audit Estimate",
+        "tags": [
+          "audits"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/audits/subagents": {
+      "post": {
+        "description": "Start parallel read-only subagent audits with an independent falsifier pass.",
+        "operationId": "start_subagent_audit_api_v1_projects__project_id__audits_subagents_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSubagentAuditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartSubagentAuditResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Subagent Audit",
         "tags": [
           "audits"
         ]

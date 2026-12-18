@@ -390,6 +390,20 @@ _SPECS = (
         _S + "what_if_agent:what_if_agent_messages",
     ),
     PromptSpec(
+        "subagent-bundle-audit",
+        1,
+        "Checks one deterministic scene bundle for a single continuity dimension (HAR-005, ADR-027).",
+        _S + "subagent_audit:subagent_bundle_messages",
+        _S + "subagent_audit:CandidateFindingSheet",
+    ),
+    PromptSpec(
+        "falsify-findings",
+        1,
+        "Independently attempts to disprove candidate audit findings against cited evidence (HAR-006, ADR-027).",
+        _S + "subagent_audit:falsify_findings_messages",
+        _S + "subagent_audit:FalsifierVerdictSheet",
+    ),
+    PromptSpec(
         "reply-as-json",
         1,
         "Added to any shaped request for a model that cannot be held to a shape itself.",
