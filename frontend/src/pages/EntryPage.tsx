@@ -8,6 +8,7 @@ import { EntryImpact } from '../components/ChangeImpact'
 import { CommentsDrawer } from '../components/InlineComments'
 import { ResearchDrawer } from '../components/ResearchPanel'
 import { VisualStudioDrawer } from '../components/VisualStudioPanel'
+import { LoraDrawer } from '../components/LoraPanel'
 import { CharacterArcs } from '../components/ArcPath'
 import { EntityForm } from '../components/EntityForm'
 import { EntryImportance } from '../components/EntryImportance'
@@ -314,6 +315,7 @@ export function EntryPage() {
           />
           <ResearchDrawer targetKind="entity" targetId={entity.id} />
           <VisualStudioDrawer targetKind="entity" targetId={entity.id} />
+          <LoraDrawer entityId={entity.id} subjectName={entity.name} />
 
           {/* Kept well away from Edit: an entry is archived deliberately, not by a slip. */}
           {editable && (

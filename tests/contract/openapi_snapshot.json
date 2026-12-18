@@ -173,6 +173,58 @@
         "title": "AccessKeyUseModel",
         "type": "object"
       },
+      "ActivateLoraRequest": {
+        "properties": {
+          "applies_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies From"
+          },
+          "applies_until": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies Until"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "default_strength": {
+            "anyOf": [
+              {
+                "maximum": 1.5,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Strength"
+          }
+        },
+        "title": "ActivateLoraRequest",
+        "type": "object"
+      },
       "AddEntryFromTextRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3158,6 +3210,31 @@
         "title": "BooleanObject",
         "type": "object"
       },
+      "BootstrapLoraRequest": {
+        "properties": {
+          "count": {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "extra_prompt": {
+            "default": "",
+            "title": "Extra Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "title": "BootstrapLoraRequest",
+        "type": "object"
+      },
       "BringBackRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3449,6 +3526,26 @@
           "created_revision"
         ],
         "title": "CanonEntityModel",
+        "type": "object"
+      },
+      "CaptionDatasetRequest": {
+        "properties": {
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "subject_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Subject Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_name"
+        ],
+        "title": "CaptionDatasetRequest",
         "type": "object"
       },
       "ChangeModel": {
@@ -6680,6 +6777,44 @@
           }
         },
         "title": "CreateInvitationRequest",
+        "type": "object"
+      },
+      "CreateLoraDatasetRequest": {
+        "properties": {
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "scope_kind": {
+            "$ref": "#/components/schemas/LoraScopeKind",
+            "default": "character"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateLoraDatasetRequest",
         "type": "object"
       },
       "CreatePlanItemOp": {
@@ -11373,6 +11508,268 @@
         ],
         "title": "LoadSampleRequest",
         "type": "object"
+      },
+      "LoraAdapterListModel": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LoraAdapterModel"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LoraAdapterListModel",
+        "type": "object"
+      },
+      "LoraAdapterModel": {
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "applies_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies From"
+          },
+          "applies_until": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies Until"
+          },
+          "base_checkpoint": {
+            "title": "Base Checkpoint",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "default_strength": {
+            "title": "Default Strength",
+            "type": "number"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "has_validation_grid": {
+            "title": "Has Validation Grid",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "recipe": {
+            "additionalProperties": true,
+            "title": "Recipe",
+            "type": "object"
+          },
+          "scope_kind": {
+            "title": "Scope Kind",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "theme_id": {
+            "title": "Theme Id",
+            "type": "string"
+          },
+          "trigger_word": {
+            "title": "Trigger Word",
+            "type": "string"
+          },
+          "weights_bytes": {
+            "title": "Weights Bytes",
+            "type": "integer"
+          },
+          "weights_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weights Sha256"
+          }
+        },
+        "required": [
+          "id",
+          "scope_kind",
+          "name",
+          "trigger_word",
+          "theme_id",
+          "base_checkpoint",
+          "status",
+          "weights_bytes",
+          "has_validation_grid",
+          "recipe",
+          "default_strength",
+          "created_at"
+        ],
+        "title": "LoraAdapterModel",
+        "type": "object"
+      },
+      "LoraDatasetListModel": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LoraDatasetModel"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LoraDatasetListModel",
+        "type": "object"
+      },
+      "LoraDatasetModel": {
+        "properties": {
+          "bundle_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Sha256"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "scope_kind": {
+            "title": "Scope Kind",
+            "type": "string"
+          },
+          "trigger_word": {
+            "title": "Trigger Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope_kind",
+          "trigger_word",
+          "items",
+          "created_at"
+        ],
+        "title": "LoraDatasetModel",
+        "type": "object"
+      },
+      "LoraScopeKind": {
+        "enum": [
+          "character",
+          "item",
+          "location",
+          "style"
+        ],
+        "title": "LoraScopeKind",
+        "type": "string"
       },
       "MembershipModel": {
         "properties": {
@@ -22006,6 +22403,73 @@
         "title": "TimelineModel",
         "type": "object"
       },
+      "TrainLoraRequest": {
+        "properties": {
+          "base_checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Checkpoint"
+          },
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "default_strength": {
+            "default": 0.85,
+            "maximum": 1.5,
+            "minimum": 0.0,
+            "title": "Default Strength",
+            "type": "number"
+          },
+          "idempotency_key": {
+            "default": "",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "steps": {
+            "default": 800,
+            "maximum": 10000.0,
+            "minimum": 10.0,
+            "title": "Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "name"
+        ],
+        "title": "TrainLoraRequest",
+        "type": "object"
+      },
+      "TrainLoraResponse": {
+        "properties": {
+          "adapter": {
+            "$ref": "#/components/schemas/LoraAdapterModel"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "adapter"
+        ],
+        "title": "TrainLoraResponse",
+        "type": "object"
+      },
       "TransferOwnershipRequest": {
         "properties": {
           "to_user_id": {
@@ -22478,6 +22942,23 @@
           "expected_revision"
         ],
         "title": "UpdateEntityRequest",
+        "type": "object"
+      },
+      "UpdateLoraDatasetRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "UpdateLoraDatasetRequest",
         "type": "object"
       },
       "UpdatePlanItemOp": {
@@ -36070,6 +36551,596 @@
         "summary": "Retire Link",
         "tags": [
           "media"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/lora-datasets": {
+      "get": {
+        "operationId": "list_lora_datasets_api_v1_projects__project_id__lora_datasets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraDatasetListModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Lora Datasets",
+        "tags": [
+          "loras"
+        ]
+      },
+      "post": {
+        "operationId": "create_lora_dataset_api_v1_projects__project_id__lora_datasets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLoraDatasetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraDatasetModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Lora Dataset",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/lora-datasets/{dataset_id}": {
+      "put": {
+        "operationId": "update_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLoraDatasetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraDatasetModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Lora Dataset",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/lora-datasets/{dataset_id}/caption": {
+      "post": {
+        "operationId": "caption_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__caption_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptionDatasetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraDatasetModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Caption Lora Dataset",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/lora-datasets/{dataset_id}/lock": {
+      "post": {
+        "operationId": "lock_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__lock_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraDatasetModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lock Lora Dataset",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/loras": {
+      "get": {
+        "operationId": "list_loras_api_v1_projects__project_id__loras_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraAdapterListModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Loras",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/loras/bootstrap": {
+      "post": {
+        "operationId": "bootstrap_lora_frames_api_v1_projects__project_id__loras_bootstrap_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapLoraRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Bootstrap Lora Frames Api V1 Projects  Project Id  Loras Bootstrap Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bootstrap Lora Frames",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/loras/train": {
+      "post": {
+        "operationId": "train_lora_api_v1_projects__project_id__loras_train_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainLoraRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainLoraResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Train Lora",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/loras/{adapter_id}/activate": {
+      "post": {
+        "operationId": "activate_lora_api_v1_projects__project_id__loras__adapter_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateLoraRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraAdapterModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Lora",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/loras/{adapter_id}/retire": {
+      "post": {
+        "operationId": "retire_lora_api_v1_projects__project_id__loras__adapter_id__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoraAdapterModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retire Lora",
+        "tags": [
+          "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/loras/{adapter_id}/validation-grid": {
+      "get": {
+        "operationId": "get_lora_validation_grid_api_v1_projects__project_id__loras__adapter_id__validation_grid_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Lora Validation Grid",
+        "tags": [
+          "loras"
         ]
       }
     },

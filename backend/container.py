@@ -175,6 +175,7 @@ class Container:
     gpu_adapter: Any = None
     gpu_routing: Any = None
     visual_service: Any = None
+    lora_service: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1065,4 +1066,20 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     container.visual_service.register_jobs()
     register_visual_tools(container.agent_tools, container.visual_service)
+    from backend.services.lora_service import LoraService
+
+    container.lora_service = LoraService(
+        store=container.gpu_store,
+        routing=container.gpu_routing,
+        adapter=container.gpu_adapter,
+        objects=container.objects,
+        visual_service=container.visual_service,
+        image_processor=container.image_processor,
+        runner=container.job_runner,
+        ai=container.ai,
+        tenancy=container.tenancy_service,
+        local_mode=not resolved.is_hosted,
+        model=resolved.AI_MODEL,
+    )
+    container.lora_service.register_jobs()
     return container

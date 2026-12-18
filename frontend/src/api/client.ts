@@ -1231,6 +1231,50 @@ export const api = {
     draftId: string,
     body: { region: [number, number, number, number]; extra_prompt?: string },
   ) => send<{ job_id: string }>(scope, 'POST', `/visual-drafts/${id(draftId)}/inpaint`, body),
+  /** Guided two-gate LoRA datasets and adapter lifecycle (ADR-028). */
+  bootstrapLora: (scope: Scope, body: { entity_id: string; count?: number; extra_prompt?: string }) =>
+    send<{ job_id: string }>(scope, 'POST', '/loras/bootstrap', body),
+  listLoraDatasets: (scope: Scope) => get<Schemas['LoraDatasetListModel']>(scope, '/lora-datasets'),
+  createLoraDataset: (
+    scope: Scope,
+    body: {
+      entity_id?: string | null
+      scope_kind?: Schemas['LoraScopeKind']
+      name: string
+      items?: Record<string, unknown>[]
+    },
+  ) => send<Schemas['LoraDatasetModel']>(scope, 'POST', '/lora-datasets', body),
+  updateLoraDataset: (scope: Scope, datasetId: string, body: { items: Record<string, unknown>[] }) =>
+    send<Schemas['LoraDatasetModel']>(scope, 'PUT', `/lora-datasets/${id(datasetId)}`, body),
+  captionLoraDataset: (scope: Scope, datasetId: string, body: { subject_name: string; notes?: string }) =>
+    send<Schemas['LoraDatasetModel']>(scope, 'POST', `/lora-datasets/${id(datasetId)}/caption`, body),
+  lockLoraDataset: (scope: Scope, datasetId: string) =>
+    send<Schemas['LoraDatasetModel']>(scope, 'POST', `/lora-datasets/${id(datasetId)}/lock`),
+  listLoras: (scope: Scope, entityId?: string) =>
+    get<Schemas['LoraAdapterListModel']>(scope, '/loras', { entity_id: entityId }),
+  trainLora: (
+    scope: Scope,
+    body: {
+      dataset_id: string
+      name: string
+      base_checkpoint?: string | null
+      steps?: number
+      default_strength?: number
+      idempotency_key?: string
+    },
+  ) => send<Schemas['TrainLoraResponse']>(scope, 'POST', '/loras/train', body),
+  activateLora: (
+    scope: Scope,
+    adapterId: string,
+    body: {
+      applies_from?: number | null
+      applies_until?: number | null
+      branch_id?: string | null
+      default_strength?: number | null
+    } = {},
+  ) => send<Schemas['LoraAdapterModel']>(scope, 'POST', `/loras/${id(adapterId)}/activate`, body),
+  retireLora: (scope: Scope, adapterId: string) =>
+    send<Schemas['LoraAdapterModel']>(scope, 'POST', `/loras/${id(adapterId)}/retire`),
   /** Unified inline comments and targeted patches across all 4 surfaces (ADR-027). */
   listComments: (scope: Scope, targetKind: CommentTargetKind, targetId: string, includeFindings = true) =>
     get<{ items: CommentThread[] }>(scope, '/comments', {

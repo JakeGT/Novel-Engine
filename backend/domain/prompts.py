@@ -404,6 +404,13 @@ _SPECS = (
         _S + "subagent_audit:FalsifierVerdictSheet",
     ),
     PromptSpec(
+        "lora-training-caption",
+        1,
+        "Drafts concise LoRA training captions using a collision-free trigger token (ADR-028).",
+        _S + "lora_service:lora_training_caption_messages",
+        _S + "lora_service:LoraCaptionSheet",
+    ),
+    PromptSpec(
         "reply-as-json",
         1,
         "Added to any shaped request for a model that cannot be held to a shape itself.",

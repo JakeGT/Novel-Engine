@@ -544,6 +544,14 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "scenes_text": "### Scene sc1 (The quay)\nMara waited on the quay.",
         },
     },
+    "lora-training-caption": {
+        "aria portrait frames": {
+            "trigger_word": "ne_aria_01",
+            "subject_name": "Aria",
+            "count": 3,
+            "notes": "harbour cloak and night lighting",
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [

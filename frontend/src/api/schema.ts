@@ -3176,6 +3176,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/lora-datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Lora Datasets */
+        get: operations["list_lora_datasets_api_v1_projects__project_id__lora_datasets_get"];
+        put?: never;
+        /** Create Lora Dataset */
+        post: operations["create_lora_dataset_api_v1_projects__project_id__lora_datasets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/lora-datasets/{dataset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Lora Dataset */
+        put: operations["update_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/lora-datasets/{dataset_id}/caption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Caption Lora Dataset */
+        post: operations["caption_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__caption_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/lora-datasets/{dataset_id}/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lock Lora Dataset */
+        post: operations["lock_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__lock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/loras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Loras */
+        get: operations["list_loras_api_v1_projects__project_id__loras_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/loras/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bootstrap Lora Frames */
+        post: operations["bootstrap_lora_frames_api_v1_projects__project_id__loras_bootstrap_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/loras/train": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Train Lora */
+        post: operations["train_lora_api_v1_projects__project_id__loras_train_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/loras/{adapter_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Lora */
+        post: operations["activate_lora_api_v1_projects__project_id__loras__adapter_id__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/loras/{adapter_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire Lora */
+        post: operations["retire_lora_api_v1_projects__project_id__loras__adapter_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/loras/{adapter_id}/validation-grid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Lora Validation Grid */
+        get: operations["get_lora_validation_grid_api_v1_projects__project_id__loras__adapter_id__validation_grid_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/merges": {
         parameters: {
             query?: never;
@@ -6461,6 +6632,17 @@ export interface components {
             /** Tool */
             tool: string;
         };
+        /** ActivateLoraRequest */
+        ActivateLoraRequest: {
+            /** Applies From */
+            applies_from?: number | null;
+            /** Applies Until */
+            applies_until?: number | null;
+            /** Branch Id */
+            branch_id?: string | null;
+            /** Default Strength */
+            default_strength?: number | null;
+        };
         /** AddEntryFromTextRequest */
         AddEntryFromTextRequest: {
             /** Entity Type */
@@ -7324,6 +7506,21 @@ export interface components {
             /** Value */
             value: boolean;
         };
+        /** BootstrapLoraRequest */
+        BootstrapLoraRequest: {
+            /**
+             * Count
+             * @default 2
+             */
+            count: number;
+            /** Entity Id */
+            entity_id: string;
+            /**
+             * Extra Prompt
+             * @default
+             */
+            extra_prompt: string;
+        };
         /** BringBackRequest */
         BringBackRequest: {
             /** Keep */
@@ -7436,6 +7633,16 @@ export interface components {
             slug?: string | null;
             /** Type */
             type: string;
+        };
+        /** CaptionDatasetRequest */
+        CaptionDatasetRequest: {
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Subject Name */
+            subject_name: string;
         };
         /** ChangeModel */
         ChangeModel: {
@@ -8574,6 +8781,19 @@ export interface components {
             email?: string | null;
             /** @default editor */
             role: components["schemas"]["Role"];
+        };
+        /** CreateLoraDatasetRequest */
+        CreateLoraDatasetRequest: {
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Items */
+            items?: {
+                [key: string]: unknown;
+            }[];
+            /** Name */
+            name: string;
+            /** @default character */
+            scope_kind: components["schemas"]["LoraScopeKind"];
         };
         /**
          * CreatePlanItemOp
@@ -10351,6 +10571,91 @@ export interface components {
             /** Expected Revision */
             expected_revision: number;
         };
+        /** LoraAdapterListModel */
+        LoraAdapterListModel: {
+            /** Items */
+            items: components["schemas"]["LoraAdapterModel"][];
+        };
+        /** LoraAdapterModel */
+        LoraAdapterModel: {
+            /** Activated At */
+            activated_at?: string | null;
+            /** Applies From */
+            applies_from?: number | null;
+            /** Applies Until */
+            applies_until?: number | null;
+            /** Base Checkpoint */
+            base_checkpoint: string;
+            /** Branch Id */
+            branch_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /** Default Strength */
+            default_strength: number;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Has Validation Grid */
+            has_validation_grid: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Recipe */
+            recipe: {
+                [key: string]: unknown;
+            };
+            /** Scope Kind */
+            scope_kind: string;
+            /** Status */
+            status: string;
+            /** Theme Id */
+            theme_id: string;
+            /** Trigger Word */
+            trigger_word: string;
+            /** Weights Bytes */
+            weights_bytes: number;
+            /** Weights Sha256 */
+            weights_sha256?: string | null;
+        };
+        /** LoraDatasetListModel */
+        LoraDatasetListModel: {
+            /** Items */
+            items: components["schemas"]["LoraDatasetModel"][];
+        };
+        /** LoraDatasetModel */
+        LoraDatasetModel: {
+            /** Bundle Sha256 */
+            bundle_sha256?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Id */
+            id: string;
+            /** Items */
+            items: {
+                [key: string]: unknown;
+            }[];
+            /** Locked At */
+            locked_at?: string | null;
+            /** Scope Kind */
+            scope_kind: string;
+            /** Trigger Word */
+            trigger_word: string;
+        };
+        /**
+         * LoraScopeKind
+         * @enum {string}
+         */
+        LoraScopeKind: "character" | "item" | "location" | "style";
         /** MembershipModel */
         MembershipModel: {
             /**
@@ -13996,6 +14301,36 @@ export interface components {
             /** Unplaced */
             unplaced: components["schemas"]["PlacedEventModel"][];
         };
+        /** TrainLoraRequest */
+        TrainLoraRequest: {
+            /** Base Checkpoint */
+            base_checkpoint?: string | null;
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Default Strength
+             * @default 0.85
+             */
+            default_strength: number;
+            /**
+             * Idempotency Key
+             * @default
+             */
+            idempotency_key: string;
+            /** Name */
+            name: string;
+            /**
+             * Steps
+             * @default 800
+             */
+            steps: number;
+        };
+        /** TrainLoraResponse */
+        TrainLoraResponse: {
+            adapter: components["schemas"]["LoraAdapterModel"];
+            /** Job Id */
+            job_id: string;
+        };
         /** TransferOwnershipRequest */
         TransferOwnershipRequest: {
             /** To User Id */
@@ -14147,6 +14482,13 @@ export interface components {
             name?: string | null;
             /** Slug */
             slug?: string | null;
+        };
+        /** UpdateLoraDatasetRequest */
+        UpdateLoraDatasetRequest: {
+            /** Items */
+            items: {
+                [key: string]: unknown;
+            }[];
         };
         /** UpdatePlanItemOp */
         UpdatePlanItemOp: {
@@ -21674,6 +22016,381 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_lora_datasets_api_v1_projects__project_id__lora_datasets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraDatasetListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_lora_dataset_api_v1_projects__project_id__lora_datasets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLoraDatasetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraDatasetModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLoraDatasetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraDatasetModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    caption_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__caption_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptionDatasetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraDatasetModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lock_lora_dataset_api_v1_projects__project_id__lora_datasets__dataset_id__lock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraDatasetModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_loras_api_v1_projects__project_id__loras_get: {
+        parameters: {
+            query?: {
+                entity_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraAdapterListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bootstrap_lora_frames_api_v1_projects__project_id__loras_bootstrap_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BootstrapLoraRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    train_lora_api_v1_projects__project_id__loras_train_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainLoraRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainLoraResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_lora_api_v1_projects__project_id__loras__adapter_id__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                adapter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateLoraRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraAdapterModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retire_lora_api_v1_projects__project_id__loras__adapter_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                adapter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoraAdapterModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lora_validation_grid_api_v1_projects__project_id__loras__adapter_id__validation_grid_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                adapter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
