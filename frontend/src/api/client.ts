@@ -1115,6 +1115,17 @@ export const api = {
     get<{ items: AgentRunSummary[] }>(scope, '/agent-runs', { job_id: jobId, limit }),
   getAgentRun: (scope: Scope, runId: string) =>
     get<AgentRunDetail>(scope, `/agent-runs/${id(runId)}`),
+  startWhatIfAgent: (
+    scope: Scope,
+    body: {
+      goal: string
+      title?: string
+      max_rounds?: number
+      max_tokens?: number
+      idempotency_key?: string
+      confirmed_tokens?: number | null
+    },
+  ) => send<Schemas['StartWhatIfAgentResponse']>(scope, 'POST', '/agent-runs/what-if', body),
   /** Unified inline comments and targeted patches across all 4 surfaces (ADR-027). */
   listComments: (scope: Scope, targetKind: CommentTargetKind, targetId: string, includeFindings = true) =>
     get<{ items: CommentThread[] }>(scope, '/comments', {

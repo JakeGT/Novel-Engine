@@ -135,3 +135,51 @@ async def get_agent_run(
         **base.model_dump(),
         events=[_event_model(evt) for evt in events],
     )
+
+
+class StartWhatIfAgentRequest(BaseModel):
+    goal: str
+    title: str = ""
+    max_rounds: int = 8
+    max_tokens: int = 32_000
+    idempotency_key: str = ""
+    confirmed_tokens: int | None = None
+
+
+class StartWhatIfAgentResponse(BaseModel):
+    job_id: str
+    what_if_id: str
+    branch_name: str
+    estimated_tokens: int
+
+
+@router.post("/what-if", status_code=202, response_model=StartWhatIfAgentResponse)
+async def start_what_if_agent(
+    project_id: str,
+    body: StartWhatIfAgentRequest,
+    scope: AccessScope = Depends(require_project_scope),
+    container: Container = Depends(get_container),
+) -> StartWhatIfAgentResponse:
+    """Fork a dedicated What-If branch and start a bounded autonomous exploration job."""
+    svc = container.what_if_agent
+    if svc is None:
+        from backend.domain.errors import CapabilityUnavailableError
+
+        raise CapabilityUnavailableError("What-if explorations are not available right now.")
+    job, branch, estimated = await svc.start(
+        scope,
+        scope.workspace_id or "",
+        project_id,
+        goal=body.goal,
+        title=body.title,
+        max_rounds=body.max_rounds,
+        max_tokens=body.max_tokens,
+        idempotency_key=body.idempotency_key,
+        confirmed_tokens=body.confirmed_tokens,
+    )
+    return StartWhatIfAgentResponse(
+        job_id=job.id,
+        what_if_id=branch.id,
+        branch_name=branch.name,
+        estimated_tokens=estimated,
+    )

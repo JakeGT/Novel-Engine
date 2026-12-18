@@ -167,6 +167,7 @@ class Container:
     comment_service: Any = None
     research_store: Any = None
     research_service: Any = None
+    what_if_agent: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:

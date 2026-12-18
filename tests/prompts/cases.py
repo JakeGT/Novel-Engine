@@ -524,6 +524,12 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "surrounding": "Mara waited on the quay. The lamps were out. Tobin came late.",
         },
     },
+    "what-if-sandbox-agent": {
+        "harbour watch sandbox": {
+            "goal": "Explore how the harbour watch reacts if Mara hides the letter.",
+            "branch_name": "What if Mara hid the letter?",
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [

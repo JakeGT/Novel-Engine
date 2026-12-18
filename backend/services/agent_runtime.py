@@ -385,6 +385,22 @@ class AgentLoopRunner:
                 summary_text = "Stopped after reaching the step limit for this run."
                 await emit("status", "round_limit", "stopped", summary_text)
         except Exception as error:
+            from backend.domain.jobs import JobCancelled
+
+            if isinstance(error, JobCancelled):
+                status = AgentRunStatus.CANCELLED
+                error_code = None
+                summary_text = "Stopped at your request."
+                await emit("status", "cancel", "stopped", summary_text)
+                run = replace(
+                    run,
+                    status=status,
+                    error_code=None,
+                    summary=summary_text,
+                    finished_at=utcnow(),
+                )
+                await self._store.save_run(run)
+                raise
             status = AgentRunStatus.FAILED
             error_code = type(error).__name__
             summary_text = "The run stopped because something went wrong."

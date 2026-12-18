@@ -14,6 +14,7 @@ import { PlanItemForm } from '../components/PlanItemForm'
 import { PlanPromises } from '../components/PlanPromises'
 import { SceneConditionsDialog } from '../components/SceneConditions'
 import { SceneContextDialog } from '../components/SceneContext'
+import { WhatIfAgentDialog } from '../components/WhatIfAgentDialog'
 import { Icon } from '../components/icons'
 import {
   SceneReaderNotes,
@@ -104,6 +105,8 @@ export function PlanPage() {
   const [contexting, setContexting] = useState<PlanItem | null>(null)
   const [auditing, setAuditing] = useState<PlanItem | null>(null)
   const [staging, setStaging] = useState<PlanItem | null>(null)
+  const [tryingSandbox, setTryingSandbox] = useState(false)
+  const [startedSandbox, setStartedSandbox] = useState<{ what_if_id: string; branch_name: string } | null>(null)
   // What the reader has been shown, scene by scene, in reading order.
   const journey = useQuery({
     queryKey: scopedKey(scope, 'reader'),
@@ -480,6 +483,11 @@ export function PlanPage() {
         {canWrite && (
           <div className="actions">
             {items.length > 0 && (
+              <Button icon="branch" onClick={() => setTryingSandbox(true)}>
+                Try a what-if
+              </Button>
+            )}
+            {items.length > 0 && (
               <Button icon="spark" onClick={() => setNext({})}>
                 What could happen next?
               </Button>
@@ -493,6 +501,12 @@ export function PlanPage() {
 
       <div className="section-gap">
         <ReadOnlyNotice canWrite={canWrite} />
+        {startedSandbox && (
+          <p className="notice ok" role="status">
+            Started “{startedSandbox.branch_name}” in a fresh what-if branch.{' '}
+            <Link to={`/projects/${scope.projectId}/what-ifs/${startedSandbox.what_if_id}`}>Open it</Link>
+          </p>
+        )}
         {outline.isPending && <Loading>Opening the plan…</Loading>}
         <ErrorNotice error={outline.error} prefix="Could not open the plan" />
         <WriteProblem write={move} scope={scope} />
@@ -694,6 +708,12 @@ export function PlanPage() {
         <SceneContextDialog key={contexting.id} scene={contexting} onClose={() => setContexting(null)} />
       )}
       {auditing && <AuditDialog key={auditing.id} item={auditing} onClose={() => setAuditing(null)} />}
+      {tryingSandbox && (
+        <WhatIfAgentDialog
+          onClose={() => setTryingSandbox(false)}
+          onStarted={(result) => setStartedSandbox(result)}
+        />
+      )}
 
       {removing && (
         <ConfirmDialog

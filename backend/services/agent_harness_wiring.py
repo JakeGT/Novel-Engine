@@ -68,5 +68,20 @@ def wire_agent_harness(
         if purge is not None and hasattr(purge, "attach_research"):
             purge.attach_research(research_store)
 
+    what_ifs = getattr(container, "what_if_service", None)
+    runner = getattr(container, "job_runner", None)
+    if what_ifs is not None and runner is not None:
+        from backend.services.what_if_agent import WhatIfAgentService
+
+        container.what_if_agent = WhatIfAgentService(
+            what_ifs=what_ifs,
+            agent_runtime=container.agent_runtime,
+            runner=runner,
+            previews=getattr(studio, "previews", None) if studio is not None else None,
+            tenancy=getattr(container, "tenancy_service", None),
+            local_mode=not container.settings.is_hosted,
+        )
+        container.what_if_agent.register_jobs()
+
 
 __all__ = ["wire_agent_harness"]

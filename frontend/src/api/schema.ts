@@ -972,6 +972,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/agent-runs/what-if": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start What If Agent
+         * @description Fork a dedicated What-If branch and start a bounded autonomous exploration job.
+         */
+        post: operations["start_what_if_agent_api_v1_projects__project_id__agent_runs_what_if_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/agent-runs/{run_id}": {
         parameters: {
             query?: never;
@@ -13277,6 +13297,44 @@ export interface components {
             /** Words */
             words: string;
         };
+        /** StartWhatIfAgentRequest */
+        StartWhatIfAgentRequest: {
+            /** Confirmed Tokens */
+            confirmed_tokens?: number | null;
+            /** Goal */
+            goal: string;
+            /**
+             * Idempotency Key
+             * @default
+             */
+            idempotency_key: string;
+            /**
+             * Max Rounds
+             * @default 8
+             */
+            max_rounds: number;
+            /**
+             * Max Tokens
+             * @default 32000
+             */
+            max_tokens: number;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** StartWhatIfAgentResponse */
+        StartWhatIfAgentResponse: {
+            /** Branch Name */
+            branch_name: string;
+            /** Estimated Tokens */
+            estimated_tokens: number;
+            /** Job Id */
+            job_id: string;
+            /** What If Id */
+            what_if_id: string;
+        };
         /** StartWhatIfRequest */
         StartWhatIfRequest: {
             /** Description */
@@ -16447,6 +16505,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentRunListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_what_if_agent_api_v1_projects__project_id__agent_runs_what_if_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartWhatIfAgentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartWhatIfAgentResponse"];
                 };
             };
             /** @description Validation Error */

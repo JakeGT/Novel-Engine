@@ -20494,6 +20494,78 @@
         "title": "StageModel",
         "type": "object"
       },
+      "StartWhatIfAgentRequest": {
+        "properties": {
+          "confirmed_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Tokens"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "default": "",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "max_rounds": {
+            "default": 8,
+            "title": "Max Rounds",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 32000,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "title": "StartWhatIfAgentRequest",
+        "type": "object"
+      },
+      "StartWhatIfAgentResponse": {
+        "properties": {
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "estimated_tokens": {
+            "title": "Estimated Tokens",
+            "type": "integer"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "what_if_id": {
+            "title": "What If Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "what_if_id",
+          "branch_name",
+          "estimated_tokens"
+        ],
+        "title": "StartWhatIfAgentResponse",
+        "type": "object"
+      },
       "StartWhatIfRequest": {
         "additionalProperties": false,
         "properties": {
@@ -26820,6 +26892,59 @@
           }
         },
         "summary": "List Agent Runs",
+        "tags": [
+          "agent-runs"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/agent-runs/what-if": {
+      "post": {
+        "description": "Fork a dedicated What-If branch and start a bounded autonomous exploration job.",
+        "operationId": "start_what_if_agent_api_v1_projects__project_id__agent_runs_what_if_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartWhatIfAgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartWhatIfAgentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start What If Agent",
         "tags": [
           "agent-runs"
         ]

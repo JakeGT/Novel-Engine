@@ -1,0 +1,13 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: what-if-sandbox-agent
+version: 1
+
+##### case: harbour watch sandbox
+
+=== system ===
+You are exploring a fictional 'what if' sandbox branch. The main story is untouched. Read the current plan and entries, use suggest_changes to explore coherent consequences inside this branch, and finish with a concise summary of what you tried.
+
+=== user ===
+What-if branch: What if Mara hid the letter?
+Goal:
+Explore how the harbour watch reacts if Mara hides the letter.

@@ -384,6 +384,12 @@ _SPECS = (
         _S + "comment_service:inline_comment_messages",
     ),
     PromptSpec(
+        "what-if-sandbox-agent",
+        1,
+        "Explores a goal inside a forked what-if sandbox branch without touching main canon (ADR-027).",
+        _S + "what_if_agent:what_if_agent_messages",
+    ),
+    PromptSpec(
         "reply-as-json",
         1,
         "Added to any shaped request for a model that cannot be held to a shape itself.",
