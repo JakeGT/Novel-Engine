@@ -178,6 +178,7 @@ class AgentLoopRunner:
                 scope=scope,
                 estimated_tokens=min(budget.max_tokens, 2000),
                 idempotency_key=f"{run_id}:start",
+                role="agent",
             )
 
         ctx = AgentToolContext(

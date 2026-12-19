@@ -718,12 +718,18 @@ class ConnectorService:
         stored = await self._ai_settings.get(workspace_id) if self._ai_settings else None
         return stored is not None and stored[0] == c.MY_COMPUTER
 
-    async def route(self, scope: AccessScope, workspace_id: str) -> Any | None:
-        """The route for an assistant call when the workspace chose its own computer; None
-        when it did not. Callers have checked the person may use the assistant."""
-        stored = await self._ai_settings.get(workspace_id) if self._ai_settings else None
-        if stored is None or stored[0] != c.MY_COMPUTER:
-            return None
+    async def route(
+        self, scope: AccessScope, workspace_id: str, *, model_override: str | None = None
+    ) -> Any | None:
+        """The route for an assistant call when the workspace chose its own computer (or a
+        role route explicitly requested ``my_computer`` with ``model_override``); None
+        otherwise. Callers have checked the person may use the assistant."""
+        chosen_model = model_override
+        if chosen_model is None:
+            stored = await self._ai_settings.get(workspace_id) if self._ai_settings else None
+            if stored is None or stored[0] != c.MY_COMPUTER:
+                return None
+            chosen_model = stored[1]
         device = await self._store.in_use(workspace_id)
         if device is None:
             # Never a quiet fall back to a cloud key: the author chose their own computer.
@@ -747,7 +753,7 @@ class ConnectorService:
                 key_url="",
                 default_model=None,
             ),
-            model=stored[1],
+            model=chosen_model,
         )
 
     def known_capabilities(self, device_id: str) -> DeviceCapabilities | None:

@@ -50,6 +50,9 @@ class ProviderSpec:
     # or in ``x-api-key`` with these extra headers (Anthropic).
     key_check_header: str = "bearer"
     key_check_extra: tuple[tuple[str, str], ...] = ()
+    # Custom OpenAI-compatible endpoints (ADR-029) declare their own image/stream flags.
+    supports_images: bool | None = None
+    supports_streaming: bool = True
 
 
 PROVIDERS: tuple[ProviderSpec, ...] = (
@@ -127,6 +130,9 @@ def spec_for_base_url(base_url: str | None) -> ProviderSpec | None:
     if not base_url:
         return None
     wanted = base_url.rstrip("/")
+    active_custom = _request_provider_spec.get()
+    if active_custom is not None and active_custom.base_url.rstrip("/") == wanted:
+        return active_custom
     return next((spec for spec in PROVIDERS if spec.base_url.rstrip("/") == wanted), None)
 
 
@@ -134,6 +140,14 @@ def spec_for_base_url(base_url: str | None) -> ProviderSpec | None:
 # provider route is resolved, read by the gateway; None means "use the configured
 # default" (a self-hosted copy, where the operator sets the model).
 _request_model: ContextVar[str | None] = ContextVar("ai_request_model", default=None)
+# Optional reasoning_effort for the resolved role route (ADR-029); None / "default" omits it.
+_request_reasoning_effort: ContextVar[str | None] = ContextVar(
+    "ai_request_reasoning_effort", default=None
+)
+# Active custom endpoint spec for the request, when a role routes to ``custom:<id>`` (ADR-029).
+_request_provider_spec: ContextVar[ProviderSpec | None] = ContextVar(
+    "ai_request_provider_spec", default=None
+)
 
 
 def set_request_model(model: str | None) -> None:
@@ -142,3 +156,20 @@ def set_request_model(model: str | None) -> None:
 
 def request_model() -> str | None:
     return _request_model.get()
+
+
+def set_request_reasoning_effort(effort: str | None) -> None:
+    cleaned = (effort or "").strip().lower()
+    _request_reasoning_effort.set(None if not cleaned or cleaned == "default" else cleaned)
+
+
+def request_reasoning_effort() -> str | None:
+    return _request_reasoning_effort.get()
+
+
+def set_request_provider_spec(spec: ProviderSpec | None) -> None:
+    _request_provider_spec.set(spec)
+
+
+def request_provider_spec() -> ProviderSpec | None:
+    return _request_provider_spec.get()

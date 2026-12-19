@@ -300,6 +300,8 @@ class SendingModel(BaseModel):
     # How much the model reads at most, when its provider's list or the operator says.
     context_tokens: int | None = None
     fits: bool | None = None
+    role: str | None = None
+    reasoning_effort: str = "default"
 
 
 class EstimateModel(BaseModel):

@@ -25,6 +25,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from backend.domain.ai_routing import ModelRole
+
 Messages = list[dict[str, str]]
 
 
@@ -37,6 +39,8 @@ class PromptSpec:
     builder: str
     # "module:Class" of the answer asked for; None when the answer is prose.
     output: str | None = None
+    # Which task role this prompt belongs to for hybrid model routing (ADR-029).
+    role: ModelRole = ModelRole.EXTRACT
 
     @property
     def version_id(self) -> str:
@@ -65,6 +69,7 @@ _SPECS = (
         "Questions for the author about one character in the story bible.",
         _S + "canon_character_workflow:character_questions_messages",
         _S + "canon_character_workflow:CharacterQuestionSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "character-proposal",
@@ -72,6 +77,7 @@ _SPECS = (
         "The author's answers about a character, turned into changes to review.",
         _S + "canon_character_workflow:character_proposal_messages",
         _S + "canon_character_workflow:CharacterProposal",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "creation-questions",
@@ -79,6 +85,7 @@ _SPECS = (
         "Questions about something the author wants to add to the story bible.",
         _S + "canon_creation_workflow:creation_questions_messages",
         _S + "canon_character_workflow:CharacterQuestionSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "creation-draft",
@@ -86,6 +93,7 @@ _SPECS = (
         "The author's description and answers, turned into new entries to review.",
         _S + "canon_creation_workflow:creation_draft_messages",
         _S + "canon_creation_workflow:CreationDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "premise-round",
@@ -94,6 +102,7 @@ _SPECS = (
         "establishes, to review, and the questions still open (AST-EXP-005).",
         _S + "canon_creation_workflow:premise_messages",
         _S + "canon_creation_workflow:PremiseRound",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "change-by-instruction",
@@ -107,6 +116,7 @@ _SPECS = (
         "One instruction from the author, worked out into every change it implies.",
         _S + "canon_change_workflow:change_messages",
         _S + "canon_change_workflow:ChangePlan",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "revise-proposal",
@@ -114,6 +124,7 @@ _SPECS = (
         "Edits to suggested changes that are waiting for review, as the author asks.",
         _S + "canon_revise_workflow:revise_messages",
         _S + "canon_revise_workflow:RevisionPlan",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "suggest-links",
@@ -125,6 +136,7 @@ _SPECS = (
         "Connections the story bible's own words imply but no fact records yet.",
         _S + "canon_revise_workflow:links_messages",
         _S + "canon_revise_workflow:LinkPlan",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "plan-questions",
@@ -132,6 +144,7 @@ _SPECS = (
         "Questions that would let a part of the story's plan be written down.",
         _S + "plan_workflow:plan_questions_messages",
         _S + "canon_character_workflow:CharacterQuestionSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "plan-draft",
@@ -141,6 +154,7 @@ _SPECS = (
         "What the author said about the story, turned into plan items to review.",
         _S + "plan_workflow:plan_draft_messages",
         _S + "plan_workflow:PlanDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "plan-next",
@@ -149,6 +163,7 @@ _SPECS = (
         "Two or three directions the story could take next, for the author to choose from.",
         _S + "plan_workflow:plan_next_messages",
         _S + "plan_workflow:DirectionSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "read-passage",
@@ -160,6 +175,7 @@ _SPECS = (
         "What a passage of the author's writing establishes, as changes to review.",
         _S + "intake_workflow:read_passage_messages",
         _S + "intake_workflow:PassageDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "read-scene",
@@ -174,6 +190,7 @@ _SPECS = (
         "each fact also says whether the scene shows it changing or starting there.",
         _S + "intake_workflow:read_scene_messages",
         _S + "intake_workflow:SceneDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "draft-rule",
@@ -183,6 +200,7 @@ _SPECS = (
         "A continuity rule the author wrote as a sentence, turned into a checkable rule.",
         _S + "rule_workflow:rule_messages",
         _S + "rule_workflow:RuleDraft",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "scene-draft",
@@ -191,6 +209,7 @@ _SPECS = (
         4,
         "A draft of one scene, in the author's voice, for them to keep or discard.",
         _S + "studio_service:draft_messages",
+        role=ModelRole.DRAFT,
     ),
     # A check of a scene, one pass each (CON-008); these replace "scene-review" (3).
     PromptSpec(
@@ -199,6 +218,7 @@ _SPECS = (
         "Notes quoting a scene where its viewpoint character knows too much or a secret slips.",
         _S + "scene_checks:viewpoint_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-continuity",
@@ -206,6 +226,7 @@ _SPECS = (
         "Notes quoting a scene where it goes against the story bible, rules or past events.",
         _S + "scene_checks:continuity_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-continuity-group",
@@ -214,6 +235,7 @@ _SPECS = (
         "story they bear on, for one kind of question (CON-013).",
         _S + "scene_checks:continuity_group_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-group",
@@ -223,6 +245,7 @@ _SPECS = (
         "(CON-008, CON-013).",
         _S + "scene_checks:group_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-part",
@@ -232,6 +255,7 @@ _SPECS = (
         "or why characters act, with everything that check reads of the story (CON-013).",
         _S + "scene_checks:part_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-plan",
@@ -240,6 +264,7 @@ _SPECS = (
         "Notes quoting a scene where it goes against, or leaves out, what its plan asks for.",
         _S + "scene_checks:plan_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-voice",
@@ -247,6 +272,7 @@ _SPECS = (
         "Notes quoting a scene where it does not sound like the author's own writing.",
         _S + "scene_checks:voice_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-voice-passages",
@@ -255,6 +281,7 @@ _SPECS = (
         "like the author, with why each was flagged (CON-018).",
         _S + "scene_checks:voice_passages_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-clarity",
@@ -262,6 +289,7 @@ _SPECS = (
         "Notes quoting passages of a scene a reader could find hard to follow.",
         _S + "scene_checks:clarity_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-motivation",
@@ -269,6 +297,7 @@ _SPECS = (
         "Notes quoting a scene where a character acts against what they want or know.",
         _S + "scene_checks:motivation_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-physical",
@@ -276,6 +305,7 @@ _SPECS = (
         "Notes quoting a scene where bodies, objects, travel or cause and effect do not add up.",
         _S + "scene_checks:physical_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-world",
@@ -283,6 +313,7 @@ _SPECS = (
         "Notes quoting a scene where it breaks the story's own rules, such as its magic's limits.",
         _S + "scene_checks:world_messages",
         _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "check-pictures",
@@ -292,6 +323,7 @@ _SPECS = (
         "place in it; the pictures go with the request.",
         _S + "scene_checks:pictures_messages",
         _S + "scene_checks:PictureNotes",
+        role=ModelRole.VISION,
     ),
     PromptSpec(
         "describe-picture",
@@ -301,6 +333,7 @@ _SPECS = (
         "request.",
         _S + "media_observations:describe_messages",
         _S + "media_observations:PictureDescription",
+        role=ModelRole.VISION,
     ),
     PromptSpec(
         "scene-plan-card",
@@ -308,6 +341,7 @@ _SPECS = (
         "A scene's plan card (summary, viewpoint, place, who is in it) from its prose.",
         _S + "scene_plan_card:plan_card_messages",
         _S + "scene_plan_card:PlanCardDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "scene-summary",
@@ -315,6 +349,7 @@ _SPECS = (
         "A short summary of a scene's prose, kept only when the author accepts it (CTX-006).",
         _S + "scene_summaries:summary_messages",
         _S + "scene_summaries:SceneSummaryDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "part-summary",
@@ -323,6 +358,7 @@ _SPECS = (
         "when the author accepts it (CTX-006).",
         _S + "scene_summaries:part_summary_messages",
         _S + "scene_summaries:PartSummaryDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "scene-intent",
@@ -331,6 +367,7 @@ _SPECS = (
         "ends) from its plan card and prose, each part with the words that show it.",
         _S + "planning_help:scene_intent_messages",
         _S + "planning_help:IntentDraft",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "bridge-scenes",
@@ -338,6 +375,7 @@ _SPECS = (
         "One or two scenes to come before a scene and bring about what it needs first.",
         _S + "planning_help:bridge_messages",
         _S + "planning_help:BridgeSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "arc-stages",
@@ -346,6 +384,7 @@ _SPECS = (
         "each with the words that show it (STY-006).",
         _S + "arc_help:arc_stage_messages",
         _S + "arc_help:StageSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "gap-bridge",
@@ -354,6 +393,7 @@ _SPECS = (
         "reaches (STY-004).",
         _S + "arc_help:gap_bridge_messages",
         _S + "planning_help:BridgeSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "plan-corrections",
@@ -362,6 +402,7 @@ _SPECS = (
         "citing the findings it answers (CON-011). No prose is written.",
         _S + "correction_plans:corrections_messages",
         _S + "correction_plans:CorrectionSheet",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "legacy-character-questions",
@@ -369,6 +410,7 @@ _SPECS = (
         "Questions about a character, for the older graph tools (local mode only).",
         _S + "character_service:interview_questions_messages",
         _S + "character_service:CharacterQuestionSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "legacy-graph-update",
@@ -376,18 +418,21 @@ _SPECS = (
         "Answers about a character as graph changes, for the older graph tools (local only).",
         _S + "character_service:graph_update_messages",
         _S + "character_service:GraphUpdate",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "inline-comment-assist",
         1,
         "Answers an author's inline comment or proposes a targeted edit or review suggestion (ADR-027).",
         _S + "comment_service:inline_comment_messages",
+        role=ModelRole.AGENT,
     ),
     PromptSpec(
         "what-if-sandbox-agent",
         1,
         "Explores a goal inside a forked what-if sandbox branch without touching main canon (ADR-027).",
         _S + "what_if_agent:what_if_agent_messages",
+        role=ModelRole.AGENT,
     ),
     PromptSpec(
         "subagent-bundle-audit",
@@ -395,6 +440,7 @@ _SPECS = (
         "Checks one deterministic scene bundle for a single continuity dimension (HAR-005, ADR-027).",
         _S + "subagent_audit:subagent_bundle_messages",
         _S + "subagent_audit:CandidateFindingSheet",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "falsify-findings",
@@ -402,6 +448,7 @@ _SPECS = (
         "Independently attempts to disprove candidate audit findings against cited evidence (HAR-006, ADR-027).",
         _S + "subagent_audit:falsify_findings_messages",
         _S + "subagent_audit:FalsifierVerdictSheet",
+        role=ModelRole.CHECK,
     ),
     PromptSpec(
         "lora-training-caption",
@@ -409,6 +456,7 @@ _SPECS = (
         "Drafts concise LoRA training captions using a collision-free trigger token (ADR-028).",
         _S + "lora_service:lora_training_caption_messages",
         _S + "lora_service:LoraCaptionSheet",
+        role=ModelRole.EXTRACT,
     ),
     PromptSpec(
         "visual-continuity-check",
@@ -416,12 +464,14 @@ _SPECS = (
         "Checks a generated picture draft against established story facts for visual contradictions (ADR-028).",
         _S + "visual_service:visual_continuity_check_messages",
         _S + "visual_service:VisualCheckSheet",
+        role=ModelRole.VISION,
     ),
     PromptSpec(
         "reply-as-json",
         1,
         "Added to any shaped request for a model that cannot be held to a shape itself.",
         "backend.adapters.ai:prompted_messages",
+        role=ModelRole.EXTRACT,
     ),
 )
 
@@ -433,4 +483,9 @@ def prompt_version(prompt_id: str) -> str:
     return PROMPTS[prompt_id].version_id
 
 
-__all__ = ["PROMPTS", "Messages", "PromptSpec", "prompt_version"]
+def prompt_role(prompt_id: str) -> ModelRole:
+    """The task role of a listed prompt (ADR-029)."""
+    return PROMPTS[prompt_id].role
+
+
+__all__ = ["PROMPTS", "Messages", "PromptSpec", "prompt_role", "prompt_version"]

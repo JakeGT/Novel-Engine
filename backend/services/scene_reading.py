@@ -282,6 +282,7 @@ class SceneReadingService:
             scope=scope,
             estimated_tokens=passage_tokens(first),
             idempotency_key=f"{job.id}:{job.attempts}:1",
+            role="extract",
         )
         calls = 0
 

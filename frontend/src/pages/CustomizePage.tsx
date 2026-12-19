@@ -8,6 +8,7 @@ import {
   type SchemaVersion,
 } from '../api/client'
 import { schemaFields } from '../attributes'
+import { RoleRoutesCard } from '../components/AiRoutingPanels'
 import { Icon } from '../components/icons'
 import {
   ConfirmDialog,
@@ -783,6 +784,10 @@ export function CustomizePage() {
           </ul>
         </section>
 
+        {canWrite && scope.workspaceId && (
+          <ProjectModelOverrides workspaceId={scope.workspaceId} scope={scope} />
+        )}
+
         {versions.isSuccess && (
           <details className="more">
             <summary>
@@ -810,6 +815,40 @@ export function CustomizePage() {
         />
       )}
     </>
+  )
+}
+
+function ProjectModelOverrides({
+  workspaceId,
+  scope,
+}: {
+  workspaceId: string
+  scope: { workspaceId: string | null; projectId: string }
+}) {
+  const providers = useQuery({
+    queryKey: ['ai-providers'],
+    queryFn: () => api.aiProviders(),
+    staleTime: Infinity,
+  })
+  const credentials = useQuery({
+    queryKey: ['credentials', workspaceId],
+    queryFn: () => api.listCredentials(workspaceId),
+    enabled: Boolean(workspaceId),
+  })
+  const connected = [
+    ...new Set(
+      (credentials.data ?? [])
+        .filter((item) => item.status === 'active')
+        .map((item) => item.provider),
+    ),
+  ]
+  return (
+    <RoleRoutesCard
+      workspaceId={workspaceId}
+      scope={scope}
+      providers={providers.data ?? []}
+      connectedProviderIds={connected}
+    />
   )
 }
 

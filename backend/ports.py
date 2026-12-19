@@ -566,6 +566,38 @@ class ResearchPort(Protocol):
 
 
 @runtime_checkable
+class ContentSafetyPort(Protocol):
+    """Optional hosted hard-red-line safety boundary (ADR-029).
+
+    Local/self-hosted deployments bind a no-op implementation. Hosted deployments may
+    bind a moderation/guard adapter that checks only hard illegal categories and never
+    logs manuscript text or image bytes.
+    """
+
+    @property
+    def enabled(self) -> bool: ...
+
+    async def check_text(
+        self,
+        text: str,
+        *,
+        surface: str,
+        workspace_id: str = "",
+        project_id: str = "",
+    ) -> Any: ...
+
+    async def check_image(
+        self,
+        data: bytes,
+        *,
+        content_type: str,
+        surface: str,
+        workspace_id: str = "",
+        project_id: str = "",
+    ) -> Any: ...
+
+
+@runtime_checkable
 class ArtifactStore(Protocol):
     """Debug artifact store (text payloads). Product object storage is the ObjectStorePort."""
 

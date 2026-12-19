@@ -493,6 +493,7 @@ class SceneSummaryService:
             scope=ctx.scope,
             estimated_tokens=self._tokens(messages),
             idempotency_key=call_key,
+            role="extract",
         )
         await ctx.step("The assistant is reading the scene", 30)
         async with ctx.holding():
@@ -1060,6 +1061,7 @@ class PartSummaryService:
             scope=ctx.scope,
             estimated_tokens=self._tokens(messages),
             idempotency_key=call_key,
+            role="extract",
         )
         await ctx.step("The assistant is reading the summaries", 30)
         async with ctx.holding():

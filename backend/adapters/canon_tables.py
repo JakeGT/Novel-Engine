@@ -28,6 +28,8 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     # Opt-in web research settings and cited notes (ADR-027).
     "research_notes",
     "project_research_settings",
+    # Per-project AI role overrides (ADR-029).
+    "project_ai_role_routes",
     # Canon-grounded visual drafts, LoRA datasets/adapters, and visual styles (ADR-028).
     "visual_drafts",
     "lora_adapters",

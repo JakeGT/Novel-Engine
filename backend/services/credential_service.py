@@ -78,9 +78,18 @@ class CredentialService:
         self._default_models = default_models or {}
         # Computers connected to a workspace (SCN-002A): a route of their own.
         self._devices: Any = None
+        # Per-role routing, custom endpoints, and hosted AUP (ADR-029).
+        self._ai_routing: Any = None
 
     def attach_devices(self, devices: Any) -> None:
         self._devices = devices
+
+    def attach_ai_routing(self, ai_routing: Any) -> None:
+        self._ai_routing = ai_routing
+
+    @property
+    def ai_routing(self) -> Any:
+        return self._ai_routing
 
     @property
     def is_configured(self) -> bool:
@@ -279,10 +288,19 @@ class CredentialService:
         return route
 
     async def _choice(self, workspace_id: str) -> tuple[AiChoice, dict[str, Credential]]:
+        from backend.domain.ai_routing import custom_endpoint_id, is_custom_provider
+
         active = await self._active_by_provider(workspace_id)
         stored = await self._ai_settings.get(workspace_id) if self._ai_settings else None
         if stored is not None and stored[0] == MY_COMPUTER:
             return AiChoice(provider=MY_COMPUTER, model=stored[1], chosen=True), active
+        if stored is not None and is_custom_provider(stored[0]) and self._ai_routing is not None:
+            ep_id = custom_endpoint_id(stored[0])
+            if (
+                ep_id
+                and await self._ai_routing._store.get_endpoint(workspace_id, ep_id) is not None
+            ):
+                return AiChoice(provider=stored[0], model=stored[1], chosen=True), active
         if stored is not None and stored[0] in active:
             return AiChoice(provider=stored[0], model=stored[1], chosen=True), active
         if not active:
@@ -302,16 +320,27 @@ class CredentialService:
     async def choose_ai(
         self, scope: AccessScope, workspace_id: str, *, provider: str, model: str
     ) -> AiChoice:
+        from backend.domain.ai_routing import custom_endpoint_id, is_custom_provider
+
         await self._require_admin(scope, workspace_id)
         if self._ai_settings is None:
             raise CapabilityUnavailableError("Model choice is not available on this site.")
         model = model.strip()
-        if provider_spec(provider) is None:
-            raise ValidationError("Unknown AI provider.")
+        if is_custom_provider(provider):
+            ep_id = custom_endpoint_id(provider)
+            if (
+                not ep_id
+                or self._ai_routing is None
+                or await self._ai_routing._store.get_endpoint(workspace_id, ep_id) is None
+            ):
+                raise ValidationError("That custom endpoint was not found in this workspace.")
+        else:
+            if provider_spec(provider) is None:
+                raise ValidationError("Unknown AI provider.")
+            if provider not in await self._active_by_provider(workspace_id):
+                raise ValidationError("Connect a key for that provider first.")
         if not model or len(model) > MAX_MODEL_LENGTH or not _MODEL_NAME.match(model):
             raise ValidationError("That does not look like a model name.")
-        if provider not in await self._active_by_provider(workspace_id):
-            raise ValidationError("Connect a key for that provider first.")
         await self._ai_settings.set(
             workspace_id=workspace_id,
             provider=provider,
@@ -330,7 +359,17 @@ class CredentialService:
 
     async def list_models(self, scope: AccessScope, workspace_id: str, provider: str) -> ModelNames:
         """Ask the provider which models the workspace's key can use."""
+        from backend.domain.ai_routing import custom_endpoint_id, is_custom_provider
+
         await self._require_admin(scope, workspace_id)
+        if is_custom_provider(provider) and self._ai_routing is not None:
+            ep_id = custom_endpoint_id(provider)
+            if not ep_id:
+                raise ValidationError("Unknown custom endpoint.")
+            models_custom: ModelNames = await self._ai_routing.list_endpoint_models(
+                scope, workspace_id, ep_id
+            )
+            return models_custom
         spec = provider_spec(provider)
         if spec is None:
             raise ValidationError("Unknown AI provider.")
@@ -353,6 +392,9 @@ class CredentialService:
         Requires project-write authority (editors may run the assistant). Authorizes
         before looking at the vault, so the answer is not a key-existence oracle.
         """
+        from backend.domain.ai_routing import custom_endpoint_id, is_custom_provider
+        from backend.services.ai_routing_service import _custom_provider_spec
+
         await self._require_use(scope, workspace_id)
         if self._devices is not None:
             # The workspace chose a model on its own computer (raises when it is gone).
@@ -362,6 +404,26 @@ class CredentialService:
         choice, active = await self._choice(workspace_id)
         if choice.provider is None or choice.provider == MY_COMPUTER:
             return None
+        if is_custom_provider(choice.provider) and self._ai_routing is not None:
+            ep_id = custom_endpoint_id(choice.provider)
+            resolved = (
+                await self._ai_routing._store.resolve_endpoint_secret(workspace_id, ep_id)
+                if ep_id
+                else None
+            )
+            if resolved is None:
+                return None
+            endpoint, secret = resolved
+            if not choice.model:
+                raise CapabilityUnavailableError(
+                    "No model has been chosen for this workspace's AI provider."
+                )
+            return ProviderRoute(
+                credential_id=f"endpoint:{endpoint.id}",
+                api_key=secret or "not-needed",
+                provider=_custom_provider_spec(endpoint),
+                model=choice.model,
+            )
         spec = provider_spec(choice.provider)
         if spec is None:
             return None

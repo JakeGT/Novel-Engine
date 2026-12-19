@@ -317,6 +317,7 @@ class CorrectionPlanService:
             scope=scope,
             estimated_tokens=estimated,
             idempotency_key=call_key,
+            role="check",
         )
         async with ctx.holding():
             response = await self._ai.generate_structured(

@@ -568,6 +568,7 @@ class PlanningHelpService:
             scope=ctx.scope,
             estimated_tokens=_tokens(messages, answer),
             idempotency_key=call_key,
+            role="extract",
         )
         async with ctx.holding():
             response = await self._ai.generate_structured(

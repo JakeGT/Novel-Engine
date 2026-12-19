@@ -719,6 +719,74 @@ export const api = {
       `/api/v1/ai/models?provider=${encodeURIComponent(provider)}`,
       { workspaceId },
     ),
+  // --- Hybrid per-role routing, custom endpoints, and hosted AUP (ADR-029) -----
+  listCustomEndpoints: (workspaceId: string) =>
+    request<Schemas['CustomEndpointModel'][]>('/api/v1/ai/endpoints', { workspaceId }),
+  createCustomEndpoint: (workspaceId: string, body: Schemas['CreateCustomEndpointRequest']) =>
+    request<Schemas['CustomEndpointModel']>('/api/v1/ai/endpoints', {
+      method: 'POST',
+      workspaceId,
+      json: body,
+    }),
+  updateCustomEndpoint: (
+    workspaceId: string,
+    endpointId: string,
+    body: Schemas['UpdateCustomEndpointRequest'],
+  ) =>
+    request<Schemas['CustomEndpointModel']>(`/api/v1/ai/endpoints/${id(endpointId)}`, {
+      method: 'PUT',
+      workspaceId,
+      json: body,
+    }),
+  deleteCustomEndpoint: (workspaceId: string, endpointId: string) =>
+    request<{ deleted: boolean }>(`/api/v1/ai/endpoints/${id(endpointId)}`, {
+      method: 'DELETE',
+      workspaceId,
+    }),
+  listCustomEndpointModels: (workspaceId: string, endpointId: string) =>
+    request<Schemas['ModelListModel']>(`/api/v1/ai/endpoints/${id(endpointId)}/models`, {
+      workspaceId,
+    }),
+  workspaceRoleRoutes: (workspaceId: string) =>
+    request<Schemas['RoleRoutesResponse']>('/api/v1/ai/roles', { workspaceId }),
+  setWorkspaceRoleRoute: (
+    workspaceId: string,
+    role: Schemas['ModelRole'],
+    body: Schemas['SetRoleRouteRequest'],
+  ) =>
+    request<Schemas['RoleRoutesResponse']>(`/api/v1/ai/roles/${id(role)}`, {
+      method: 'PUT',
+      workspaceId,
+      json: body,
+    }),
+  clearWorkspaceRoleRoute: (workspaceId: string, role: Schemas['ModelRole']) =>
+    request<Schemas['RoleRoutesResponse']>(`/api/v1/ai/roles/${id(role)}`, {
+      method: 'DELETE',
+      workspaceId,
+    }),
+  projectRoleRoutes: (scope: Scope) =>
+    request<Schemas['RoleRoutesResponse']>(
+      `/api/v1/ai/projects/${id(scope.projectId)}/roles`,
+      { workspaceId: scope.workspaceId ?? undefined },
+    ),
+  setProjectRoleRoute: (
+    scope: Scope,
+    role: Schemas['ModelRole'],
+    body: Schemas['SetRoleRouteRequest'],
+  ) =>
+    request<Schemas['RoleRoutesResponse']>(
+      `/api/v1/ai/projects/${id(scope.projectId)}/roles/${id(role)}`,
+      { method: 'PUT', workspaceId: scope.workspaceId ?? undefined, json: body },
+    ),
+  clearProjectRoleRoute: (scope: Scope, role: Schemas['ModelRole']) =>
+    request<Schemas['RoleRoutesResponse']>(
+      `/api/v1/ai/projects/${id(scope.projectId)}/roles/${id(role)}`,
+      { method: 'DELETE', workspaceId: scope.workspaceId ?? undefined },
+    ),
+  aupStatus: (workspaceId: string) =>
+    request<Schemas['AupStatusModel']>('/api/v1/ai/aup', { workspaceId }),
+  acceptAup: (workspaceId: string) =>
+    request<Schemas['AupStatusModel']>('/api/v1/ai/aup/accept', { method: 'POST', workspaceId }),
   revokeCredential: (workspaceId: string, credentialId: string) =>
     request<Credential>(`/api/v1/credentials/${id(credentialId)}/revoke`, {
       method: 'POST',

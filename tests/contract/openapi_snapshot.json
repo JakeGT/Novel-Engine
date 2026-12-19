@@ -2957,6 +2957,47 @@
         "title": "AuditUnwrittenModel",
         "type": "object"
       },
+      "AupStatusModel": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "required",
+          "version",
+          "accepted",
+          "accepted_at",
+          "summary"
+        ],
+        "title": "AupStatusModel",
+        "type": "object"
+      },
       "BeliefModel": {
         "properties": {
           "acquisition_provenance_id": {
@@ -4690,7 +4731,7 @@
             "type": "string"
           },
           "provider": {
-            "maxLength": 40,
+            "maxLength": 80,
             "minLength": 1,
             "title": "Provider",
             "type": "string"
@@ -6496,6 +6537,60 @@
         "title": "CreateCredentialRequest",
         "type": "object"
       },
+      "CreateCustomEndpointRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "structured_mode": {
+            "default": "schema",
+            "enum": [
+              "schema",
+              "prompted"
+            ],
+            "title": "Structured Mode",
+            "type": "string"
+          },
+          "supports_images": {
+            "default": false,
+            "title": "Supports Images",
+            "type": "boolean"
+          },
+          "supports_streaming": {
+            "default": true,
+            "title": "Supports Streaming",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "base_url"
+        ],
+        "title": "CreateCustomEndpointRequest",
+        "type": "object"
+      },
       "CreateEntityOp": {
         "additionalProperties": false,
         "properties": {
@@ -7166,6 +7261,75 @@
         ],
         "title": "CredentialProvider",
         "type": "string"
+      },
+      "CustomEndpointModel": {
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "has_api_key": {
+            "title": "Has Api Key",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key_hint": {
+            "title": "Key Hint",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "structured_mode": {
+            "enum": [
+              "schema",
+              "prompted"
+            ],
+            "title": "Structured Mode",
+            "type": "string"
+          },
+          "supports_images": {
+            "title": "Supports Images",
+            "type": "boolean"
+          },
+          "supports_streaming": {
+            "title": "Supports Streaming",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider_id",
+          "label",
+          "base_url",
+          "structured_mode",
+          "supports_images",
+          "supports_streaming",
+          "has_api_key",
+          "key_hint",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CustomEndpointModel",
+        "type": "object"
       },
       "DecideStepRequest": {
         "additionalProperties": false,
@@ -12320,6 +12484,18 @@
         "title": "ModelListModel",
         "type": "object"
       },
+      "ModelRole": {
+        "description": "The five task roles a workspace or project can route to distinct models.",
+        "enum": [
+          "draft",
+          "agent",
+          "check",
+          "extract",
+          "vision"
+        ],
+        "title": "ModelRole",
+        "type": "string"
+      },
       "MomentModel": {
         "properties": {
           "at": {
@@ -16515,6 +16691,18 @@
         "title": "ReadingModel",
         "type": "object"
       },
+      "ReasoningEffort": {
+        "description": "Optional reasoning-effort hint sent only when not ``DEFAULT``.",
+        "enum": [
+          "default",
+          "none",
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "ReasoningEffort",
+        "type": "string"
+      },
       "RebuildResult": {
         "properties": {
           "passages": {
@@ -17013,6 +17201,56 @@
           "hits"
         ],
         "title": "ResearchSearchResponse",
+        "type": "object"
+      },
+      "ResolvedRoleRouteModel": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "provider_label": {
+            "title": "Provider Label",
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "$ref": "#/components/schemas/ReasoningEffort"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ModelRole"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "provider",
+          "provider_label",
+          "model",
+          "reasoning_effort",
+          "source"
+        ],
+        "title": "ResolvedRoleRouteModel",
         "type": "object"
       },
       "RestoreEntityOp": {
@@ -17908,6 +18146,91 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "RoleDefinitionModel": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ModelRole"
+          }
+        },
+        "required": [
+          "role",
+          "label",
+          "description"
+        ],
+        "title": "RoleDefinitionModel",
+        "type": "object"
+      },
+      "RoleRouteOverrideModel": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "$ref": "#/components/schemas/ReasoningEffort"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ModelRole"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "provider",
+          "model",
+          "reasoning_effort",
+          "source"
+        ],
+        "title": "RoleRouteOverrideModel",
+        "type": "object"
+      },
+      "RoleRoutesResponse": {
+        "properties": {
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/RoleRouteOverrideModel"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "resolved": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedRoleRouteModel"
+            },
+            "title": "Resolved",
+            "type": "array"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleDefinitionModel"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles",
+          "overrides",
+          "resolved"
+        ],
+        "title": "RoleRoutesResponse",
+        "type": "object"
       },
       "RotateCredentialRequest": {
         "properties": {
@@ -20567,6 +20890,22 @@
             "title": "Provider Label",
             "type": "string"
           },
+          "reasoning_effort": {
+            "default": "default",
+            "title": "Reasoning Effort",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
           "where": {
             "enum": [
               "company",
@@ -20807,6 +21146,33 @@
           "role"
         ],
         "title": "SetRoleRequest",
+        "type": "object"
+      },
+      "SetRoleRouteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Provider",
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "$ref": "#/components/schemas/ReasoningEffort",
+            "default": "default"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "SetRoleRouteRequest",
         "type": "object"
       },
       "SetScalesRequest": {
@@ -22827,6 +23193,65 @@
           }
         },
         "title": "Unknown",
+        "type": "object"
+      },
+      "UpdateCustomEndpointRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "clear_api_key": {
+            "default": false,
+            "title": "Clear Api Key",
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "structured_mode": {
+            "default": "schema",
+            "enum": [
+              "schema",
+              "prompted"
+            ],
+            "title": "Structured Mode",
+            "type": "string"
+          },
+          "supports_images": {
+            "default": false,
+            "title": "Supports Images",
+            "type": "boolean"
+          },
+          "supports_streaming": {
+            "default": true,
+            "title": "Supports Streaming",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "base_url"
+        ],
+        "title": "UpdateCustomEndpointRequest",
         "type": "object"
       },
       "UpdateEntityOp": {
@@ -25610,6 +26035,48 @@
         ]
       }
     },
+    "/api/v1/ai/aup": {
+      "get": {
+        "operationId": "get_aup_status_api_v1_ai_aup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AupStatusModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Aup Status",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/aup/accept": {
+      "post": {
+        "operationId": "accept_aup_api_v1_ai_aup_accept_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AupStatusModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Accept Aup",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai/connector/codes/check": {
       "post": {
         "operationId": "check_code_api_v1_ai_connector_codes_check_post",
@@ -25825,6 +26292,214 @@
         ]
       }
     },
+    "/api/v1/ai/endpoints": {
+      "get": {
+        "operationId": "list_custom_endpoints_api_v1_ai_endpoints_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CustomEndpointModel"
+                  },
+                  "title": "Response List Custom Endpoints Api V1 Ai Endpoints Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Custom Endpoints",
+        "tags": [
+          "ai"
+        ]
+      },
+      "post": {
+        "operationId": "create_custom_endpoint_api_v1_ai_endpoints_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomEndpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomEndpointModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Custom Endpoint",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/endpoints/{endpoint_id}": {
+      "delete": {
+        "operationId": "delete_custom_endpoint_api_v1_ai_endpoints__endpoint_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Custom Endpoint Api V1 Ai Endpoints  Endpoint Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Custom Endpoint",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "operationId": "update_custom_endpoint_api_v1_ai_endpoints__endpoint_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCustomEndpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomEndpointModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Custom Endpoint",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/endpoints/{endpoint_id}/models": {
+      "get": {
+        "operationId": "list_custom_endpoint_models_api_v1_ai_endpoints__endpoint_id__models_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelListModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Custom Endpoint Models",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai/kept-for-you": {
       "get": {
         "description": "Whether a workspace owner turned off keeping suggestions for every story.",
@@ -25959,7 +26634,7 @@
             "name": "provider",
             "required": true,
             "schema": {
-              "maxLength": 40,
+              "maxLength": 80,
               "minLength": 1,
               "title": "Provider",
               "type": "string"
@@ -25994,6 +26669,162 @@
         ]
       }
     },
+    "/api/v1/ai/projects/{project_id}/roles": {
+      "get": {
+        "operationId": "get_project_role_routes_api_v1_ai_projects__project_id__roles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRoutesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Role Routes",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/projects/{project_id}/roles/{role}": {
+      "delete": {
+        "operationId": "clear_project_role_route_api_v1_ai_projects__project_id__roles__role__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ModelRole"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRoutesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Project Role Route",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "operationId": "set_project_role_route_api_v1_ai_projects__project_id__roles__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ModelRole"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRoutesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Project Role Route",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai/providers": {
       "get": {
         "operationId": "list_providers_api_v1_ai_providers_get",
@@ -26014,6 +26845,117 @@
           }
         },
         "summary": "List Providers",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/roles": {
+      "get": {
+        "operationId": "get_workspace_role_routes_api_v1_ai_roles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRoutesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Workspace Role Routes",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/roles/{role}": {
+      "delete": {
+        "operationId": "clear_workspace_role_route_api_v1_ai_roles__role__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ModelRole"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRoutesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Workspace Role Route",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "operationId": "set_workspace_role_route_api_v1_ai_roles__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ModelRole"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleRoutesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Workspace Role Route",
         "tags": [
           "ai"
         ]

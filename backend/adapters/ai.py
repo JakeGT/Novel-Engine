@@ -18,8 +18,16 @@ from backend.adapters.connector_transport import (
 )
 from backend.core.logging import log_event
 from backend.domain.agent_harness import ToolCallRequest, ToolTurnResponse
+from backend.domain.ai_routing import ThinkStreamFilter, is_custom_provider, strip_thinking
 from backend.domain.connector import MY_COMPUTER, parse_device_address
-from backend.domain.providers import ProviderSpec, StructuredMode, request_model, spec_for_base_url
+from backend.domain.content_safety import SafetySurface
+from backend.domain.providers import (
+    ProviderSpec,
+    StructuredMode,
+    request_model,
+    request_reasoning_effort,
+    spec_for_base_url,
+)
 from backend.ports import (
     AIInvalidOutputError,
     AIProviderError,
@@ -201,6 +209,13 @@ def _about_usage_option(said: str) -> bool:
     return any(word in said for word in ("stream_options", "include_usage", "stream options"))
 
 
+def _about_reasoning_effort(said: str) -> bool:
+    return any(
+        word in said
+        for word in ("reasoning_effort", "reasoning effort", "reasoning", "unrecognized request")
+    )
+
+
 async def stream_text(
     client: Any,
     *,
@@ -209,6 +224,7 @@ async def stream_text(
     max_tokens: int,
     on_text: Callable[[str], Awaitable[None]],
     usage_option: bool = True,
+    reasoning_effort: str | None = None,
 ) -> StreamedText:
     """Ask for the answer as a stream and hand each piece on as it comes (SCN-002).
 
@@ -221,9 +237,13 @@ async def stream_text(
     sends part way through (OpenRouter sends ``finish_reason: "error"``) fails the
     request; nothing written so far is returned.
 
+    Leaked ``<think>...</think>`` tags are filtered out incrementally via
+    ``ThinkStreamFilter`` so reasoning traces never leak into scene prose (ADR-029).
+
     A refusal before anything is written is asked again only when it is about what was
-    asked of the stream: the usage option (asked again without it), or streaming itself
-    (asked once for the whole answer). Any other refusal is the caller's to report."""
+    asked of the stream: the usage option (asked again without it), ``reasoning_effort``
+    (asked again without it), or streaming itself (asked once for the whole answer). Any
+    other refusal is the caller's to report."""
     from openai import BadRequestError, UnprocessableEntityError
 
     request: dict[str, Any] = {
@@ -234,6 +254,8 @@ async def stream_text(
     }
     if usage_option:
         request["stream_options"] = {"include_usage": True}
+    if reasoning_effort:
+        request["reasoning_effort"] = reasoning_effort
     stream: Any = None
     while stream is None:
         try:
@@ -244,11 +266,14 @@ async def stream_text(
                 # A provider that does not know the usage option: asked once more
                 # without it; usage is then estimated.
                 request.pop("stream_options")
+            elif "reasoning_effort" in request and _about_reasoning_effort(said):
+                request.pop("reasoning_effort")
             elif "stream" in said:
                 return await _whole_answer(client, request, on_text)
             else:
                 raise
     pieces: list[str] = []
+    think_filter = ThinkStreamFilter()
     finish: str | None = None
     usage: Any = None
     async with stream:
@@ -277,9 +302,11 @@ async def stream_text(
                     delta = getattr(choice, "delta", None)
                     piece = getattr(delta, "content", None) if delta is not None else None
                     if piece:
-                        wrote = True
-                        pieces.append(piece)
-                        await on_text(piece)
+                        filtered = think_filter.feed(piece)
+                        if filtered:
+                            wrote = True
+                            pieces.append(filtered)
+                            await on_text(filtered)
                     if getattr(choice, "finish_reason", None):
                         finish = choice.finish_reason
                 if not wrote:
@@ -289,6 +316,10 @@ async def stream_text(
             if waiting is not None:
                 waiting.cancel()
                 await asyncio.gather(waiting, return_exceptions=True)
+    tail = think_filter.flush()
+    if tail:
+        pieces.append(tail)
+        await on_text(tail)
     if finish == "error":
         raise AIProviderError("model provider request failed")
     text = "".join(pieces)
@@ -302,12 +333,21 @@ async def _whole_answer(
 ) -> StreamedText:
     """The provider refused to stream: the answer asked for once, whole, and handed on as
     one piece."""
+    from openai import BadRequestError, UnprocessableEntityError
+
     whole = {
         key: value for key, value in request.items() if key not in ("stream", "stream_options")
     }
-    response = await client.chat.completions.create(**whole)
+    try:
+        response = await client.chat.completions.create(**whole)
+    except (BadRequestError, UnprocessableEntityError) as error:
+        if "reasoning_effort" in whole and _about_reasoning_effort(_refused(error)):
+            whole.pop("reasoning_effort")
+            response = await client.chat.completions.create(**whole)
+        else:
+            raise
     choice = response.choices[0] if response.choices else None
-    text = (choice.message.content or "") if choice is not None else ""
+    text = strip_thinking((choice.message.content or "") if choice is not None else "")
     if not text.strip():
         raise AIInvalidOutputError("provider returned no text")
     await on_text(text)
@@ -366,6 +406,8 @@ class OpenAIGateway:
         # CTX-013: what each model can take, from its provider's list or the operator's
         # table; None negotiates per route, as before.
         self._models: Any = None
+        # Optional hosted hard-red-line safety hook (ADR-029); None/Noop in local mode.
+        self._safety: Any = None
 
     def attach_devices(self, devices: Any) -> None:
         self._devices = devices
@@ -373,6 +415,29 @@ class OpenAIGateway:
     def attach_models(self, models: Any) -> None:
         """What each model can take (``ModelCapabilityService``), per request (CTX-013)."""
         self._models = models
+
+    def attach_safety(self, safety: Any) -> None:
+        """Optional hosted hard-red-line safety boundary (ADR-029)."""
+        self._safety = safety
+
+    async def _check_safety(
+        self, messages: Sequence[dict[str, Any]], images: Sequence[ImageInput] = ()
+    ) -> None:
+        if self._safety is None or not getattr(self._safety, "enabled", False):
+            return
+        parts: list[str] = []
+        for message in messages:
+            content = message.get("content")
+            if isinstance(content, str) and content.strip():
+                parts.append(content)
+        if parts:
+            await self._safety.check_text("\n\n".join(parts), surface=SafetySurface.AI_PROMPT.value)
+        for image in images:
+            await self._safety.check_image(
+                image.data,
+                content_type=image.content_type,
+                surface=SafetySurface.AI_PROMPT.value,
+            )
 
     def _build_client(self, api_key: str | None, base_url: str | None) -> Any:
         from openai import AsyncOpenAI
@@ -420,7 +485,8 @@ class OpenAIGateway:
         that model takes is what decides, never the operator's default (CTX-013).
 
         A workspace's provider can see pictures only when the operator listed it in
-        ``AI_IMAGE_PROVIDERS``; otherwise, like an unconfigured route, it is text only."""
+        ``AI_IMAGE_PROVIDERS`` (or for custom endpoints when ``supports_images`` is set
+        and ``custom`` is permitted); otherwise, like an unconfigured route, it is text only."""
         chosen = model
         device = parse_device_address(base_url)
         if device is not None:
@@ -436,10 +502,17 @@ class OpenAIGateway:
             )
         provider = self._provider
         allowed = self._image_input
+        streaming = self._streaming
         if base_url and base_url.rstrip("/") != self._base_url.rstrip("/"):
             spec = spec_for_base_url(base_url)
             provider = spec.id if spec is not None else "unknown"
-            allowed = spec is not None and spec.id in self._image_providers
+            if spec is not None and is_custom_provider(spec.id):
+                allowed = bool(spec.supports_images) and (
+                    self._image_input or "custom" in self._image_providers
+                )
+                streaming = self._streaming and spec.supports_streaming
+            else:
+                allowed = spec is not None and spec.id in self._image_providers
         model = chosen or request_model() or self._default_model
         # CTX-013: what this model takes, by name (the operator's table over the
         # provider's list). The operator still decides whether pictures may go at all.
@@ -455,7 +528,7 @@ class OpenAIGateway:
             output_modalities=frozenset({"text"}),
             structured_output=listed is None or listed.structured is not False,
             max_context_tokens=listed.context_tokens if listed is not None else None,
-            supports_streaming=self._streaming,
+            supports_streaming=streaming,
             max_images=max_images if sees else 0,
             max_image_bytes=self._image_max_bytes if sees else 0,
             image_types=self._image_types if sees else frozenset(),
@@ -497,6 +570,7 @@ class OpenAIGateway:
 
         # A workspace's own choice of model wins over the configured default.
         resolved_model = request_model() or model or self._default_model
+        effort = request_reasoning_effort()
         spec = spec_for_base_url(base_url or self._base_url)
         prompted = spec is not None and spec.structured is StructuredMode.PROMPTED
         await self.refresh_capabilities(base_url=base_url, model=resolved_model)
@@ -507,6 +581,7 @@ class OpenAIGateway:
             prompted = True
         # A picture the route cannot take is refused here, before any client is built.
         check_images(images, capabilities)
+        await self._check_safety(messages, images)
         start = time.perf_counter()
         per_call_client: Any = None
         if api_key or base_url:
@@ -518,17 +593,34 @@ class OpenAIGateway:
         try:
             if prompted:
                 parsed, response = await self._prompted(
-                    client, resolved_model, messages, response_format, images
+                    client,
+                    resolved_model,
+                    messages,
+                    response_format,
+                    images,
+                    reasoning_effort=effort,
                 )
             else:
-                from openai import BadRequestError
+                from openai import BadRequestError, UnprocessableEntityError
 
                 try:
-                    response = await client.beta.chat.completions.parse(
-                        model=resolved_model,
-                        messages=with_images(messages, images),
-                        response_format=response_format,
-                    )
+                    parse_kwargs: dict[str, Any] = {
+                        "model": resolved_model,
+                        "messages": with_images(messages, images),
+                        "response_format": response_format,
+                    }
+                    if effort:
+                        parse_kwargs["reasoning_effort"] = effort
+                    try:
+                        response = await client.beta.chat.completions.parse(**parse_kwargs)
+                    except (BadRequestError, UnprocessableEntityError) as err:
+                        if "reasoning_effort" in parse_kwargs and _about_reasoning_effort(
+                            _refused(err)
+                        ):
+                            parse_kwargs.pop("reasoning_effort")
+                            response = await client.beta.chat.completions.parse(**parse_kwargs)
+                        else:
+                            raise
                     parsed = response.choices[0].message.parsed
                 except BadRequestError:
                     # Refused as asked: commonly a model that cannot enforce a schema.
@@ -540,7 +632,12 @@ class OpenAIGateway:
                         model=resolved_model,
                     )
                     parsed, response = await self._prompted(
-                        client, resolved_model, messages, response_format, images
+                        client,
+                        resolved_model,
+                        messages,
+                        response_format,
+                        images,
+                        reasoning_effort=effort,
                     )
         except (OpenAIError, http_impl.TransportError) as error:
             log_event(
@@ -592,13 +689,15 @@ class OpenAIGateway:
         images: Sequence[ImageInput] = (),
         on_text: Callable[[str], Awaitable[None]] | None = None,
     ) -> TextResponse:
-        from openai import OpenAIError
+        from openai import BadRequestError, OpenAIError, UnprocessableEntityError
 
         resolved_model = request_model() or model or self._default_model
+        effort = request_reasoning_effort()
         await self.refresh_capabilities(base_url=base_url, model=resolved_model)
         capabilities = self.capabilities(base_url=base_url, model=resolved_model)
         # A picture the route cannot take is refused here, before any client is built.
         check_images(images, capabilities)
+        await self._check_safety(messages, images)
         start = time.perf_counter()
         per_call_client: Any = None
         if api_key or base_url:
@@ -617,6 +716,7 @@ class OpenAIGateway:
                     max_tokens=max_tokens,
                     on_text=on_text,
                     usage_option=stream_usage_option(base_url or self._base_url),
+                    reasoning_effort=effort,
                 )
                 usage_model = usage_from(streamed.usage)
                 log_event(
@@ -639,11 +739,21 @@ class OpenAIGateway:
                     usage_reported=streamed.usage is not None,
                     streamed=streamed.streamed,
                 )
-            response = await client.chat.completions.create(
-                model=resolved_model,
-                messages=with_images(messages, images),
-                max_tokens=max_tokens,
-            )
+            text_kwargs: dict[str, Any] = {
+                "model": resolved_model,
+                "messages": with_images(messages, images),
+                "max_tokens": max_tokens,
+            }
+            if effort:
+                text_kwargs["reasoning_effort"] = effort
+            try:
+                response = await client.chat.completions.create(**text_kwargs)
+            except (BadRequestError, UnprocessableEntityError) as err:
+                if "reasoning_effort" in text_kwargs and _about_reasoning_effort(_refused(err)):
+                    text_kwargs.pop("reasoning_effort")
+                    response = await client.chat.completions.create(**text_kwargs)
+                else:
+                    raise
         except (OpenAIError, http_impl.TransportError) as error:
             # A connection broken part way through a stream is raised by the HTTP library
             # itself, not wrapped by the client: it is a provider failure all the same.
@@ -662,7 +772,7 @@ class OpenAIGateway:
             if per_call_client is not None:
                 await per_call_client.close()
         choice = response.choices[0] if response.choices else None
-        text = (choice.message.content or "") if choice is not None else ""
+        text = strip_thinking((choice.message.content or "") if choice is not None else "")
         if not text.strip():
             raise AIInvalidOutputError("provider returned no text")
         usage_model = usage_from(getattr(response, "usage", None))
@@ -691,11 +801,25 @@ class OpenAIGateway:
         messages: list[dict[str, str]],
         response_format: type,
         images: Sequence[ImageInput] = (),
+        *,
+        reasoning_effort: str | None = None,
     ) -> tuple[Any, Any]:
         """Ask for JSON of the required shape in words, then validate what comes back."""
+        from openai import BadRequestError, UnprocessableEntityError
+
         shaped = with_images(prompted_messages(messages, response_format), images)
-        response = await client.chat.completions.create(model=model, messages=shaped)
-        text = (response.choices[0].message.content or "").strip()
+        kwargs: dict[str, Any] = {"model": model, "messages": shaped}
+        if reasoning_effort:
+            kwargs["reasoning_effort"] = reasoning_effort
+        try:
+            response = await client.chat.completions.create(**kwargs)
+        except (BadRequestError, UnprocessableEntityError) as err:
+            if "reasoning_effort" in kwargs and _about_reasoning_effort(_refused(err)):
+                kwargs.pop("reasoning_effort")
+                response = await client.chat.completions.create(**kwargs)
+            else:
+                raise
+        text = strip_thinking(response.choices[0].message.content or "").strip()
         start, end = text.find("{"), text.rfind("}")
         if start < 0 or end <= start:
             raise AIInvalidOutputError("provider did not return a JSON object")
@@ -716,7 +840,7 @@ class OpenAIGateway:
         api_key: str | None = None,
         base_url: str | None = None,
     ) -> ToolTurnResponse:
-        from openai import BadRequestError, OpenAIError
+        from openai import BadRequestError, OpenAIError, UnprocessableEntityError
         from pydantic import BaseModel, Field
 
         class _PromptedCall(BaseModel):
@@ -728,6 +852,7 @@ class OpenAIGateway:
             tool_calls: list[_PromptedCall] = Field(default_factory=list)
 
         resolved_model = request_model() or model or self._default_model
+        effort = request_reasoning_effort()
         spec = spec_for_base_url(base_url or self._base_url)
         force_prompted = parse_device_address(base_url) is not None or (
             spec is not None and spec.structured is StructuredMode.PROMPTED
@@ -736,6 +861,7 @@ class OpenAIGateway:
         capabilities = self.capabilities(base_url=base_url, model=resolved_model)
         if not capabilities.structured_output:
             force_prompted = True
+        await self._check_safety(messages)
 
         start = time.perf_counter()
         per_call_client: Any = None
@@ -786,7 +912,16 @@ class OpenAIGateway:
                     }
                     if tools:
                         kwargs["tools"] = list(tools)
-                    response = await client.chat.completions.create(**kwargs)
+                    if effort:
+                        kwargs["reasoning_effort"] = effort
+                    try:
+                        response = await client.chat.completions.create(**kwargs)
+                    except (BadRequestError, UnprocessableEntityError) as err:
+                        if "reasoning_effort" in kwargs and _about_reasoning_effort(_refused(err)):
+                            kwargs.pop("reasoning_effort")
+                            response = await client.chat.completions.create(**kwargs)
+                        else:
+                            raise
                     choice = response.choices[0] if response.choices else None
                     msg = choice.message if choice is not None else None
                     raw_calls = list(getattr(msg, "tool_calls", None) or ())
@@ -811,7 +946,7 @@ class OpenAIGateway:
                                 arguments=args_obj if isinstance(args_obj, dict) else {},
                             )
                         )
-                    text = str(getattr(msg, "content", None) or "")
+                    text = strip_thinking(str(getattr(msg, "content", None) or ""))
                     usage_model = usage_from(getattr(response, "usage", None))
                     log_event(
                         logger,
@@ -842,7 +977,11 @@ class OpenAIGateway:
                 used_fallback = True
 
             parsed, response = await self._prompted(
-                client, resolved_model, _prompted_messages(), _PromptedToolTurn
+                client,
+                resolved_model,
+                _prompted_messages(),
+                _PromptedToolTurn,
+                reasoning_effort=effort,
             )
             usage_model = usage_from(getattr(response, "usage", None))
             calls = tuple(
@@ -861,7 +1000,7 @@ class OpenAIGateway:
                 fallback=used_fallback,
             )
             return ToolTurnResponse(
-                text=str(parsed.reply or ""),
+                text=strip_thinking(str(parsed.reply or "")),
                 tool_calls=calls,
                 model=resolved_model,
                 prompt_tokens=usage_model.prompt_tokens,

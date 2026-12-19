@@ -1,4 +1,5 @@
 import { AllowanceCard } from '../components/Allowance'
+import { CustomEndpointsCard, HostedAupBanner, RoleRoutesCard } from '../components/AiRoutingPanels'
 import { SpendingCard, WorkspaceLimitsCard } from '../components/AssistantSpending'
 import { SearchWhereCard } from '../components/SearchWhereCard'
 import { WorkspaceKeptCard } from '../components/KeptForYou'
@@ -160,7 +161,7 @@ function ModelInUse({
  * encrypted on the server and is never shown again after it is saved.
  */
 export function AssistantPage() {
-  const { scope } = useProject()
+  const { scope, access } = useProject()
   const workspaceId = scope.workspaceId
   const queryClient = useQueryClient()
   const key = ['credentials', workspaceId]
@@ -431,6 +432,17 @@ export function AssistantPage() {
               </form>
             </section>
           </>
+        )}
+        {!credentials.isPending && <HostedAupBanner workspaceId={workspaceId} />}
+        {!credentials.isPending && !forbidden && (
+          <RoleRoutesCard
+            workspaceId={workspaceId}
+            providers={catalogue}
+            connectedProviderIds={connected}
+          />
+        )}
+        {!credentials.isPending && !forbidden && (
+          <CustomEndpointsCard workspaceId={workspaceId} hosted={Boolean(access?.hosted)} />
         )}
         {!credentials.isPending && <SpendingCard />}
         {!credentials.isPending && <SearchWhereCard />}

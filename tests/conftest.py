@@ -779,6 +779,27 @@ def _build_fake_container(settings, tmp_path):
     container.archive_service.research_store = container.research_store
     container.archive_service.gpu_store = container.gpu_store
     container.media_service.gpu_store = container.gpu_store
+    from backend.adapters.ai_routing_store import InMemoryAiRoutingStore
+    from backend.adapters.content_safety import NoopContentSafety
+    from backend.services.ai_routing_service import AiRoutingService
+
+    container.ai_routing_store = InMemoryAiRoutingStore()
+    container.ai_routing_service = AiRoutingService(
+        container.ai_routing_store,
+        settings=container.settings,
+        tenancy=container.tenancy_service,
+        credentials=container.credential_service,
+        ai=container.ai,
+        devices=container.connector_service,
+    )
+    if container.credential_service is not None:
+        container.credential_service.attach_ai_routing(container.ai_routing_service)
+    purger.attach_ai_routing(container.ai_routing_store)
+    container.content_safety = NoopContentSafety()
+    if hasattr(container.ai, "attach_safety"):
+        container.ai.attach_safety(container.content_safety)
+    container.media_service.content_safety = container.content_safety
+    container.media_service.ai_routing = container.ai_routing_service
     return container
 
 

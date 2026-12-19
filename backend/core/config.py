@@ -212,6 +212,35 @@ class Settings(BaseSettings):
     # (SCN-002A). Local models can be slow; ten minutes unless the operator says otherwise.
     CONNECTOR_ANSWER_SECONDS: int = 600
 
+    # Optional self-hosted per-role model & reasoning effort overrides (ADR-029).
+    # Empty falls back to AI_MODEL / default reasoning effort.
+    AI_MODEL_DRAFT: str = ""
+    AI_MODEL_AGENT: str = ""
+    AI_MODEL_CHECK: str = ""
+    AI_MODEL_EXTRACT: str = ""
+    AI_MODEL_VISION: str = ""
+    AI_REASONING_EFFORT_DRAFT: str = "default"
+    AI_REASONING_EFFORT_AGENT: str = "default"
+    AI_REASONING_EFFORT_CHECK: str = "default"
+    AI_REASONING_EFFORT_EXTRACT: str = "default"
+    AI_REASONING_EFFORT_VISION: str = "default"
+
+    # Optional hosted 18+/Acceptable Use Policy gate (ADR-029). Off in local mode.
+    HOSTED_AUP_REQUIRED: bool = False
+    HOSTED_AUP_VERSION: str = "2026-12-19"
+    HOSTED_AUP_SUMMARY: str = ""
+
+    # Optional hosted hard-red-line content safety hook (ADR-029). Off by default.
+    CONTENT_SAFETY_MODE: Literal["off", "openai_moderation"] = "off"
+    CONTENT_SAFETY_BASE_URL: str = ""
+    CONTENT_SAFETY_API_KEY: str = ""
+    CONTENT_SAFETY_MODEL: str = "omni-moderation-latest"
+    CONTENT_SAFETY_CHECK_TEXT: bool = True
+    CONTENT_SAFETY_CHECK_IMAGES: bool = True
+    CONTENT_SAFETY_FAIL_MODE: Literal["closed", "open"] = "closed"
+    CONTENT_SAFETY_MEDIA_FAIL_MODE: Literal["closed", "open"] = "closed"
+    CONTENT_SAFETY_TIMEOUT_SECONDS: float = 8.0
+
     @property
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
