@@ -176,6 +176,10 @@ class Container:
     gpu_routing: Any = None
     visual_service: Any = None
     lora_service: Any = None
+    # Hybrid per-role AI routing, custom endpoints, and optional hosted safety (ADR-029).
+    ai_routing_store: Any = None
+    ai_routing_service: Any = None
+    content_safety: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1086,4 +1090,46 @@ def build_container(settings: Settings | None = None) -> Container:
     container.archive_service.research_store = container.research_store
     container.archive_service.gpu_store = container.gpu_store
     container.media_service.gpu_store = container.gpu_store
+    from backend.adapters.ai_routing_store import PostgresAiRoutingStore
+    from backend.adapters.content_safety import HttpModerationContentSafety, NoopContentSafety
+    from backend.services.ai_routing_service import AiRoutingService
+
+    container.ai_routing_store = PostgresAiRoutingStore(
+        database.session_factory,
+        kek=resolved.CREDENTIAL_KEK,
+        kek_version=resolved.CREDENTIAL_KEK_VERSION,
+        previous_keks=resolved.previous_credential_keks,
+    )
+    container.ai_routing_service = AiRoutingService(
+        container.ai_routing_store,
+        settings=resolved,
+        tenancy=container.tenancy_service,
+        credentials=container.credential_service,
+        ai=container.ai,
+        devices=container.connector_service,
+    )
+    if container.credential_service is not None:
+        container.credential_service.attach_ai_routing(container.ai_routing_service)
+    purger.attach_ai_routing(container.ai_routing_store)
+    if (
+        resolved.is_hosted
+        and resolved.CONTENT_SAFETY_MODE == "openai_moderation"
+        and resolved.CONTENT_SAFETY_BASE_URL.strip()
+    ):
+        container.content_safety = HttpModerationContentSafety(
+            base_url=resolved.CONTENT_SAFETY_BASE_URL.strip(),
+            api_key=resolved.CONTENT_SAFETY_API_KEY.strip(),
+            model=resolved.CONTENT_SAFETY_MODEL.strip() or "omni-moderation-latest",
+            check_text=resolved.CONTENT_SAFETY_CHECK_TEXT,
+            check_images=resolved.CONTENT_SAFETY_CHECK_IMAGES,
+            fail_mode=resolved.CONTENT_SAFETY_FAIL_MODE,
+            media_fail_mode=resolved.CONTENT_SAFETY_MEDIA_FAIL_MODE,
+            timeout_seconds=resolved.CONTENT_SAFETY_TIMEOUT_SECONDS,
+        )
+    else:
+        container.content_safety = NoopContentSafety()
+    if hasattr(container.ai, "attach_safety"):
+        container.ai.attach_safety(container.content_safety)
+    container.media_service.content_safety = container.content_safety
+    container.media_service.ai_routing = container.ai_routing_service
     return container

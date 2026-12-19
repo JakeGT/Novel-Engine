@@ -306,6 +306,7 @@ class SubagentAuditService:
                 scope=scope,
                 estimated_tokens=max(500, plan.total_estimated_tokens),
                 idempotency_key=f"{run_id}:start",
+                role="check",
             )
 
         await ctx.step("Running parallel dimension checks", 15)

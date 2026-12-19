@@ -1091,9 +1091,16 @@ class StudioService:
             context_words=context.manifest.words,
             pictures=tuple(item.media for item in context.manifest.items if item.media),
         )
-        return replace(found, sending=await self.sending(scope, workspace_id, found))
+        return replace(found, sending=await self.sending(scope, workspace_id, found, role="draft"))
 
-    async def sending(self, scope: AccessScope, workspace_id: str, estimate: Estimate) -> Any:
+    async def sending(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        estimate: Estimate,
+        *,
+        role: str | None = None,
+    ) -> Any:
         """What a request with this estimate would send, and where (CTX-013); None when
         it cannot be said (no route, or previews are not set up here). When it may send
         pictures and where they would go cannot be worked out, it is taken as a company's
@@ -1114,6 +1121,7 @@ class StudioService:
                 estimated_tokens=estimate.total,
                 media=list(estimate.pictures),
                 limits=limits,
+                role=role,
             )
         except DomainError as error:
             if not estimate.pictures:
@@ -1276,7 +1284,7 @@ class StudioService:
             )
             estimated = found.total
             doing = "Checking this draft" if draft_id else "Checking this scene"
-            sending = await self.sending(scope, workspace_id, found)
+            sending = await self.sending(scope, workspace_id, found, role="check")
             try:
                 await self.confirm(
                     workspace_id,
@@ -1543,7 +1551,7 @@ class StudioService:
             estimate = await self.review_estimate(
                 scope, workspace_id, project_id, plan_id, passes=passes
             )
-            sending = await self.sending(scope, workspace_id, estimate)
+            sending = await self.sending(scope, workspace_id, estimate, role="check")
             if sending is not None and sending.asks_first:
                 # Pictures would go to a company's servers and nobody is there to agree:
                 # the check runs without its pictures pass (the author can ask for it).
@@ -1551,7 +1559,7 @@ class StudioService:
                 estimate = await self.review_estimate(
                     scope, workspace_id, project_id, plan_id, passes=passes
                 )
-                sending = await self.sending(scope, workspace_id, estimate)
+                sending = await self.sending(scope, workspace_id, estimate, role="check")
                 if sending is not None and sending.asks_first:
                     return "needs_confirmation"
             if _held(automatic) + estimate.total > settings.scene_tokens:
@@ -1665,7 +1673,12 @@ class StudioService:
         return job  # type: ignore[no-any-return]
 
     async def _provider(
-        self, scope: AccessScope, *, estimated_tokens: int = 0, idempotency_key: str | None = None
+        self,
+        scope: AccessScope,
+        *,
+        estimated_tokens: int = 0,
+        idempotency_key: str | None = None,
+        role: str | None = None,
     ) -> tuple[str | None, str | None, Any]:
         _, api_key, base_url, sink = await resolve_provider(
             settings=self._settings,
@@ -1674,6 +1687,7 @@ class StudioService:
             scope=scope,
             estimated_tokens=estimated_tokens,
             idempotency_key=idempotency_key,
+            role=role,
         )
         return api_key, base_url, sink
 
@@ -1723,13 +1737,14 @@ class StudioService:
             )
             ask_again_before_sending(
                 payload,
-                await self.sending(scope, workspace_id, now),
+                await self.sending(scope, workspace_id, now, role="draft"),
                 doing="Writing these drafts" if variants > 1 else "Writing this draft",
             )
         api_key, base_url, sink = await self._provider(
             scope,
             estimated_tokens=per_draft * len(to_make),
             idempotency_key=call_key(to_make[0]),
+            role="draft",
         )
         # The scene's pictures, each sent as itself or described as this route allows,
         # and kept with the context exactly as they went (CTX-013).
@@ -2032,7 +2047,7 @@ class StudioService:
         if "confirmed_sending" in payload:
             ask_again_before_sending(
                 payload,
-                await self.sending(scope, workspace_id, plan.estimate()),
+                await self.sending(scope, workspace_id, plan.estimate(), role="check"),
                 doing="Checking this draft" if draft_id else "Checking this scene",
             )
         # What an earlier run of this job stored (a job taken over or tried again), so a
@@ -2046,8 +2061,14 @@ class StudioService:
             # usage the stopped worker already recorded.
             return f"{job.id}:{job.attempts}:review:{check.value}"
 
+        check_role = (
+            "vision" if chosen and all(item == CheckPass.PICTURES for item in chosen) else "check"
+        )
         provider = await self._provider(
-            scope, estimated_tokens=plan.estimate().total, idempotency_key=call_key(chosen[0])
+            scope,
+            estimated_tokens=plan.estimate().total,
+            idempotency_key=call_key(chosen[0]),
+            role=check_role,
         )
         outcome = await self.pass_runner().run(
             ctx,

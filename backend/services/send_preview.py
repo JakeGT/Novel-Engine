@@ -65,6 +65,9 @@ class SendPreview:
     pictures: list[PictureSent] = field(default_factory=list)
     # How much the model reads at most, and whether this fits (when known).
     context_tokens: int | None = None
+    # Which task role and reasoning effort resolved this route (ADR-029).
+    role: str | None = None
+    reasoning_effort: str = "default"
 
     @property
     def remote(self) -> bool:
@@ -118,6 +121,8 @@ class SendPreview:
             "context_tokens": self.context_tokens,
             "fits": self.fits,
             "digest": self.digest,
+            "role": self.role,
+            "reasoning_effort": self.reasoning_effort,
         }
 
 
@@ -185,6 +190,8 @@ class Route:
     label: str
     model: str
     base_url: str
+    role: str | None = None
+    reasoning_effort: str = "default"
 
 
 class SendPreviewService:
@@ -193,9 +200,86 @@ class SendPreviewService:
         self._credentials = credentials
         self._ai = ai
 
-    async def route(self, scope: AccessScope, workspace_id: str) -> Route | None:
+    async def route(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        *,
+        role: str | None = None,
+        project_id: str | None = None,
+    ) -> Route | None:
         """Where the person's requests go now, without reading a key. None when there is
         no route (nothing would be sent)."""
+        from backend.domain.ai_routing import (
+            ModelRole,
+            custom_endpoint_id,
+            is_custom_provider,
+        )
+
+        routing = getattr(self._credentials, "ai_routing", None)
+        if routing is not None and role:
+            try:
+                role_enum = ModelRole(role)
+            except ValueError:
+                role_enum = None
+            if role_enum is not None:
+                try:
+                    resolved = await routing.resolve_role_metadata(
+                        scope,
+                        workspace_id,
+                        project_id=project_id or scope.project_id,
+                        role=role_enum,
+                    )
+                except DomainError:
+                    resolved = None
+                if resolved is not None and resolved.provider:
+                    if resolved.provider == MY_COMPUTER:
+                        return Route(
+                            MY_COMPUTER,
+                            MY_COMPUTER_LABEL,
+                            resolved.model or "",
+                            "",
+                            role=role_enum.value,
+                            reasoning_effort=resolved.reasoning_effort.value,
+                        )
+                    if is_custom_provider(resolved.provider):
+                        ep_id = custom_endpoint_id(resolved.provider)
+                        ep = (
+                            await routing._store.get_endpoint(workspace_id, ep_id)
+                            if ep_id
+                            else None
+                        )
+                        if ep is not None:
+                            return Route(
+                                resolved.provider,
+                                ep.label,
+                                resolved.model or "",
+                                ep.base_url,
+                                role=role_enum.value,
+                                reasoning_effort=resolved.reasoning_effort.value,
+                            )
+                    spec = provider_spec(resolved.provider)
+                    if spec is not None:
+                        return Route(
+                            spec.id,
+                            spec.label,
+                            resolved.model or spec.default_model or "",
+                            spec.base_url,
+                            role=role_enum.value,
+                            reasoning_effort=resolved.reasoning_effort.value,
+                        )
+                    if not getattr(self._settings, "is_hosted", False):
+                        base_url = self._settings.AI_BASE_URL or OPENAI_URL
+                        host = urlsplit(base_url).hostname or base_url
+                        return Route(
+                            resolved.provider,
+                            f"the model server at {host}",
+                            resolved.model or self._settings.AI_MODEL,
+                            base_url,
+                            role=role_enum.value,
+                            reasoning_effort=resolved.reasoning_effort.value,
+                        )
+
         choice = None
         if self._credentials is not None:
             try:
@@ -203,7 +287,12 @@ class SendPreviewService:
             except DomainError:
                 choice = None
         if choice is not None and choice.provider == MY_COMPUTER:
-            return Route(MY_COMPUTER, MY_COMPUTER_LABEL, choice.model or "", "")
+            return Route(MY_COMPUTER, MY_COMPUTER_LABEL, choice.model or "", "", role=role)
+        if choice is not None and is_custom_provider(choice.provider) and routing is not None:
+            ep_id = custom_endpoint_id(choice.provider or "")
+            ep = await routing._store.get_endpoint(workspace_id, ep_id) if ep_id else None
+            if ep is not None:
+                return Route(ep.provider_id, ep.label, choice.model or "", ep.base_url, role=role)
         if getattr(self._settings, "is_hosted", False):
             if choice is None or not choice.provider:
                 return None
@@ -211,7 +300,11 @@ class SendPreviewService:
             if spec is None:
                 return None
             return Route(
-                spec.id, spec.label, choice.model or spec.default_model or "", spec.base_url
+                spec.id,
+                spec.label,
+                choice.model or spec.default_model or "",
+                spec.base_url,
+                role=role,
             )
         base_url = self._settings.AI_BASE_URL or OPENAI_URL
         spec = spec_for_base_url(base_url)
@@ -219,7 +312,9 @@ class SendPreviewService:
         # is named by where it is, not by the label the operator happened to give it.
         host = urlsplit(base_url).hostname or base_url
         label = spec.label if spec is not None else f"the model server at {host}"
-        return Route(self._settings.AI_PROVIDER, label, self._settings.AI_MODEL, base_url)
+        return Route(
+            self._settings.AI_PROVIDER, label, self._settings.AI_MODEL, base_url, role=role
+        )
 
     async def preview(
         self,
@@ -230,8 +325,10 @@ class SendPreviewService:
         estimated_tokens: int,
         media: list[Any],
         limits: MediaLimits,
+        role: str | None = None,
+        project_id: str | None = None,
     ) -> SendPreview | None:
-        route = await self.route(scope, workspace_id)
+        route = await self.route(scope, workspace_id, role=role, project_id=project_id)
         if route is None:
             return None
         if route.provider == MY_COMPUTER:
@@ -264,6 +361,8 @@ class SendPreviewService:
             estimated_tokens=estimated_tokens,
             pictures=pictures,
             context_tokens=context_tokens,
+            role=route.role,
+            reasoning_effort=route.reasoning_effort,
         )
 
 

@@ -1108,6 +1108,7 @@ class MediaObservationService:
             scope=scope,
             estimated_tokens=int(payload.get("estimated_tokens") or 0),
             idempotency_key=call_key,
+            role="vision",
         )
         # Checked again for the route this job resolved: it needs the picture itself.
         try:

@@ -46,6 +46,7 @@ class StoreWorkspacePurge:
         self._connector: Any = None
         self._research: Any = None
         self._gpu: Any = None
+        self._ai_routing: Any = None
 
     def attach_canon(self, *, canon: Any, canon_writer: Any = None) -> None:
         """Late-bind canon stores, which are constructed after the tenancy service."""
@@ -68,6 +69,10 @@ class StoreWorkspacePurge:
         """Late-bind the GPU store (ADR-028): endpoints and quotas go with their workspace."""
         self._gpu = gpu
 
+    def attach_ai_routing(self, ai_routing: Any) -> None:
+        """Late-bind custom endpoints and role routes (ADR-029)."""
+        self._ai_routing = ai_routing
+
     async def purge_workspace(self, workspace_id: str) -> dict[str, int]:
         canon: dict[str, int] = {}
         if self._canon is not None:
@@ -80,6 +85,8 @@ class StoreWorkspacePurge:
             canon["assist_sessions"] = await self._assist.delete_workspace(workspace_id)
         if self._ai_settings is not None:
             canon["ai_settings"] = await self._ai_settings.delete_workspace(workspace_id)
+        if self._ai_routing is not None:
+            canon["ai_routing"] = await self._ai_routing.delete_workspace(workspace_id)
         if self._allowances is not None:
             canon["usage_allowance"] = await self._allowances.delete_workspace(workspace_id)
         if self._sources is not None:
@@ -116,6 +123,10 @@ class StoreWorkspacePurge:
             )
         if self._assist is not None:
             canon["assist_sessions"] = await self._assist.delete_project(workspace_id, project_id)
+        if self._ai_routing is not None:
+            canon["ai_role_routes"] = await self._ai_routing.delete_project(
+                workspace_id, project_id
+            )
         if self._sources is not None:
             canon["source_texts"] = await self._sources.delete_project(workspace_id, project_id)
         if self._rules is not None:

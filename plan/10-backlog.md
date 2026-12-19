@@ -423,6 +423,17 @@ Added 2026-12-18 ([ADR-028](decisions/028-gpu-media-microservice-comfyui-lora.md
 - **VIS-006 · P2 — Archive v5 portability, retention, and GPU runbooks:** archive format v5 exporting comments, research notes, visual styles, and LoRA recipes/manifests by default with opt-in `--include-loras` binary weights; retention cleanup and `plan/runbooks/gpu-media-service.md`.
   - **Status:** Implemented 2026-12-18 (ADR-026, ADR-028, Wave 2F, `archive_v5.py`, `retention.py`, `media_service.py` orphan protection, `health.py`, `diagnostics.py`, `plan/runbooks/gpu-media-service.md`).
 
+## Hybrid model routing, custom endpoints, and hosted safety (ADR-029, Implemented)
+
+Added 2026-12-19 ([ADR-029](decisions/029-hybrid-model-routing-custom-endpoints-and-hosted-safety.md)).
+
+- **HYB-001 · P2 — Five-role cascading model routing & thinking controls:** classify every prompt into `draft`, `agent`, `check`, `extract`, or `vision`; cascade `project override → workspace override → workspace default / local env role override → AI_MODEL`; strip `<think>...</think>` blocks (including streaming via `ThinkStreamFilter`) and support per-role optional `reasoning_effort` with 400/422 graceful fallback.
+  - **Status:** Implemented 2026-12-19 (ADR-029, `0069_hybrid_ai_routing`, `domain/ai_routing.py`, `adapters/ai_routing_store.py`, `services/ai_routing_service.py`, `adapters/ai.py`, `api/v1/ai_settings.py`, `AiRoutingPanels.tsx`). Verified with unit, application, contract, and frontend tests against deterministic fakes; live-model output measurements remain an open owner gate.
+- **HYB-002 · P2 — Named workspace custom OpenAI-compatible endpoints:** register multiple `custom:<id>` endpoints per workspace with SSRF validation in hosted mode, envelope-encrypted optional API keys (`CREDENTIAL_KEK`, covered by `rekey` and workspace purge), explicit capability flags (`structured_mode`, `supports_images`, `supports_streaming`), and `/models` probing.
+  - **Status:** Implemented 2026-12-19 (ADR-029, `0069_hybrid_ai_routing`, `services/ai_routing_service.py`, `devtools/rekey.py`, `adapters/purge.py`, `AiRoutingPanels.tsx`). Verified with unit, application, contract, and frontend tests.
+- **HYB-003 · P2 — Optional hosted 18+/AUP gate & pluggable `ContentSafetyPort`:** self-hosted local mode runs with `NoopContentSafety` and no AUP gate by default; hosted deployments may opt into versioned per-user 18+/AUP confirmation (`HOSTED_AUP_REQUIRED`) and an OpenAI-compatible `/moderations` adapter (`CONTENT_SAFETY_MODE=openai_moderation`) blocking only hard illegal red-line categories (never consensual adult fiction) with configurable fail mode (`closed` by default).
+  - **Status:** Implemented 2026-12-19 (ADR-029, `domain/content_safety.py`, `adapters/content_safety.py`, `services/provider_route.py`, `services/media_service.py`, `HostedAupBanner`). Verified against deterministic HTTP fakes; live hosted moderation-endpoint rehearsal remains an open owner gate.
+
 ## Suggested first implementation sequence
 
 `FND-005A → FND-001 → FND-002 → FND-003 → FND-006 → FND-008 → IDN-001 → IDN-002 → IDN-003 → IDN-004 → IDN-005 → OSS-001 → OSS-003 → CAN-001 → CAN-002 → CAN-008 → QLT-001 → CON-001 → CON-002`

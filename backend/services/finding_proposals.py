@@ -189,6 +189,7 @@ class FindingProposalService:
             usage=self._usage,
             scope=scope,
             estimated_tokens=estimated,
+            role="check",
         )
         branch = await studio._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id

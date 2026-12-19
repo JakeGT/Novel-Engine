@@ -5,6 +5,14 @@ import { plural } from '../lib/words'
 
 const number = (value: number) => value.toLocaleString('en-GB')
 
+const ROLE_NAMES: Record<string, string> = {
+  draft: 'Prose drafting',
+  agent: 'Agents & inline comments',
+  check: 'Continuity checks & audits',
+  extract: 'Reading back & summaries',
+  vision: 'Pictures & visual checks',
+}
+
 /**
  * What a request will send and where, before it is sent (CTX-013): the provider and the
  * model, how many words of the story go with it, each picture that goes as itself (shown
@@ -14,6 +22,11 @@ const number = (value: number) => value.toLocaleString('en-GB')
 export function SendPreview({ sending, scope, compact = false }: { sending: Sending; scope?: Scope; compact?: boolean }) {
   const pictures = sending.pictures
   const model = sending.model ? ` (${sending.model})` : ''
+  const roleLabel = sending.role ? (ROLE_NAMES[sending.role] ?? sending.role) : null
+  const effort =
+    sending.reasoning_effort && sending.reasoning_effort !== 'default'
+      ? sending.reasoning_effort
+      : null
   if (compact) {
     const where =
       sending.where === 'company'
@@ -24,6 +37,8 @@ export function SendPreview({ sending, scope, compact = false }: { sending: Send
     return (
       <p className="send-preview-line">
         {where}
+        {roleLabel ? ` for ${roleLabel.toLowerCase()}` : ''}
+        {effort ? ` (reasoning: ${effort})` : ''}
         {pictures.length > 0 ? `, with ${plural(pictures.length, 'picture')} from your story.` : '.'}
       </p>
     )
@@ -42,7 +57,11 @@ export function SendPreview({ sending, scope, compact = false }: { sending: Send
         </div>
         <div>
           <dt>Model</dt>
-          <dd>{sending.model || 'The one chosen for this workspace'}</dd>
+          <dd>
+            {sending.model || 'The one chosen for this workspace'}
+            {roleLabel ? <span className="muted"> · {roleLabel}</span> : null}
+            {effort ? <span className="muted"> · reasoning: {effort}</span> : null}
+          </dd>
         </div>
         <div>
           <dt>From your story</dt>

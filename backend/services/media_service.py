@@ -376,6 +376,9 @@ class MediaService:
         self.search: Any = None
         # Set by the container: protect active LoRA/visual draft object keys from orphan cleanup.
         self.gpu_store: Any = None
+        # Optional hosted 18+/AUP gate and hard-red-line image safety hook (ADR-029).
+        self.content_safety: Any = None
+        self.ai_routing: Any = None
         # One lock per workspace around "is there room?" and the write that takes it.
         self._quota_locks: dict[str, asyncio.Lock] = {}
 
@@ -918,6 +921,8 @@ class MediaService:
         The answer is where to send it; it must be sent, and then finished, within an
         hour. The one-step upload (``add_picture``) stays for small pictures."""
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        if self.ai_routing is not None:
+            await self.ai_routing.ensure_aup_accepted(scope)
         digest = sha256.strip().lower()
         if not _SHA256_HEX.match(digest):
             raise ValidationError("Give the picture's SHA-256 as 64 letters and digits.")
@@ -1011,6 +1016,16 @@ class MediaService:
         content_type = sniff_image_type(received.data)
         if content_type is None:
             raise ValidationError(_NOT_A_PICTURE)
+        if self.content_safety is not None and getattr(self.content_safety, "enabled", False):
+            from backend.domain.content_safety import SafetySurface
+
+            await self.content_safety.check_image(
+                received.data,
+                content_type=content_type,
+                surface=SafetySurface.MEDIA_UPLOAD.value,
+                workspace_id=workspace_id,
+                project_id=project_id,
+            )
         stat = self._objects.put(
             received.data,
             workspace_id=workspace_id,
@@ -1412,6 +1427,18 @@ class MediaService:
     ) -> tuple[CommitResult, AssetLink, MediaAssetVersion]:
         """Store a picture and show it on its target. ``landed`` is told the moment the
         link is in the story, before it is read back or queued for preparation."""
+        if self.ai_routing is not None:
+            await self.ai_routing.ensure_aup_accepted(scope)
+        if self.content_safety is not None and getattr(self.content_safety, "enabled", False):
+            from backend.domain.content_safety import SafetySurface
+
+            await self.content_safety.check_image(
+                data,
+                content_type=content_type,
+                surface=SafetySurface.MEDIA_UPLOAD.value,
+                workspace_id=workspace_id,
+                project_id=project_id,
+            )
         # Checked and counted together: the room is only taken up once the version row
         # exists, so two uploads at once must not both see the room as free.
         async with self._quota_guard(workspace_id):

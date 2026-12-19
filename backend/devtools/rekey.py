@@ -138,6 +138,7 @@ async def run(
 
         engine = create_engine(settings)
         factory = create_session_factory(engine)
+        from backend.adapters.ai_routing_store import PostgresAiRoutingStore
         from backend.adapters.gpu_store import PostgresGpuStore
         from backend.adapters.research import PostgresResearchStore
 
@@ -167,6 +168,12 @@ async def run(
                 key_version=settings.CREDENTIAL_KEK_VERSION,
                 previous_keks=settings.previous_credential_keks,
             ),
+            ai_endpoint_keys=PostgresAiRoutingStore(
+                factory,
+                kek=settings.CREDENTIAL_KEK,
+                kek_version=settings.CREDENTIAL_KEK_VERSION,
+                previous_keks=settings.previous_credential_keks,
+            ),
             object_envelopes=(
                 PostgresObjectEnvelopeStore(settings.postgres_dsn_psycopg)
                 if settings.OBJECT_STORAGE_KEK
@@ -178,6 +185,7 @@ async def run(
         site = getattr(container, "site_search", None)
         research_keys = getattr(container, "research_keys", None)
         gpu_keys = getattr(container, "gpu_keys", None)
+        ai_endpoint_keys = getattr(container, "ai_endpoint_keys", None)
         envelopes = getattr(container, "object_envelopes", None)
         if command == "status":
             keys = _counts(await vault.key_versions())
@@ -187,6 +195,8 @@ async def run(
                 keys.extend(_counts(await research_keys.key_versions()))
             if gpu_keys is not None:
                 keys.extend(_counts(await gpu_keys.key_versions()))
+            if ai_endpoint_keys is not None:
+                keys.extend(_counts(await ai_endpoint_keys.key_versions()))
             payload: dict[str, Any] = {
                 "current_version": vault.current_version,
                 "configured_versions": vault.configured_versions,
@@ -214,6 +224,11 @@ async def run(
             if gpu_keys is not None:
                 report = _merge_rekey(
                     report, await gpu_keys.rekey(dry_run=not apply, audit_actor=OPERATOR_ACTOR)
+                )
+            if ai_endpoint_keys is not None:
+                report = _merge_rekey(
+                    report,
+                    await ai_endpoint_keys.rekey(dry_run=not apply, audit_actor=OPERATOR_ACTOR),
                 )
             result: dict[str, Any] = {
                 "ok": report.ok,
@@ -254,6 +269,10 @@ async def run(
                 )
             if gpu_keys is not None:
                 check = _merge_verify(check, await gpu_keys.verify(include_revoked=include_revoked))
+            if ai_endpoint_keys is not None:
+                check = _merge_verify(
+                    check, await ai_endpoint_keys.verify(include_revoked=include_revoked)
+                )
             result = {
                 "ok": check.ok,
                 "current_version": check.current_version,

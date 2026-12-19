@@ -73,6 +73,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/aup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Aup Status */
+        get: operations["get_aup_status_api_v1_ai_aup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/aup/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Aup */
+        post: operations["accept_aup_api_v1_ai_aup_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/connector/codes/check": {
         parameters: {
             query?: never;
@@ -175,6 +209,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Custom Endpoints */
+        get: operations["list_custom_endpoints_api_v1_ai_endpoints_get"];
+        put?: never;
+        /** Create Custom Endpoint */
+        post: operations["create_custom_endpoint_api_v1_ai_endpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/endpoints/{endpoint_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Custom Endpoint */
+        put: operations["update_custom_endpoint_api_v1_ai_endpoints__endpoint_id__put"];
+        post?: never;
+        /** Delete Custom Endpoint */
+        delete: operations["delete_custom_endpoint_api_v1_ai_endpoints__endpoint_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/endpoints/{endpoint_id}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Custom Endpoint Models */
+        get: operations["list_custom_endpoint_models_api_v1_ai_endpoints__endpoint_id__models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/kept-for-you": {
         parameters: {
             query?: never;
@@ -244,6 +331,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/projects/{project_id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project Role Routes */
+        get: operations["get_project_role_routes_api_v1_ai_projects__project_id__roles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/projects/{project_id}/roles/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Project Role Route */
+        put: operations["set_project_role_route_api_v1_ai_projects__project_id__roles__role__put"];
+        post?: never;
+        /** Clear Project Role Route */
+        delete: operations["clear_project_role_route_api_v1_ai_projects__project_id__roles__role__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/providers": {
         parameters: {
             query?: never;
@@ -256,6 +378,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workspace Role Routes */
+        get: operations["get_workspace_role_routes_api_v1_ai_roles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/roles/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Workspace Role Route */
+        put: operations["set_workspace_role_route_api_v1_ai_roles__role__put"];
+        post?: never;
+        /** Clear Workspace Role Route */
+        delete: operations["clear_workspace_role_route_api_v1_ai_roles__role__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7450,6 +7607,19 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** AupStatusModel */
+        AupStatusModel: {
+            /** Accepted */
+            accepted: boolean;
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Required */
+            required: boolean;
+            /** Summary */
+            summary: string;
+            /** Version */
+            version: string;
+        };
         /** BeliefModel */
         BeliefModel: {
             /** Acquisition Provenance Id */
@@ -8727,6 +8897,31 @@ export interface components {
             /** @default openrouter */
             provider: components["schemas"]["CredentialProvider"];
         };
+        /** CreateCustomEndpointRequest */
+        CreateCustomEndpointRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url: string;
+            /** Label */
+            label: string;
+            /**
+             * Structured Mode
+             * @default schema
+             * @enum {string}
+             */
+            structured_mode: "schema" | "prompted";
+            /**
+             * Supports Images
+             * @default false
+             */
+            supports_images: boolean;
+            /**
+             * Supports Streaming
+             * @default true
+             */
+            supports_streaming: boolean;
+        };
         /** CreateEntityOp */
         CreateEntityOp: {
             /** Aliases */
@@ -8971,6 +9166,40 @@ export interface components {
          * @enum {string}
          */
         CredentialProvider: "openrouter" | "anthropic" | "openai" | "google" | "xai" | "mistral" | "deepseek";
+        /** CustomEndpointModel */
+        CustomEndpointModel: {
+            /** Base Url */
+            base_url: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Has Api Key */
+            has_api_key: boolean;
+            /** Id */
+            id: string;
+            /** Key Hint */
+            key_hint: string;
+            /** Label */
+            label: string;
+            /** Provider Id */
+            provider_id: string;
+            /**
+             * Structured Mode
+             * @enum {string}
+             */
+            structured_mode: "schema" | "prompted";
+            /** Supports Images */
+            supports_images: boolean;
+            /** Supports Streaming */
+            supports_streaming: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** DecideStepRequest */
         DecideStepRequest: {
             /**
@@ -10893,6 +11122,12 @@ export interface components {
             /** Models */
             models: string[];
         };
+        /**
+         * ModelRole
+         * @description The five task roles a workspace or project can route to distinct models.
+         * @enum {string}
+         */
+        ModelRole: "draft" | "agent" | "check" | "extract" | "vision";
         /** MomentModel */
         MomentModel: {
             /** At */
@@ -12282,6 +12517,12 @@ export interface components {
             /** Version Number */
             version_number?: number | null;
         };
+        /**
+         * ReasoningEffort
+         * @description Optional reasoning-effort hint sent only when not ``DEFAULT``.
+         * @enum {string}
+         */
+        ReasoningEffort: "default" | "none" | "low" | "medium" | "high";
         /** RebuildResult */
         RebuildResult: {
             /** Passages */
@@ -12464,6 +12705,19 @@ export interface components {
             hits: components["schemas"]["ResearchHitModel"][];
             /** Query */
             query: string;
+        };
+        /** ResolvedRoleRouteModel */
+        ResolvedRoleRouteModel: {
+            /** Model */
+            model: string | null;
+            /** Provider */
+            provider: string | null;
+            /** Provider Label */
+            provider_label: string;
+            reasoning_effort: components["schemas"]["ReasoningEffort"];
+            role: components["schemas"]["ModelRole"];
+            /** Source */
+            source: string;
         };
         /**
          * RestoreEntityOp
@@ -12783,6 +13037,34 @@ export interface components {
          * @enum {string}
          */
         Role: "owner" | "editor" | "viewer";
+        /** RoleDefinitionModel */
+        RoleDefinitionModel: {
+            /** Description */
+            description: string;
+            /** Label */
+            label: string;
+            role: components["schemas"]["ModelRole"];
+        };
+        /** RoleRouteOverrideModel */
+        RoleRouteOverrideModel: {
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            reasoning_effort: components["schemas"]["ReasoningEffort"];
+            role: components["schemas"]["ModelRole"];
+            /** Source */
+            source: string;
+        };
+        /** RoleRoutesResponse */
+        RoleRoutesResponse: {
+            /** Overrides */
+            overrides: components["schemas"]["RoleRouteOverrideModel"][];
+            /** Resolved */
+            resolved: components["schemas"]["ResolvedRoleRouteModel"][];
+            /** Roles */
+            roles: components["schemas"]["RoleDefinitionModel"][];
+        };
         /** RotateCredentialRequest */
         RotateCredentialRequest: {
             /** Key */
@@ -13717,6 +13999,13 @@ export interface components {
             /** Provider Label */
             provider_label: string;
             /**
+             * Reasoning Effort
+             * @default default
+             */
+            reasoning_effort: string;
+            /** Role */
+            role?: string | null;
+            /**
              * Where
              * @enum {string}
              */
@@ -13801,6 +14090,15 @@ export interface components {
         /** SetRoleRequest */
         SetRoleRequest: {
             role: components["schemas"]["Role"];
+        };
+        /** SetRoleRouteRequest */
+        SetRoleRouteRequest: {
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** @default default */
+            reasoning_effort: components["schemas"]["ReasoningEffort"];
         };
         /** SetScalesRequest */
         SetScalesRequest: {
@@ -14492,6 +14790,36 @@ export interface components {
             kind: "unknown";
             /** Label */
             label?: string | null;
+        };
+        /** UpdateCustomEndpointRequest */
+        UpdateCustomEndpointRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url: string;
+            /**
+             * Clear Api Key
+             * @default false
+             */
+            clear_api_key: boolean;
+            /** Label */
+            label: string;
+            /**
+             * Structured Mode
+             * @default schema
+             * @enum {string}
+             */
+            structured_mode: "schema" | "prompted";
+            /**
+             * Supports Images
+             * @default false
+             */
+            supports_images: boolean;
+            /**
+             * Supports Streaming
+             * @default true
+             */
+            supports_streaming: boolean;
         };
         /** UpdateEntityOp */
         UpdateEntityOp: {
@@ -15543,6 +15871,46 @@ export interface operations {
             };
         };
     };
+    get_aup_status_api_v1_ai_aup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AupStatusModel"];
+                };
+            };
+        };
+    };
+    accept_aup_api_v1_ai_aup_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AupStatusModel"];
+                };
+            };
+        };
+    };
     check_code_api_v1_ai_connector_codes_check_post: {
         parameters: {
             query?: never;
@@ -15713,6 +16081,158 @@ export interface operations {
             };
         };
     };
+    list_custom_endpoints_api_v1_ai_endpoints_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomEndpointModel"][];
+                };
+            };
+        };
+    };
+    create_custom_endpoint_api_v1_ai_endpoints_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCustomEndpointRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomEndpointModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_custom_endpoint_api_v1_ai_endpoints__endpoint_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCustomEndpointRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomEndpointModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_custom_endpoint_api_v1_ai_endpoints__endpoint_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_custom_endpoint_models_api_v1_ai_endpoints__endpoint_id__models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_workspace_kept_api_v1_ai_kept_for_you_get: {
         parameters: {
             query?: never;
@@ -15850,6 +16370,105 @@ export interface operations {
             };
         };
     };
+    get_project_role_routes_api_v1_ai_projects__project_id__roles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRoutesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_project_role_route_api_v1_ai_projects__project_id__roles__role__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: components["schemas"]["ModelRole"];
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRoleRouteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRoutesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_project_role_route_api_v1_ai_projects__project_id__roles__role__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: components["schemas"]["ModelRole"];
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRoutesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_providers_api_v1_ai_providers_get: {
         parameters: {
             query?: never;
@@ -15866,6 +16485,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderModel"][];
+                };
+            };
+        };
+    };
+    get_workspace_role_routes_api_v1_ai_roles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRoutesResponse"];
+                };
+            };
+        };
+    };
+    set_workspace_role_route_api_v1_ai_roles__role__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: components["schemas"]["ModelRole"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRoleRouteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRoutesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_workspace_role_route_api_v1_ai_roles__role__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: components["schemas"]["ModelRole"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRoutesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

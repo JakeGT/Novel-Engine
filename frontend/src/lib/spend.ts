@@ -26,6 +26,9 @@ export interface Sending {
   fits?: boolean | null
   /** What the author is asked about (the route and the pictures), sent back with the answer. */
   digest?: string
+  /** Task role and optional reasoning effort resolved for this call (ADR-029). */
+  role?: string | null
+  reasoning_effort?: string | null
 }
 
 export interface SpendQuestion {

@@ -3,21 +3,43 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api.auth import get_workspace_scope, require_session, require_workspace_scope
 from backend.api.dependencies import get_container, get_credential_service, get_usage_service
 from backend.container import Container
+from backend.domain.ai_routing import (
+    MAX_BASE_URL_LENGTH,
+    MAX_ENDPOINT_LABEL_LENGTH,
+    ROLE_DESCRIPTIONS,
+    ROLE_LABELS,
+    CustomEndpoint,
+    ModelRole,
+    ReasoningEffort,
+    ResolvedRoleRoute,
+    RoleRouteSetting,
+)
+from backend.domain.content_safety import AupStatus
+from backend.domain.errors import CapabilityUnavailableError
 from backend.domain.identity import AccessScope
 from backend.domain.providers import PROVIDERS
 from backend.ports import AIProviderError
+from backend.services.ai_routing_service import AiRoutingService
 from backend.services.credential_service import MAX_MODEL_LENGTH, AiChoice, CredentialService
 from backend.services.usage_service import MAX_ALLOWANCE, MIN_ALLOWANCE, ProviderUsageService
 
 router = APIRouter(prefix="/ai", tags=["ai"])
+
+
+def _routing(container: Container) -> AiRoutingService:
+    svc: AiRoutingService | None = getattr(container, "ai_routing_service", None)
+    if svc is None:
+        raise CapabilityUnavailableError("AI routing is not available on this site.")
+    return svc
 
 
 class ProviderModel(BaseModel):
@@ -42,7 +64,7 @@ class AiChoiceModel(BaseModel):
 class ChooseAiRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    provider: str = Field(min_length=1, max_length=40)
+    provider: str = Field(min_length=1, max_length=80)
     model: str = Field(min_length=1, max_length=MAX_MODEL_LENGTH)
 
 
@@ -131,7 +153,7 @@ async def choose_ai(
 
 @router.get("/models")
 async def list_models(
-    provider: str = Query(min_length=1, max_length=40),
+    provider: str = Query(min_length=1, max_length=80),
     scope: AccessScope = Depends(get_workspace_scope),
     service: CredentialService = Depends(get_credential_service),
 ) -> ModelListModel:
@@ -145,6 +167,349 @@ async def list_models(
         # Some providers do not offer a list through this route; that is not an error
         # for the author, who can still type a model name.
         return ModelListModel(models=[], listed=False)
+
+
+# --- Custom OpenAI-compatible endpoints (ADR-029) --------------------------------
+
+
+class CustomEndpointModel(BaseModel):
+    id: str
+    provider_id: str
+    label: str
+    base_url: str
+    structured_mode: Literal["schema", "prompted"]
+    supports_images: bool
+    supports_streaming: bool
+    has_api_key: bool
+    key_hint: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CreateCustomEndpointRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=MAX_ENDPOINT_LABEL_LENGTH)
+    base_url: str = Field(min_length=1, max_length=MAX_BASE_URL_LENGTH)
+    structured_mode: Literal["schema", "prompted"] = "schema"
+    supports_images: bool = False
+    supports_streaming: bool = True
+    api_key: str | None = Field(default=None, max_length=1000)
+
+
+class UpdateCustomEndpointRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=MAX_ENDPOINT_LABEL_LENGTH)
+    base_url: str = Field(min_length=1, max_length=MAX_BASE_URL_LENGTH)
+    structured_mode: Literal["schema", "prompted"] = "schema"
+    supports_images: bool = False
+    supports_streaming: bool = True
+    api_key: str | None = Field(default=None, max_length=1000)
+    clear_api_key: bool = False
+
+
+def _endpoint_model(ep: CustomEndpoint) -> CustomEndpointModel:
+    return CustomEndpointModel(
+        id=ep.id,
+        provider_id=ep.provider_id,
+        label=ep.label,
+        base_url=ep.base_url,
+        structured_mode="prompted" if ep.structured_mode == "prompted" else "schema",
+        supports_images=ep.supports_images,
+        supports_streaming=ep.supports_streaming,
+        has_api_key=ep.has_api_key,
+        key_hint=ep.key_hint,
+        created_at=ep.created_at,
+        updated_at=ep.updated_at,
+    )
+
+
+@router.get("/endpoints")
+async def list_custom_endpoints(
+    scope: AccessScope = Depends(get_workspace_scope),
+    container: Container = Depends(get_container),
+) -> list[CustomEndpointModel]:
+    assert scope.workspace_id is not None
+    items = await _routing(container).list_endpoints(scope, scope.workspace_id)
+    return [_endpoint_model(item) for item in items]
+
+
+@router.post("/endpoints", status_code=201)
+async def create_custom_endpoint(
+    body: CreateCustomEndpointRequest,
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> CustomEndpointModel:
+    assert scope.workspace_id is not None
+    created = await _routing(container).create_endpoint(
+        scope,
+        scope.workspace_id,
+        label=body.label,
+        base_url=body.base_url,
+        structured_mode=body.structured_mode,
+        supports_images=body.supports_images,
+        supports_streaming=body.supports_streaming,
+        api_key=body.api_key,
+    )
+    return _endpoint_model(created)
+
+
+@router.put("/endpoints/{endpoint_id}")
+async def update_custom_endpoint(
+    body: UpdateCustomEndpointRequest,
+    endpoint_id: str = Path(min_length=1, max_length=80),
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> CustomEndpointModel:
+    assert scope.workspace_id is not None
+    updated = await _routing(container).update_endpoint(
+        scope,
+        scope.workspace_id,
+        endpoint_id,
+        label=body.label,
+        base_url=body.base_url,
+        structured_mode=body.structured_mode,
+        supports_images=body.supports_images,
+        supports_streaming=body.supports_streaming,
+        api_key=body.api_key,
+        clear_api_key=body.clear_api_key,
+    )
+    return _endpoint_model(updated)
+
+
+@router.delete("/endpoints/{endpoint_id}")
+async def delete_custom_endpoint(
+    endpoint_id: str = Path(min_length=1, max_length=80),
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> dict[str, bool]:
+    assert scope.workspace_id is not None
+    await _routing(container).delete_endpoint(scope, scope.workspace_id, endpoint_id)
+    return {"deleted": True}
+
+
+@router.get("/endpoints/{endpoint_id}/models")
+async def list_custom_endpoint_models(
+    endpoint_id: str = Path(min_length=1, max_length=80),
+    scope: AccessScope = Depends(get_workspace_scope),
+    container: Container = Depends(get_container),
+) -> ModelListModel:
+    assert scope.workspace_id is not None
+    try:
+        models = await _routing(container).list_endpoint_models(
+            scope, scope.workspace_id, endpoint_id
+        )
+        return ModelListModel(models=models, listed=True)
+    except AIProviderError:
+        return ModelListModel(models=[], listed=False)
+
+
+# --- Per-role routing (workspace & project, ADR-029) -----------------------------
+
+
+class RoleDefinitionModel(BaseModel):
+    role: ModelRole
+    label: str
+    description: str
+
+
+class RoleRouteOverrideModel(BaseModel):
+    role: ModelRole
+    provider: str
+    model: str
+    reasoning_effort: ReasoningEffort
+    source: str
+
+
+class ResolvedRoleRouteModel(BaseModel):
+    role: ModelRole
+    provider: str | None
+    provider_label: str
+    model: str | None
+    reasoning_effort: ReasoningEffort
+    source: str
+
+
+class RoleRoutesResponse(BaseModel):
+    roles: list[RoleDefinitionModel]
+    overrides: list[RoleRouteOverrideModel]
+    resolved: list[ResolvedRoleRouteModel]
+
+
+class SetRoleRouteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(min_length=1, max_length=80)
+    model: str = Field(min_length=1, max_length=MAX_MODEL_LENGTH)
+    reasoning_effort: ReasoningEffort = ReasoningEffort.DEFAULT
+
+
+def _role_routes_response(
+    overrides: list[RoleRouteSetting], resolved: list[ResolvedRoleRoute]
+) -> RoleRoutesResponse:
+    return RoleRoutesResponse(
+        roles=[
+            RoleDefinitionModel(
+                role=role, label=ROLE_LABELS[role], description=ROLE_DESCRIPTIONS[role]
+            )
+            for role in ModelRole
+        ],
+        overrides=[
+            RoleRouteOverrideModel(
+                role=item.role,
+                provider=item.provider,
+                model=item.model,
+                reasoning_effort=item.reasoning_effort,
+                source=item.source,
+            )
+            for item in overrides
+        ],
+        resolved=[
+            ResolvedRoleRouteModel(
+                role=item.role,
+                provider=item.provider,
+                provider_label=item.provider_label,
+                model=item.model,
+                reasoning_effort=item.reasoning_effort,
+                source=item.source,
+            )
+            for item in resolved
+        ],
+    )
+
+
+@router.get("/roles")
+async def get_workspace_role_routes(
+    scope: AccessScope = Depends(get_workspace_scope),
+    container: Container = Depends(get_container),
+) -> RoleRoutesResponse:
+    assert scope.workspace_id is not None
+    overrides, resolved = await _routing(container).list_workspace_role_routes(
+        scope, scope.workspace_id
+    )
+    return _role_routes_response(overrides, resolved)
+
+
+@router.put("/roles/{role}")
+async def set_workspace_role_route(
+    role: ModelRole,
+    body: SetRoleRouteRequest,
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> RoleRoutesResponse:
+    assert scope.workspace_id is not None
+    svc = _routing(container)
+    await svc.set_workspace_role_route(
+        scope,
+        scope.workspace_id,
+        role=role,
+        provider=body.provider,
+        model=body.model,
+        reasoning_effort=body.reasoning_effort,
+    )
+    overrides, resolved = await svc.list_workspace_role_routes(scope, scope.workspace_id)
+    return _role_routes_response(overrides, resolved)
+
+
+@router.delete("/roles/{role}")
+async def clear_workspace_role_route(
+    role: ModelRole,
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> RoleRoutesResponse:
+    assert scope.workspace_id is not None
+    svc = _routing(container)
+    await svc.clear_workspace_role_route(scope, scope.workspace_id, role=role)
+    overrides, resolved = await svc.list_workspace_role_routes(scope, scope.workspace_id)
+    return _role_routes_response(overrides, resolved)
+
+
+@router.get("/projects/{project_id}/roles")
+async def get_project_role_routes(
+    project_id: str = Path(min_length=1, max_length=120),
+    scope: AccessScope = Depends(get_workspace_scope),
+    container: Container = Depends(get_container),
+) -> RoleRoutesResponse:
+    assert scope.workspace_id is not None
+    overrides, resolved = await _routing(container).list_project_role_routes(
+        scope, scope.workspace_id, project_id
+    )
+    return _role_routes_response(overrides, resolved)
+
+
+@router.put("/projects/{project_id}/roles/{role}")
+async def set_project_role_route(
+    role: ModelRole,
+    body: SetRoleRouteRequest,
+    project_id: str = Path(min_length=1, max_length=120),
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> RoleRoutesResponse:
+    assert scope.workspace_id is not None
+    svc = _routing(container)
+    await svc.set_project_role_route(
+        scope,
+        scope.workspace_id,
+        project_id,
+        role=role,
+        provider=body.provider,
+        model=body.model,
+        reasoning_effort=body.reasoning_effort,
+    )
+    overrides, resolved = await svc.list_project_role_routes(scope, scope.workspace_id, project_id)
+    return _role_routes_response(overrides, resolved)
+
+
+@router.delete("/projects/{project_id}/roles/{role}")
+async def clear_project_role_route(
+    role: ModelRole,
+    project_id: str = Path(min_length=1, max_length=120),
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> RoleRoutesResponse:
+    assert scope.workspace_id is not None
+    svc = _routing(container)
+    await svc.clear_project_role_route(scope, scope.workspace_id, project_id, role=role)
+    overrides, resolved = await svc.list_project_role_routes(scope, scope.workspace_id, project_id)
+    return _role_routes_response(overrides, resolved)
+
+
+# --- Hosted 18+/AUP gate (ADR-029) -----------------------------------------------
+
+
+class AupStatusModel(BaseModel):
+    required: bool
+    version: str
+    accepted: bool
+    accepted_at: datetime | None
+    summary: str
+
+
+def _aup_model(status: AupStatus) -> AupStatusModel:
+    return AupStatusModel(
+        required=status.required,
+        version=status.version,
+        accepted=status.accepted,
+        accepted_at=status.accepted_at,
+        summary=status.summary,
+    )
+
+
+@router.get("/aup")
+async def get_aup_status(
+    scope: AccessScope = Depends(get_workspace_scope),
+    container: Container = Depends(get_container),
+) -> AupStatusModel:
+    return _aup_model(await _routing(container).aup_status(scope))
+
+
+@router.post("/aup/accept")
+async def accept_aup(
+    scope: AccessScope = Depends(require_workspace_scope),
+    container: Container = Depends(get_container),
+) -> AupStatusModel:
+    return _aup_model(await _routing(container).accept_aup(scope))
 
 
 class AllowanceModel(BaseModel):
