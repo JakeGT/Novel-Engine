@@ -263,6 +263,7 @@ class DraftRequest(BaseModel):
     words: int = Field(default=800, ge=MIN_WORDS, le=MAX_WORDS)
     direction: str = Field(default="", max_length=MAX_DIRECTION)
     verify_and_repair: bool = False
+    beat_plan: bool = False
 
 
 class ReviewRequest(BaseModel):
@@ -633,6 +634,7 @@ async def estimate(
         plan_id,
         variants=body.variants,
         words=body.words,
+        beat_plan=body.beat_plan,
     )
     return EstimateModel(
         prompt_tokens=found.prompt_tokens,
@@ -664,6 +666,7 @@ async def start_draft(
         idempotency_key=idempotency_key or "",
         confirmed_tokens=confirmed,
         verify_and_repair=body.verify_and_repair,
+        beat_plan=body.beat_plan,
     )
     return _job(job)
 

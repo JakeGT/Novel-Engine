@@ -8166,7 +8166,7 @@ export interface components {
          * CheckPass
          * @enum {string}
          */
-        CheckPass: "viewpoint" | "continuity" | "plan" | "voice" | "clarity" | "motivation" | "physical" | "world" | "pictures";
+        CheckPass: "viewpoint" | "continuity" | "plan" | "voice" | "clarity" | "motivation" | "physical" | "world" | "repetition" | "pictures";
         /**
          * CheckProfile
          * @enum {string}
@@ -8638,10 +8638,24 @@ export interface components {
             section_title: string;
             /** Signals */
             signals?: components["schemas"]["SignalModel"][];
+            /**
+             * Spotlightable
+             * @default false
+             */
+            spotlightable: boolean;
+            /**
+             * Spotlighted
+             * @default false
+             */
+            spotlighted: boolean;
             /** Text */
             text: string;
             /** Words */
             words: number;
+            /** Zone */
+            zone: string;
+            /** Zone Title */
+            zone_title: string;
         };
         /** ContextNode */
         ContextNode: {
@@ -8716,6 +8730,8 @@ export interface components {
             include_secrets: boolean;
             /** Pins */
             pins?: string[];
+            /** Spotlights */
+            spotlights?: string[];
         };
         /** ContextSettingsRequest */
         ContextSettingsRequest: {
@@ -8732,6 +8748,8 @@ export interface components {
             include_secrets: boolean;
             /** Pins */
             pins?: string[];
+            /** Spotlights */
+            spotlights?: string[];
         };
         /**
          * ContextUsedModel
@@ -9569,6 +9587,11 @@ export interface components {
         };
         /** DraftRequest */
         DraftRequest: {
+            /**
+             * Beat Plan
+             * @default false
+             */
+            beat_plan: boolean;
             /**
              * Direction
              * @default

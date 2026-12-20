@@ -206,10 +206,19 @@ _SPECS = (
         "scene-draft",
         # 3: the scene's conditions are given with its context (STY-005).
         # 4: the names of the pictures sent go inside the material's markers (CTX-013).
-        4,
+        # 5: explicit three-zone guardrails/reference/active guidance and optional beat plan (ADR-030).
+        5,
         "A draft of one scene, in the author's voice, for them to keep or discard.",
         _S + "studio_service:draft_messages",
         role=ModelRole.DRAFT,
+    ),
+    PromptSpec(
+        "scene-beat-plan",
+        1,
+        "A brief beat sequence and detail-focus guide prepared before drafting a scene (ADR-030).",
+        _S + "studio_service:beat_plan_messages",
+        _S + "studio_service:BeatPlan",
+        role=ModelRole.CHECK,
     ),
     # A check of a scene, one pass each (CON-008); these replace "scene-review" (3).
     PromptSpec(
@@ -312,6 +321,15 @@ _SPECS = (
         1,
         "Notes quoting a scene where it breaks the story's own rules, such as its magic's limits.",
         _S + "scene_checks:world_messages",
+        _S + "scene_checks:CheckNotes",
+        role=ModelRole.CHECK,
+    ),
+    PromptSpec(
+        "check-repetition",
+        1,
+        "Notes quoting a scene where it unnaturally re-explains already-shown traits or echoes "
+        "recent phrasing without a narrative reason (ADR-030).",
+        _S + "scene_checks:repetition_messages",
         _S + "scene_checks:CheckNotes",
         role=ModelRole.CHECK,
     ),

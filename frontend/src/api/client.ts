@@ -145,8 +145,9 @@ export type DismissAsk = Omit<Schemas['DismissRequest'], 'applies'> & {
 export type SceneVersion = Schemas['backend__api__v1__studio__VersionModel']
 export type StudioJob = Schemas['JobModel']
 export type DraftEstimate = Schemas['backend__api__v1__studio__EstimateModel']
-export type DraftAsk = Omit<Schemas['DraftRequest'], 'verify_and_repair'> & {
+export type DraftAsk = Omit<Schemas['DraftRequest'], 'verify_and_repair' | 'beat_plan'> & {
   verify_and_repair?: boolean
+  beat_plan?: boolean
 }
 export type AgentRunSummary = Schemas['AgentRunModel']
 export type AgentRunEvent = Schemas['AgentRunEventModel']

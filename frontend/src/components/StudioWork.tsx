@@ -55,9 +55,14 @@ export function DraftForm({
 }) {
   const { scope } = useProject()
   const estimate = useQuery({
-    queryKey: scopedKey(scope, 'draft-estimate', planId, choices.variants, choices.words),
+    queryKey: scopedKey(scope, 'draft-estimate', planId, choices.variants, choices.words, Boolean(choices.beat_plan)),
     queryFn: () =>
-      api.draftEstimate(scope, planId, { variants: choices.variants, words: choices.words, direction: '' }),
+      api.draftEstimate(scope, planId, {
+        variants: choices.variants,
+        words: choices.words,
+        direction: '',
+        ...(choices.beat_plan ? { beat_plan: true } : {}),
+      }),
     staleTime: 60_000,
   })
   const found = estimate.data
@@ -119,6 +124,14 @@ export function DraftForm({
           />
         )}
       </Field>
+      <label className="row small" style={{ gap: '0.5rem', alignItems: 'center' }}>
+        <input
+          type="checkbox"
+          checked={Boolean(choices.beat_plan)}
+          onChange={(event) => set({ beat_plan: event.target.checked })}
+        />
+        <span>Plan beats and detail focus first (fast pass before writing)</span>
+      </label>
       <label className="row small" style={{ gap: '0.5rem', alignItems: 'center' }}>
         <input
           type="checkbox"

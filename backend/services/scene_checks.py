@@ -53,6 +53,7 @@ PASS_PROMPTS: dict[CheckPass, str] = {
     CheckPass.MOTIVATION: "check-motivation",
     CheckPass.PHYSICAL: "check-physical",
     CheckPass.WORLD: "check-world",
+    CheckPass.REPETITION: "check-repetition",
 }
 
 
@@ -346,6 +347,34 @@ def world_messages(story: str, content: str) -> list[dict[str, str]]:
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
+def repetition_messages(story: str, content: str) -> list[dict[str, str]]:
+    """Unnatural bible-echo and adjacent-scene repetition (ADR-030)."""
+    system = _system(
+        "unnatural repetition of established traits, backstory, or recent phrasing",
+        "The story material below gives what is already established about the cast, what "
+        "the reader has already been shown, how the scene before and other recent scenes "
+        "ended, and any details the author explicitly spotlighted under 'Bring into this "
+        "scene'. Report passages that unnaturally re-introduce an established physical "
+        "trait, quirk, or piece of backstory as if the reader did not already know it, or "
+        "echo distinctive descriptors, imagery, or gestures just used in the previous "
+        "scene. Do NOT report: (1) details listed under 'Bring into this scene' (the "
+        "author intentionally spotlighted them), (2) a character's first appearance, or "
+        "(3) a trait that directly drives the scene's physical action, a new observer's "
+        "reaction, or an intentional motif. Leave style and continuity errors alone.",
+    )
+    user = (
+        _block(
+            "What is established, what came just before, and what the author spotlighted:",
+            "STORY",
+            story,
+            content,
+        )
+        + "\n\n"
+        + _scene(content, story)
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
 def group_messages(check_pass: str, story: str, passages: str, focus: str) -> list[dict[str, str]]:
     """One group of a pass other than continuity sent in groups (CON-013): the physical
     and world-rule passes, like continuity, read the story bible at large, so a long scene
@@ -415,6 +444,8 @@ def pass_messages(
         return physical_messages(material.story, content)
     if check is CheckPass.WORLD:
         return world_messages(material.story, content)
+    if check is CheckPass.REPETITION:
+        return repetition_messages(material.story, content)
     return clarity_messages(material.story, content)
 
 
@@ -429,9 +460,9 @@ def part_messages(
     pov: str | None = None,
 ) -> list[dict[str, str]]:
     """One part of a long scene checked by a pass that reads the same part of the story
-    for every passage (viewpoint, voice, clarity, why characters act; CON-013): the pass's
-    own instructions, with everything it reads of the story, and some passages of the
-    scene in order."""
+    for every passage (viewpoint, voice, clarity, why characters act, repetition; CON-013,
+    ADR-030): the pass's own instructions, with everything it reads of the story, and some
+    passages of the scene in order."""
     check = CheckPass(check_pass)
     if check is CheckPass.VIEWPOINT:
         messages = viewpoint_messages(story, secrets, passages, pov)
@@ -439,6 +470,8 @@ def part_messages(
         messages = voice_messages(story, voice, passages)
     elif check is CheckPass.MOTIVATION:
         messages = motivation_messages(story, passages)
+    elif check is CheckPass.REPETITION:
+        messages = repetition_messages(story, passages)
     else:
         messages = clarity_messages(story, passages)
     messages[0] = {
@@ -469,11 +502,18 @@ def part_messages(
 # all of it (``PART_PASSES``). The plan check reads the whole scene to tell what it leaves
 # out, and the pictures check sends its pictures, so both are always sent whole.
 #
-# Of the optional passes (batch 10), the physical and world-rule passes read the story
-# bible at large like continuity, so they are grouped by what each passage names; why
-# characters act reads the same part of the story for every passage, so it goes in parts.
+# Of the optional passes (batch 10, ADR-030), the physical and world-rule passes read the
+# story bible at large like continuity, so they are grouped by what each passage names;
+# why characters act and repetition read the same part of the story for every passage, so
+# they go in parts.
 PART_PASSES: frozenset[CheckPass] = frozenset(
-    {CheckPass.VIEWPOINT, CheckPass.VOICE, CheckPass.CLARITY, CheckPass.MOTIVATION}
+    {
+        CheckPass.VIEWPOINT,
+        CheckPass.VOICE,
+        CheckPass.CLARITY,
+        CheckPass.MOTIVATION,
+        CheckPass.REPETITION,
+    }
 )
 NAMED_PASSES: frozenset[CheckPass] = frozenset(
     {CheckPass.CONTINUITY, CheckPass.PHYSICAL, CheckPass.WORLD}
@@ -1456,6 +1496,7 @@ __all__ = [
     "group_messages",
     "motivation_messages",
     "physical_messages",
+    "repetition_messages",
     "world_messages",
     "in_parts",
     "part_messages",

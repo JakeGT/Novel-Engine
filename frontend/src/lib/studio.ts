@@ -108,6 +108,7 @@ export const NOTE_KINDS: Record<string, string> = {
   motivation: 'Why they act',
   physical: 'Bodies, objects and cause',
   world: 'Against your story’s rules',
+  repetition: 'Repetition and bible echo',
   pictures: 'Against its pictures',
 }
 
@@ -115,10 +116,10 @@ export const NOTE_KINDS: Record<string, string> = {
 export const PASS_ORDER: CheckPass[] = ['viewpoint', 'continuity', 'plan', 'voice', 'clarity']
 
 /**
- * Optional passes (CON-008): offered with their cost beside the others, never chosen
+ * Optional passes (CON-008, ADR-030): offered with their cost beside the others, never chosen
  * until the author ticks them, and never run by an automatic check.
  */
-export const OPTIONAL_PASSES: CheckPass[] = ['motivation', 'physical', 'world']
+export const OPTIONAL_PASSES: CheckPass[] = ['motivation', 'physical', 'world', 'repetition']
 
 /**
  * Every pass in the order they run, the pictures pass last (CON-014). It is offered only
@@ -131,6 +132,7 @@ export const ALL_PASSES: CheckPass[] = [
   'motivation',
   'physical',
   'world',
+  'repetition',
   'plan',
   'voice',
   'clarity',
@@ -147,6 +149,7 @@ export const PASS_NAMES: Record<CheckPass, string> = {
   motivation: 'Why characters act',
   physical: 'Bodies, objects and cause',
   world: 'Your story’s own rules',
+  repetition: 'Repetition and bible echo',
   pictures: 'What the pictures show',
 }
 
@@ -207,9 +210,16 @@ export interface DraftChoices {
   words: number
   direction: string
   verify_and_repair?: boolean
+  beat_plan?: boolean
 }
 
-export const DEFAULT_CHOICES: DraftChoices = { variants: 1, words: 800, direction: '', verify_and_repair: false }
+export const DEFAULT_CHOICES: DraftChoices = {
+  variants: 1,
+  words: 800,
+  direction: '',
+  verify_and_repair: false,
+  beat_plan: false,
+}
 export const MAX_DIRECTION = 2000
 export const MAX_VOICE = 4000
 

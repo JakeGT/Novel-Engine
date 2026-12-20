@@ -25,14 +25,15 @@ describe('PassChoices and pictures', () => {
 
 describe('PassChoices and the optional passes', () => {
   it('lists the optional passes apart, with their cost, off until ticked', async () => {
-    const more = (['motivation', 'physical', 'world'] as const).map((item) => estimate(item, 1500))
+    const more = (['motivation', 'physical', 'world', 'repetition'] as const).map((item) => estimate(item, 1500))
     const onChange = vi.fn()
     render(<PassChoices passes={[...text, ...more]} chosen={['viewpoint', 'plan']} onChange={onChange} />)
     const group = screen.getByRole('list', { name: /More you can add/ })
     const boxes = within(group).getAllByRole('checkbox')
-    expect(boxes).toHaveLength(3)
+    expect(boxes).toHaveLength(4)
     for (const box of boxes) expect(box).not.toBeChecked()
     expect(within(group).getByRole('checkbox', { name: /physical.*about 1,500 tokens/ })).toBeInTheDocument()
+    expect(within(group).getByRole('checkbox', { name: /repetition.*about 1,500 tokens/ })).toBeInTheDocument()
     await userEvent.setup().click(within(group).getByRole('checkbox', { name: /world/ }))
     // In the order the passes run, whatever order they were ticked in.
     expect(onChange).toHaveBeenCalledWith(['viewpoint', 'world', 'plan'])

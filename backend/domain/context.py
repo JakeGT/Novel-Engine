@@ -33,6 +33,28 @@ from backend.domain.context_parts import (
 )
 
 
+class ContextZone(StrEnum):
+    """Functional zones separating hard continuity guardrails, passive background
+    reference, and active on-page focus (ADR-030)."""
+
+    GUARDRAILS = "guardrails"
+    REFERENCE = "reference"
+    ACTIVE = "active"
+
+
+ZONE_TITLES: dict[ContextZone, str] = {
+    ContextZone.GUARDRAILS: "Continuity guardrails (do not contradict)",
+    ContextZone.REFERENCE: "Background reference (continuity only — not a checklist)",
+    ContextZone.ACTIVE: "Active scene (continue from here and bring onto the page)",
+}
+
+SHOWN_ZONE_TITLES: dict[ContextZone, str] = {
+    ContextZone.GUARDRAILS: "Continuity guardrails",
+    ContextZone.REFERENCE: "Background reference",
+    ContextZone.ACTIVE: "Active scene",
+}
+
+
 class ContextSection(StrEnum):
     RULES = "rules"
     CAST = "cast"
@@ -52,28 +74,69 @@ class ContextSection(StrEnum):
     BEFORE = "before"
     # The ends of a few other recent scenes on the same viewpoint or thread (CTX-006A).
     NEARBY = "nearby"
+    # Details the author intentionally spotlighted to weave into this scene (ADR-030).
+    SPOTLIGHT = "spotlight"
 
 
-# Stable first, volatile last, so a provider can reuse a cached prefix; and the scene
-# itself last, because models attend best to the start and end of a long context
-# (Liu et al., "Lost in the Middle", TACL 2024).
+SECTION_ZONE: dict[ContextSection, ContextZone] = {
+    ContextSection.RULES: ContextZone.GUARDRAILS,
+    ContextSection.KNOWS: ContextZone.GUARDRAILS,
+    ContextSection.WRONG: ContextZone.GUARDRAILS,
+    ContextSection.SECRETS: ContextZone.GUARDRAILS,
+    ContextSection.CAST: ContextZone.REFERENCE,
+    ContextSection.TRUE: ContextZone.REFERENCE,
+    ContextSection.HAPPENED: ContextZone.REFERENCE,
+    ContextSection.READER: ContextZone.REFERENCE,
+    ContextSection.EARLIER: ContextZone.REFERENCE,
+    ContextSection.PICTURES: ContextZone.REFERENCE,
+    ContextSection.WRITING: ContextZone.REFERENCE,
+    ContextSection.NEARBY: ContextZone.REFERENCE,
+    ContextSection.BEFORE: ContextZone.ACTIVE,
+    ContextSection.PLAN: ContextZone.ACTIVE,
+    ContextSection.SPOTLIGHT: ContextZone.ACTIVE,
+    ContextSection.SCENE: ContextZone.ACTIVE,
+}
+
+# Reference sections whose items may be promoted into SPOTLIGHT by the author.
+# Guardrails (especially SECRETS) are never promoted so POV secrecy cannot be bypassed.
+SPOTLIGHTABLE_SECTIONS: frozenset[ContextSection] = frozenset(
+    {
+        ContextSection.CAST,
+        ContextSection.TRUE,
+        ContextSection.HAPPENED,
+        ContextSection.READER,
+        ContextSection.EARLIER,
+        ContextSection.PICTURES,
+        ContextSection.WRITING,
+        ContextSection.NEARBY,
+        ContextSection.PLAN,
+    }
+)
+
+
+# U-shaped attention ordering (Liu et al., "Lost in the Middle", TACL 2024; ADR-030):
+# Zone A (guardrails) sits at the top (high attention, stable & prefix-cacheable),
+# Zone B (passive reference) sits in the middle (lookup only, not a checklist),
+# Zone C (recent prose lead-in, spotlights, and the scene itself) sits at the end.
 SECTION_ORDER: tuple[ContextSection, ...] = (
+    # Zone A: Continuity guardrails
     ContextSection.RULES,
-    ContextSection.CAST,
-    ContextSection.TRUE,
     ContextSection.KNOWS,
     ContextSection.WRONG,
+    ContextSection.SECRETS,
+    # Zone B: Background reference
+    ContextSection.CAST,
+    ContextSection.TRUE,
     ContextSection.HAPPENED,
     ContextSection.READER,
     ContextSection.EARLIER,
     ContextSection.PICTURES,
     ContextSection.WRITING,
     ContextSection.NEARBY,
-    # Recent prose sits next to the scene, after the stable material (plan 04: "scene
-    # contract/task, then recent prose and volatile evidence").
+    # Zone C: Active scene and momentum
     ContextSection.BEFORE,
     ContextSection.PLAN,
-    ContextSection.SECRETS,
+    ContextSection.SPOTLIGHT,
     ContextSection.SCENE,
 )
 
@@ -93,6 +156,7 @@ SECTION_TITLES: dict[ContextSection, str] = {
     ContextSection.EARLIER: "What happened in earlier scenes",
     ContextSection.BEFORE: "How the scene before ends",
     ContextSection.NEARBY: "How other recent scenes end",
+    ContextSection.SPOTLIGHT: "Bring into this scene (spotlighted by the author)",
 }
 
 # The same sections as the author sees them: the titles above are written for the model,
@@ -101,6 +165,7 @@ SHOWN_SECTION_TITLES: dict[ContextSection, str] = {
     **SECTION_TITLES,
     ContextSection.WRITING: "From your writing",
     ContextSection.SECRETS: "Only for you: secrets the viewpoint character does not know",
+    ContextSection.SPOTLIGHT: "Bring into this scene (spotlighted by you)",
 }
 
 
@@ -140,7 +205,9 @@ class ContextPolicy:
 # still choose it), summaries of earlier arcs and beats, the ends of other recent scenes
 # on the same viewpoint or thread, and decay by the story's time as well as reading order
 # (CTX-004, CTX-006, CTX-006A, CTX-007).
-SCENE_DRAFT_POLICY = ContextPolicy(version="scene-draft/3", default_budget=2500)
+# 4: three-zone guardrails/reference/active layout, spotlight pins, adaptive paragraph-
+# snapped BEFORE window, and cast narrative recency cues (ADR-030, CTX-014).
+SCENE_DRAFT_POLICY = ContextPolicy(version="scene-draft/4", default_budget=2500)
 
 
 @dataclass(frozen=True)
@@ -210,6 +277,7 @@ class ContextManifest:
     items: list[ContextItem] = field(default_factory=list)
     left_out: list[Omission] = field(default_factory=list)
     pinned: set[str] = field(default_factory=set)
+    spotlights: set[str] = field(default_factory=set)
     rendered: str = ""
     checksum: str = ""
 
@@ -249,20 +317,32 @@ def assemble(
     budget: int | None = None,
     pins: Iterable[str] = (),
     excludes: Iterable[str] = (),
+    spotlights: Iterable[str] = (),
     include_secrets: bool = False,
 ) -> ContextManifest:
     """Choose what to give, within a budget, and say why for everything left out."""
     allowed = clamp_budget(budget, policy)
+    requested_spotlights = set(spotlights)
     pinned = set(pins)
-    excluded = set(excludes) - pinned
+    # Spotlighted items are implicitly must-include, except SECRETS which must still
+    # obey include_secrets / explicit pin and are never promoted out of SECRETS.
+    excluded = set(excludes) - pinned - requested_spotlights
     unique: dict[str, ContextItem] = {}
     for item in candidates:
         current = unique.get(item.key)
         if current is None or item.score > current.score:
             unique[item.key] = item
-    manifest = ContextManifest(policy_version=policy.version, budget=allowed, pinned=pinned)
+    promoted_spotlights: set[str] = set()
+    manifest = ContextManifest(
+        policy_version=policy.version,
+        budget=allowed,
+        pinned=pinned,
+        spotlights=promoted_spotlights,
+    )
     eligible: list[ContextItem] = []
     for item in unique.values():
+        can_spotlight = item.key in requested_spotlights and item.section in SPOTLIGHTABLE_SECTIONS
+        is_pinned = item.key in pinned or can_spotlight
         if item.key in excluded and not item.hard:
             manifest.left_out.append(Omission(item, LeftOut.EXCLUDED))
         elif (
@@ -275,15 +355,26 @@ def assemble(
             item.later
             and policy.later_in_story_time is LaterInTime.LEAVE_OUT
             and not item.hard
-            and item.key not in pinned
+            and not is_pinned
         ):
             manifest.left_out.append(Omission(item, LeftOut.LATER))
         else:
+            if can_spotlight:
+                promoted_spotlights.add(item.key)
+                item = replace(item, section=ContextSection.SPOTLIGHT)
             eligible.append(item)
 
-    must = [item for item in eligible if item.hard or item.key in pinned]
+    must = [
+        item
+        for item in eligible
+        if item.hard or item.key in pinned or item.key in promoted_spotlights
+    ]
     rest = sorted(
-        (item for item in eligible if not (item.hard or item.key in pinned)),
+        (
+            item
+            for item in eligible
+            if not (item.hard or item.key in pinned or item.key in promoted_spotlights)
+        ),
         key=lambda item: (-item.score, item.key),
     )
     kept = list(must)
@@ -462,11 +553,19 @@ def compare_contexts(current: ContextManifest, kept: SavedManifest) -> ContextCo
     return result
 
 
-def render(items: Iterable[ContextItem]) -> str:
-    """The context as text, section by section, stable first. Deterministic."""
+def render(items: Iterable[ContextItem], *, include_zones: bool = True) -> str:
+    """The context as text, grouped by functional zone and section. Deterministic."""
     lines: list[str] = []
+    current_zone: ContextZone | None = None
     current: ContextSection | None = None
     for item in items:
+        zone = SECTION_ZONE[item.section]
+        if include_zones and zone is not current_zone:
+            current_zone = zone
+            if lines:
+                lines.append("")
+            lines.append(f"# {ZONE_TITLES[current_zone]}")
+            current = None
         if item.section is not current:
             current = item.section
             if lines:
@@ -481,7 +580,12 @@ __all__ = [
     "SETTINGS_KEY",
     "ChangedItem",
     "ContextComparison",
+    "ContextZone",
     "KeptItem",
+    "SECTION_ZONE",
+    "SHOWN_ZONE_TITLES",
+    "SPOTLIGHTABLE_SECTIONS",
+    "ZONE_TITLES",
     "compare_contexts",
     "picture_record",
     "stored_manifest",
@@ -520,6 +624,7 @@ class ContextSettings(BaseModel):
 
     pins: list[str] = Field(default_factory=list, max_length=MAX_CHOICES)
     excludes: list[str] = Field(default_factory=list, max_length=MAX_CHOICES)
+    spotlights: list[str] = Field(default_factory=list, max_length=MAX_CHOICES)
     budget: int | None = Field(default=None, ge=0, le=100_000)
     include_secrets: bool = False
 

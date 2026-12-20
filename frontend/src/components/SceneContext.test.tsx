@@ -24,6 +24,8 @@ const scene = {
 
 const item = (key: string, section: string, title: string, text: string, reason: string, hard = false) => ({
   key,
+  zone: section === 'scene' ? 'active' : section === 'secrets' ? 'guardrails' : 'reference',
+  zone_title: section === 'scene' ? 'Active scene' : section === 'secrets' ? 'Continuity guardrails' : 'Background reference',
   section,
   section_title: title,
   text,
@@ -36,13 +38,15 @@ const item = (key: string, section: string, title: string, text: string, reason:
   score: 1,
   hard,
   pinned: false,
+  spotlighted: false,
+  spotlightable: !hard && section !== 'secrets',
 })
 
 const context = {
   scene_id: 'plan_1',
   point_of_view: 'ent_mara',
-  settings: { pins: [], excludes: [], budget: null, include_secrets: false },
-  policy_version: 'scene-draft/3',
+  settings: { pins: [], excludes: [], spotlights: [], budget: null, include_secrets: false },
+  policy_version: 'scene-draft/4',
   budget: 2500,
   words: 12,
   checksum: 'abcdef0123456789',
@@ -108,6 +112,31 @@ describe('SceneContextDialog', () => {
     expect(api.find('PUT', '/plan/plan_1/context')[0].body).toEqual({
       pins: [],
       excludes: ['fact:1'],
+      spotlights: [],
+      budget: null,
+      include_secrets: false,
+      expected_revision: 3,
+    })
+  })
+
+  it('spotlights a reference item so the assistant brings it onto the page', async () => {
+    const api = mockApi({
+      'GET /entities': { items: [entity()], limit: 200, offset: 0 },
+      'GET /plan/plan_1/context': context,
+      'GET /plan/plan_1/context/kept': [],
+      'GET /plan/plan_1/summary': summaries,
+      'PUT /plan/plan_1/context': context,
+    })
+    const user = userEvent.setup()
+    renderInProject(<SceneContextDialog scene={scene as never} onClose={vi.fn()} />)
+    const dialog = await screen.findByRole('dialog', { name: 'What the assistant would use for “The Docks”' })
+    const spotlightBtn = await within(dialog).findByRole('button', { name: 'Spotlight' })
+    await user.click(spotlightBtn)
+    await waitFor(() => expect(api.find('PUT', '/plan/plan_1/context')).toHaveLength(1))
+    expect(api.find('PUT', '/plan/plan_1/context')[0].body).toEqual({
+      pins: [],
+      excludes: [],
+      spotlights: ['fact:1'],
       budget: null,
       include_secrets: false,
       expected_revision: 3,

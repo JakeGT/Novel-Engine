@@ -286,16 +286,32 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
   const settings = {
     pins: data?.settings.pins ?? [],
     excludes: data?.settings.excludes ?? [],
+    spotlights: data?.settings.spotlights ?? [],
     budget: data?.settings.budget ?? null,
     include_secrets: data?.settings.include_secrets ?? false,
   }
   const change = (next: Partial<ContextSettings>) => void save.submit({ ...settings, ...next })
   const pin = (key: string) =>
     change({ pins: [...settings.pins.filter((k) => k !== key), key], excludes: settings.excludes.filter((k) => k !== key) })
+  const spotlight = (key: string) =>
+    change({
+      spotlights: [...settings.spotlights.filter((k) => k !== key), key],
+      excludes: settings.excludes.filter((k) => k !== key),
+    })
+  const unspotlight = (key: string) =>
+    change({ spotlights: settings.spotlights.filter((k) => k !== key) })
   const exclude = (key: string) =>
-    change({ excludes: [...settings.excludes.filter((k) => k !== key), key], pins: settings.pins.filter((k) => k !== key) })
+    change({
+      excludes: [...settings.excludes.filter((k) => k !== key), key],
+      pins: settings.pins.filter((k) => k !== key),
+      spotlights: settings.spotlights.filter((k) => k !== key),
+    })
   const release = (key: string) =>
-    change({ pins: settings.pins.filter((k) => k !== key), excludes: settings.excludes.filter((k) => k !== key) })
+    change({
+      pins: settings.pins.filter((k) => k !== key),
+      excludes: settings.excludes.filter((k) => k !== key),
+      spotlights: settings.spotlights.filter((k) => k !== key),
+    })
 
   const pov = data?.point_of_view ? (entries.names.get(data.point_of_view) ?? 'the viewpoint character') : null
   const busy = save.pending || context.isFetching
@@ -312,14 +328,32 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
       )
     if (left)
       return (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => pin(item.key)}>
-          Use it
-        </Button>
+        <span className="row-actions">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => pin(item.key)}>
+            Use it
+          </Button>
+          {item.spotlightable && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => spotlight(item.key)}>
+              Spotlight
+            </Button>
+          )}
+        </span>
       )
-    // Already given: the one thing to say is "not this". An item the author asked to
-    // always use can be returned to the ordinary choice.
+    // Already given: the author can spotlight a reference detail to intentionally surface
+    // it in this scene, stop pinning/spotlighting it, or exclude it.
     return (
       <span className="row-actions">
+        {item.spotlighted ? (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => unspotlight(item.key)}>
+            Remove spotlight
+          </Button>
+        ) : (
+          item.spotlightable && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => spotlight(item.key)}>
+              Spotlight
+            </Button>
+          )
+        )}
         {item.pinned && (
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => release(item.key)}>
             Stop always using
@@ -338,6 +372,8 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
         <span className="context-text">{item.text}</span>
         <span className="muted small context-reason">
           {item.reason} · {plural(item.words, 'word')}
+          {item.zone_title ? ` · ${item.zone_title}` : ''}
+          {item.spotlighted ? ' · spotlighted for this scene' : ''}
           {item.pinned ? ' · always used' : ''}
         </span>
         <RankMarks item={item} />

@@ -14,7 +14,10 @@ from backend.api.v1.assistant_settings import confirmed_tokens
 from backend.api.v1.studio import JobModel, _job
 from backend.container import Container
 from backend.domain.context import (
+    SECTION_ZONE,
     SHOWN_SECTION_TITLES,
+    SHOWN_ZONE_TITLES,
+    SPOTLIGHTABLE_SECTIONS,
     ContextComparison,
     ContextItem,
     ContextSettings,
@@ -71,6 +74,8 @@ class ContextPictureModel(BaseModel):
 
 class ContextItemModel(BaseModel):
     key: str
+    zone: str
+    zone_title: str
     section: str
     section_title: str
     text: str
@@ -83,6 +88,8 @@ class ContextItemModel(BaseModel):
     score: float
     hard: bool
     pinned: bool
+    spotlighted: bool = False
+    spotlightable: bool = False
     picture: ContextPictureModel | None = None
     signals: list[SignalModel] = Field(default_factory=list)
 
@@ -126,6 +133,7 @@ class ContextSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     pins: list[str] = Field(default_factory=list, max_length=200)
     excludes: list[str] = Field(default_factory=list, max_length=200)
+    spotlights: list[str] = Field(default_factory=list, max_length=200)
     budget: int | None = Field(default=None, ge=0, le=100_000)
     include_secrets: bool = False
     expected_revision: int = Field(ge=0)
@@ -185,9 +193,15 @@ class ContextComparisonModel(BaseModel):
     unchanged: int
 
 
-def _item(item: ContextItem, pinned: set[str]) -> ContextItemModel:
+def _item(
+    item: ContextItem, pinned: set[str], spotlights: set[str] | None = None
+) -> ContextItemModel:
+    zone = SECTION_ZONE[item.section]
+    is_spotlighted = item.key in (spotlights or set())
     return ContextItemModel(
         key=item.key,
+        zone=zone.value,
+        zone_title=SHOWN_ZONE_TITLES[zone],
         section=item.section.value,
         section_title=SHOWN_SECTION_TITLES[item.section],
         text=item.text,
@@ -200,6 +214,8 @@ def _item(item: ContextItem, pinned: set[str]) -> ContextItemModel:
         score=round(item.score, 3),
         hard=item.hard,
         pinned=item.key in pinned,
+        spotlighted=is_spotlighted,
+        spotlightable=item.section in SPOTLIGHTABLE_SECTIONS or is_spotlighted,
         picture=_picture(item),
         signals=[
             SignalModel(name=signal.name, effect=round(signal.effect, 3), note=signal.note)
@@ -247,9 +263,12 @@ def _model(context: SceneContext) -> SceneContextModel:
         budget=manifest.budget,
         words=manifest.words,
         checksum=manifest.checksum,
-        items=[_item(item, manifest.pinned) for item in manifest.items],
+        items=[_item(item, manifest.pinned, manifest.spotlights) for item in manifest.items],
         left_out=[
-            LeftOutModel(item=_item(omission.item, manifest.pinned), reason=omission.reason.value)
+            LeftOutModel(
+                item=_item(omission.item, manifest.pinned, manifest.spotlights),
+                reason=omission.reason.value,
+            )
             for omission in manifest.left_out
         ],
         index=_index(index) if index is not None else None,
@@ -367,6 +386,7 @@ async def set_scene_context(
         settings=ContextSettings(
             pins=body.pins,
             excludes=body.excludes,
+            spotlights=body.spotlights,
             budget=body.budget,
             include_secrets=body.include_secrets,
         ),
