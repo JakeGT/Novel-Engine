@@ -47,10 +47,11 @@ class CheckPass(StrEnum):
     PLAN = "plan"
     VOICE = "voice"
     CLARITY = "clarity"
-    # Optional passes (CON-008, batch 10): each is chosen by the author, never by default.
+    # Optional passes (CON-008, batch 10; ADR-030): each is chosen by the author, never by default.
     MOTIVATION = "motivation"
     PHYSICAL = "physical"
     WORLD = "world"
+    REPETITION = "repetition"
     # The scene against its pictures (CON-014): only when the scene has pictures the
     # author chose to send or that have an accepted description.
     PICTURES = "pictures"
@@ -63,6 +64,7 @@ PASS_ORDER: tuple[CheckPass, ...] = (
     CheckPass.MOTIVATION,
     CheckPass.PHYSICAL,
     CheckPass.WORLD,
+    CheckPass.REPETITION,
     CheckPass.PLAN,
     CheckPass.VOICE,
     CheckPass.CLARITY,
@@ -70,7 +72,7 @@ PASS_ORDER: tuple[CheckPass, ...] = (
 )
 # Passes the author turns on by hand; a check that names none never runs them.
 OPTIONAL_PASSES: frozenset[CheckPass] = frozenset(
-    {CheckPass.MOTIVATION, CheckPass.PHYSICAL, CheckPass.WORLD}
+    {CheckPass.MOTIVATION, CheckPass.PHYSICAL, CheckPass.WORLD, CheckPass.REPETITION}
 )
 # What a check runs when nobody chose: an automatic check, or a job from before passes
 # were chosen. The optional passes are left out, so their cost is only ever spent when
@@ -89,6 +91,7 @@ PASS_LABELS: dict[CheckPass, str] = {
     CheckPass.MOTIVATION: "Why characters act",
     CheckPass.PHYSICAL: "Bodies, objects and cause",
     CheckPass.WORLD: "Your story’s own rules",
+    CheckPass.REPETITION: "Repetition and bible echo",
     CheckPass.PICTURES: "What the pictures show",
 }
 
@@ -117,6 +120,10 @@ PASS_DESCRIPTIONS: dict[CheckPass, str] = {
         "Whether the scene keeps your story's own rules, such as what its magic or "
         "technology can and cannot do."
     ),
+    CheckPass.REPETITION: (
+        "Character traits, backstory, or recent phrasing repeated unnaturally when the "
+        "reader was already shown them and the scene does not call for them."
+    ),
     CheckPass.PICTURES: (
         "Anything the scene says about how someone or somewhere looks that its pictures "
         "show differently. Only pictures you chose to send, or that have a description."
@@ -144,6 +151,7 @@ PASS_SECTIONS: dict[CheckPass, frozenset[ContextSection]] = {
             ContextSection.HAPPENED,
             ContextSection.PICTURES,
             ContextSection.WRITING,
+            ContextSection.SPOTLIGHT,
             ContextSection.SCENE,
             # Only when the author chose to give secrets with the scene's context.
             ContextSection.SECRETS,
@@ -154,6 +162,7 @@ PASS_SECTIONS: dict[CheckPass, frozenset[ContextSection]] = {
             ContextSection.CAST,
             ContextSection.PLAN,
             ContextSection.READER,
+            ContextSection.SPOTLIGHT,
             ContextSection.SCENE,
         }
     ),
@@ -188,6 +197,19 @@ PASS_SECTIONS: dict[CheckPass, frozenset[ContextSection]] = {
     # The story's own rules, with the facts they are about.
     CheckPass.WORLD: frozenset(
         {ContextSection.RULES, ContextSection.CAST, ContextSection.TRUE, ContextSection.SCENE}
+    ),
+    # Bible-echo and adjacent-scene repetition (ADR-030): cast, facts, reader ledger,
+    # recent prose tails, intentional spotlights, and the scene card.
+    CheckPass.REPETITION: frozenset(
+        {
+            ContextSection.CAST,
+            ContextSection.TRUE,
+            ContextSection.READER,
+            ContextSection.BEFORE,
+            ContextSection.NEARBY,
+            ContextSection.SPOTLIGHT,
+            ContextSection.SCENE,
+        }
     ),
     CheckPass.PICTURES: frozenset(
         {ContextSection.CAST, ContextSection.PICTURES, ContextSection.SCENE}

@@ -47,6 +47,7 @@ from backend.domain.context import (
     LaterInTime,
     Signal,
     assemble,
+    clamp_budget,
     compare_contexts,
     context_settings,
     count_words,
@@ -104,8 +105,13 @@ MAX_EVENTS = 40
 PASSAGE_WORDS = 220
 # Earlier scenes given as a summary and an event block (CTX-006), nearest first.
 EARLIER_SCENES = 5
-# How much of the scene before is given as written (CTX-006A), from its end.
+# How much of the scene before is given as written (CTX-006A, ADR-030): up to
+# BEFORE_WORDS_CONTINUOUS on a continuous same-POV transition, falling back to
+# BEFORE_WORDS across a POV switch or chapter/part boundary.
 BEFORE_WORDS = 250
+BEFORE_WORDS_CONTINUOUS = 800
+# Scenes within which a previously seen cast member is marked "seen recently" (ADR-030).
+RECENT_CAST_SCENES = 3
 # Passages from each other scene on one of this scene's threads (CTX-006A).
 THREAD_PASSAGES = 2
 # Events listed in one scene's event block.
@@ -237,12 +243,23 @@ def _latest_in_time(scene_ids: Sequence[str], ranking: _Ranking) -> str | None:
 
 
 def _tail(text: str, words: int) -> tuple[str, int]:
-    """The last ``words`` words of a text, and where they start in it."""
+    """The last ``words`` words of a text, snapped to a clean paragraph boundary when
+    one preserves at least half the target window (ADR-030), and where they start."""
     parts = list(re.finditer(r"\S+", text))
     if len(parts) <= words:
         start = parts[0].start() if parts else 0
         return text[start:].strip(), start
-    start = parts[-words].start()
+    raw_start = parts[-words].start()
+    min_words = max(1, words // 2)
+    max_start = parts[-min_words].start()
+    start = raw_start
+    for match in re.finditer(r"\n\s*\n", text[raw_start:max_start]):
+        candidate = raw_start + match.end()
+        while candidate < len(text) and text[candidate].isspace():
+            candidate += 1
+        if candidate <= max_start:
+            start = candidate
+            break
     return "… " + text[start:].strip(), start
 
 
@@ -425,7 +442,10 @@ class ContextService:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         scene = await self._scene(scope, workspace_id, project_id, plan_id)
         settings = context_settings(scene.details)
-        candidates, pov = await self.candidates(workspace_id, project_id, scene)
+        effective_budget = budget if budget is not None else settings.budget
+        candidates, pov = await self.candidates(
+            workspace_id, project_id, scene, budget=effective_budget
+        )
         # A picture's own choice (AST-007): one to send is kept like a pin, one to leave
         # out is left out like an exclusion; the scene's own pins and exclusions still win.
         chosen_pins = [
@@ -443,9 +463,10 @@ class ContextService:
         manifest = assemble(
             candidates,
             policy=self.policy,
-            budget=budget if budget is not None else settings.budget,
+            budget=effective_budget,
             pins=[*settings.pins, *chosen_pins],
             excludes=[*settings.excludes, *chosen_out],
+            spotlights=settings.spotlights,
             include_secrets=settings.include_secrets
             if include_secrets is None
             else include_secrets,
@@ -474,12 +495,15 @@ class ContextService:
         settings: ContextSettings,
         expected_revision: int,
     ) -> PlanItem:
-        """Keep the author's pins, exclusions, budget and choice about secrets with the scene."""
+        """Keep the author's pins, spotlights, exclusions, budget and choice about secrets."""
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         scene = await self._scene(scope, workspace_id, project_id, plan_id)
         overlap = set(settings.pins) & set(settings.excludes)
         if overlap:
             raise ValidationError("Something cannot be both always used and never used.")
+        spotlight_overlap = set(settings.spotlights) & set(settings.excludes)
+        if spotlight_overlap:
+            raise ValidationError("Something cannot be both spotlighted and never used.")
         _result, item = await self._plan._set_scene_details(  # noqa: SLF001 - same plan path
             scope,
             workspace_id,
@@ -599,7 +623,12 @@ class ContextService:
     # --------------------------------------------------------------- candidates
 
     async def candidates(
-        self, workspace_id: str, project_id: str, scene: PlanItem
+        self,
+        workspace_id: str,
+        project_id: str,
+        scene: PlanItem,
+        *,
+        budget: int | None = None,
     ) -> tuple[list[ContextItem], str | None]:
         # Which version of the story this is, read before the story: work kept for it is
         # never older than the version it is kept under.
@@ -842,6 +871,13 @@ class ContextService:
             )
 
         # Who and what is in it.
+        # Narrative recency per cast member from earlier scenes in reading order (ADR-030).
+        last_seen_at: dict[str, int] = {}
+        if position is not None and position > 0:
+            for idx, earlier_scene in enumerate(order[:position]):
+                for ref in earlier_scene.refs:
+                    last_seen_at[ref.entity_id] = idx
+
         for entity_id, role in cast.items():
             entity = entities[entity_id]
             details = plain_details_of(entity.attributes)
@@ -850,6 +886,17 @@ class ContextService:
                 text += f", also called {', '.join(entity.aliases)}"
             if details:
                 text += ": " + "; ".join(f"{key} {value}" for key, value in details.items())
+            if position is not None and position > 0:
+                prev_idx = last_seen_at.get(entity_id)
+                if prev_idx is None:
+                    text += " (first appearance here — establish naturally)"
+                elif position - prev_idx <= RECENT_CAST_SCENES:
+                    text += (
+                        " (seen recently — background reference only; "
+                        "avoid re-describing unless relevant)"
+                    )
+                else:
+                    text += " (returning after several scenes — a brief reminder is fine)"
             out.append(
                 ContextItem(
                     key=f"entity:{entity_id}",
@@ -1175,6 +1222,7 @@ class ContextService:
                 pov,
                 ranking,
                 items_all,
+                budget=budget,
             )
         )
 
@@ -1648,6 +1696,8 @@ class ContextService:
         pov: str | None,
         ranking: _Ranking,
         items: list[PlanItem] | None = None,
+        *,
+        budget: int | None = None,
     ) -> list[ContextItem]:
         """Earlier scenes as summaries and event blocks, earlier arcs and beats as
         summaries, this scene's own events, the end of the scene before as written, and
@@ -1789,7 +1839,16 @@ class ContextService:
         if source_id is not None and source_id != links.get(scene.id):
             version = await self._latest(workspace_id, project_id, source_id)
             if version is not None and version.content.strip():
-                words, start = _tail(version.content, BEFORE_WORDS)
+                same_pov = not (pov and seen_by and seen_by != pov)
+                same_parent = before.parent_id == scene.parent_id
+                if same_pov and same_parent:
+                    allowed_budget = clamp_budget(budget, self.policy)
+                    before_words = min(
+                        BEFORE_WORDS_CONTINUOUS, max(BEFORE_WORDS, allowed_budget // 3)
+                    )
+                else:
+                    before_words = BEFORE_WORDS
+                words, start = _tail(version.content, before_words)
                 # The scene before in reading order may happen later in the story's time
                 # (a flash-forward): the policy applies to its end as to anything else.
                 out.append(

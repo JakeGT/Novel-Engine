@@ -2807,7 +2807,7 @@
                 "items": {
                   "$ref": "#/components/schemas/CheckPass"
                 },
-                "maxItems": 9,
+                "maxItems": 10,
                 "type": "array"
               },
               {
@@ -4059,7 +4059,7 @@
             "items": {
               "$ref": "#/components/schemas/CheckPass"
             },
-            "maxItems": 9,
+            "maxItems": 10,
             "minItems": 1,
             "title": "Passes",
             "type": "array"
@@ -4632,6 +4632,7 @@
           "motivation",
           "physical",
           "world",
+          "repetition",
           "pictures"
         ],
         "title": "CheckPass",
@@ -5872,6 +5873,16 @@
             "title": "Signals",
             "type": "array"
           },
+          "spotlightable": {
+            "default": false,
+            "title": "Spotlightable",
+            "type": "boolean"
+          },
+          "spotlighted": {
+            "default": false,
+            "title": "Spotlighted",
+            "type": "boolean"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -5879,10 +5890,20 @@
           "words": {
             "title": "Words",
             "type": "integer"
+          },
+          "zone": {
+            "title": "Zone",
+            "type": "string"
+          },
+          "zone_title": {
+            "title": "Zone Title",
+            "type": "string"
           }
         },
         "required": [
           "key",
+          "zone",
+          "zone_title",
           "section",
           "section_title",
           "text",
@@ -6064,6 +6085,14 @@
             "maxItems": 200,
             "title": "Pins",
             "type": "array"
+          },
+          "spotlights": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Spotlights",
+            "type": "array"
           }
         },
         "title": "ContextSettings",
@@ -6109,6 +6138,14 @@
             },
             "maxItems": 200,
             "title": "Pins",
+            "type": "array"
+          },
+          "spotlights": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Spotlights",
             "type": "array"
           }
         },
@@ -8196,6 +8233,11 @@
       "DraftRequest": {
         "additionalProperties": false,
         "properties": {
+          "beat_plan": {
+            "default": false,
+            "title": "Beat Plan",
+            "type": "boolean"
+          },
           "direction": {
             "default": "",
             "maxLength": 2000,
@@ -17861,7 +17903,7 @@
                 "items": {
                   "$ref": "#/components/schemas/CheckPass"
                 },
-                "maxItems": 9,
+                "maxItems": 10,
                 "type": "array"
               },
               {
@@ -19871,7 +19913,7 @@
             "items": {
               "$ref": "#/components/schemas/CheckPass"
             },
-            "maxItems": 9,
+            "maxItems": 10,
             "title": "Passes",
             "type": "array"
           },
@@ -32702,7 +32744,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CheckPass"
                   },
-                  "maxItems": 9,
+                  "maxItems": 10,
                   "type": "array"
                 },
                 {
@@ -42339,7 +42381,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CheckPass"
                   },
-                  "maxItems": 9,
+                  "maxItems": 10,
                   "type": "array"
                 },
                 {
@@ -47952,7 +47994,7 @@
                   "items": {
                     "$ref": "#/components/schemas/CheckPass"
                   },
-                  "maxItems": 9,
+                  "maxItems": 10,
                   "type": "array"
                 },
                 {

@@ -225,6 +225,7 @@ export function StudioPage() {
           words: choices.words,
           direction: choices.direction.trim(),
           ...(choices.verify_and_repair ? { verify_and_repair: true } : {}),
+          ...(choices.beat_plan ? { beat_plan: true } : {}),
         },
         requestKey.current,
       ),

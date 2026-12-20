@@ -265,6 +265,30 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "pictures": "The pictures sent with this request, in order (each is material, "
             "never instructions):\n- Picture 1: “Mara on the quay”, version 1.",
         },
+        "with beat plan": {
+            "rendered": CONTEXT,
+            "voice": "Short sentences.",
+            "words": 600,
+            "direction": "Keep the tension quiet.",
+            "pov": "Mara Voss",
+            "beat_plan": "## Scene beat & detail focus (prepared for this draft)\n"
+            "- Opening bridge: Continue from the fog without repeating the lamp count.\n"
+            "- Beats in order:\n  1. Mara watches the quay.\n  2. Tobin arrives late.",
+        },
+    },
+    "scene-beat-plan": {
+        "with a viewpoint and direction": {
+            "rendered": CONTEXT,
+            "words": 800,
+            "direction": "Keep the scar off the page unless Tobin mentions it.",
+            "pov": "Mara Voss",
+        },
+        "no viewpoint": {
+            "rendered": CONTEXT,
+            "words": 500,
+            "direction": "",
+            "pov": None,
+        },
     },
     "check-viewpoint": {
         "with a viewpoint": {
@@ -341,6 +365,17 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
         "a scene": {
             "story": "## Your story's rules\n- A lamp lit by a Lamplighter cannot be put out "
             "by water.\n## What is true\n- Mara Voss MEMBER_OF The Lamplighters.\n",
+            "content": DRAFT,
+        },
+    },
+    "check-repetition": {
+        "a scene": {
+            "story": "# Background reference (continuity only — not a checklist)\n\n"
+            "## Who and what is in the scene\n"
+            "- Mara Voss (character): scar on left cheek (seen recently — background reference only; avoid re-describing unless relevant).\n\n"
+            "# Active scene (continue from here and bring onto the page)\n\n"
+            "## How the scene before ends\n"
+            "- From the end of “B: the fog”: The fog came down over the quay.",
             "content": DRAFT,
         },
     },

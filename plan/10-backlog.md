@@ -434,6 +434,17 @@ Added 2026-12-19 ([ADR-029](decisions/029-hybrid-model-routing-custom-endpoints-
 - **HYB-003 · P2 — Optional hosted 18+/AUP gate & pluggable `ContentSafetyPort`:** self-hosted local mode runs with `NoopContentSafety` and no AUP gate by default; hosted deployments may opt into versioned per-user 18+/AUP confirmation (`HOSTED_AUP_REQUIRED`) and an OpenAI-compatible `/moderations` adapter (`CONTENT_SAFETY_MODE=openai_moderation`) blocking only hard illegal red-line categories (never consensual adult fiction) with configurable fail mode (`closed` by default).
   - **Status:** Implemented 2026-12-19 (ADR-029, `domain/content_safety.py`, `adapters/content_safety.py`, `services/provider_route.py`, `services/media_service.py`, `HostedAupBanner`). Verified against deterministic HTTP fakes; live hosted moderation-endpoint rehearsal remains an open owner gate.
 
+## Prose-first context zones, spotlighting, beat planning, and repetition check (ADR-030, Implemented)
+
+Added 2026-12-20 ([ADR-030](decisions/030-prose-context-zones-spotlights-beat-plan-and-repetition-check.md)).
+
+- **CTX-014 · P2 — Three-zone context architecture, spotlight pins, adaptive `BEFORE` tail, and recency cues:** separate rendered context into Continuity Guardrails (`RULES`, `KNOWS`, `WRONG`, `SECRETS`), Background Reference (`CAST`, `TRUE`, `HAPPENED`, `READER`, `EARLIER`, `PICTURES`, `WRITING`, `NEARBY`), and Active Scene (`BEFORE`, `PLAN`, `SPOTLIGHT`, `SCENE`) under `scene-draft/4`; promote author-spotlighted non-secret items into `SPOTLIGHT`; snap `BEFORE` to paragraph boundaries and expand up to 800 words on continuous same-POV scenes vs. 250 words on POV/chapter cuts; annotate `CAST` entries with narrative recency cues.
+  - **Status:** Implemented 2026-12-20 (ADR-030, `domain/context.py`, `services/context_service.py`, `api/v1/context.py`, `SceneContext.tsx`). Verified with unit, contract, and frontend tests.
+- **SCN-006 · P2 — Prose-first `scene-draft/5` & opt-in pre-draft Beat/Focus pass (`scene-beat-plan/1`):** update `scene-draft` to respect the three context zones so passive bible entries are not treated as a checklist; add opt-in `beat_plan` toggle on draft requests that runs a fast `check`-role beat & detail-selection pass before streaming prose on the `draft` model.
+  - **Status:** Implemented 2026-12-20 (ADR-030, `domain/prompts.py`, `services/studio_service.py`, `api/v1/studio.py`, `StudioWork.tsx`). Verified with unit, contract, prompt snapshot, and frontend tests against deterministic fakes; live-model prose evaluation remains an open owner gate.
+- **CON-019 · P2 — Optional bible-echo and repetition check pass (`CheckPass.REPETITION`, `check-repetition/1`):** narrow optional pass checking for unwarranted re-introduction of established traits/backstory and adjacent-scene imagery/descriptor echoes while respecting `SPOTLIGHT` items, first appearances, and action-relevant traits.
+  - **Status:** Implemented 2026-12-20 (ADR-030, `domain/check_passes.py`, `services/scene_checks.py`, `domain/prompts.py`, `CheckPasses.tsx`). Verified with unit, contract, prompt snapshot, and frontend tests.
+
 ## Suggested first implementation sequence
 
 `FND-005A → FND-001 → FND-002 → FND-003 → FND-006 → FND-008 → IDN-001 → IDN-002 → IDN-003 → IDN-004 → IDN-005 → OSS-001 → OSS-003 → CAN-001 → CAN-002 → CAN-008 → QLT-001 → CON-001 → CON-002`
