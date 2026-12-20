@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import require_project_scope
+from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_container
 from backend.container import Container
 from backend.domain.comments import (
@@ -204,7 +204,7 @@ async def list_comments(
     target_kind: CommentTargetKind = Query(...),
     target_id: str = Query(..., min_length=1, max_length=200),
     include_findings: bool = Query(default=True),
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(get_project_scope),
     container: Container = Depends(get_container),
 ) -> CommentThreadListModel:
     threads = await container.comment_service.list_threads(

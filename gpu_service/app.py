@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
+import socket
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -20,6 +23,50 @@ from gpu_service.trainer import LoraTrainer
 from gpu_service.workflows import WorkflowParams, build_workflow, catalog_summary
 
 
+def _is_safe_callback_url(url: str, *, allow_private: bool = False) -> bool:
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in ("https", "http"):
+        return False
+    if parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in ("metadata.google.internal", "metadata.goog", "metadata.internal"):
+        return False
+    if allow_private:
+        return True
+    if parsed.scheme != "https":
+        return False
+    if host in ("localhost", "localhost.localdomain") or host.endswith((".localhost", ".internal")):
+        return False
+    try:
+        addrs = [str(ipaddress.ip_address(host))]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+            addrs = [str(info[4][0]) for info in infos if info[4]]
+        except OSError:
+            return False
+    if not addrs:
+        return False
+    for addr in addrs:
+        try:
+            ip = ipaddress.ip_address(addr.split("%", 1)[0])
+        except ValueError:
+            return False
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            return False
+    return True
+
+
 class GenerateRequest(BaseModel):
     workspace_id: str = "default"
     theme_id: str = "realism"
@@ -30,7 +77,7 @@ class GenerateRequest(BaseModel):
     height: int = 64
     steps: int = 24
     cfg: float = 5.5
-    seed: int = 42
+    seed: int | None = 42
     count: int = Field(default=1, ge=1, le=4)
     checkpoint: str | None = None
     loras: list[dict[str, Any]] = Field(default_factory=list)
@@ -68,10 +115,12 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
     async def _send_callback(url: str | None, job: GpuQueuedJob) -> None:
         if not url or not cfg.webhook_secret:
             return
+        if not _is_safe_callback_url(url, allow_private=cfg.stand_in_mode):
+            return
         raw = json.dumps(job.to_dict(), sort_keys=True).encode("utf-8")
         sig = hmac.new(cfg.webhook_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
                 await client.post(
                     url,
                     content=raw,
@@ -96,6 +145,11 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
 
     @app.post("/v1/generate", status_code=202, dependencies=[Depends(require_bearer)])
     async def generate(body: GenerateRequest) -> dict[str, Any]:
+        if body.callback_url and not _is_safe_callback_url(
+            body.callback_url, allow_private=cfg.stand_in_mode
+        ):
+            raise HTTPException(status_code=422, detail="Unsafe callback URL.")
+        resolved_seed = body.seed if body.seed is not None else 42
         if body.custom_workflow is not None:
             if not cfg.allow_custom_workflows:
                 raise HTTPException(
@@ -114,7 +168,7 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
                     height=body.height,
                     steps=body.steps,
                     cfg=body.cfg,
-                    seed=body.seed,
+                    seed=resolved_seed,
                     checkpoint=body.checkpoint,
                     loras=body.loras,
                     composition_slots=body.composition_slots,  # type: ignore[arg-type]
@@ -131,7 +185,7 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
                 count=body.count,
                 width=body.width,
                 height=body.height,
-                seed=body.seed,
+                seed=resolved_seed,
                 report=report,
             )
 
@@ -148,6 +202,11 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
 
     @app.post("/v1/loras/train", status_code=202, dependencies=[Depends(require_bearer)])
     async def train_lora(body: TrainLoraRequest) -> dict[str, Any]:
+        if body.callback_url and not _is_safe_callback_url(
+            body.callback_url, allow_private=cfg.stand_in_mode
+        ):
+            raise HTTPException(status_code=422, detail="Unsafe callback URL.")
+
         async def _work(_job: GpuQueuedJob, report: Any) -> list[dict[str, Any]]:
             return await trainer.train(
                 trigger_word=body.trigger_word,
@@ -188,9 +247,13 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
 
     @app.post("/v1/jobs/{job_id}/cancel", dependencies=[Depends(require_bearer)])
     async def cancel_job(job_id: str) -> dict[str, Any]:
-        if not queue.cancel(job_id):
+        existing = queue.get(job_id)
+        if existing is None:
             raise HTTPException(status_code=404, detail="Job not found")
-        await comfy.interrupt()
+        was_running = existing.status == "running"
+        queue.cancel(job_id)
+        if was_running:
+            await comfy.interrupt()
         job = queue.get(job_id)
         return job.to_dict() if job else {"job_id": job_id, "status": "cancelled"}
 

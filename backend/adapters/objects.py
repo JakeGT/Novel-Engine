@@ -59,8 +59,9 @@ class FilesystemObjectStore:
         workspace_id: str,
         project_id: str,
         content_type: str = "application/octet-stream",
+        key: str | None = None,
     ) -> ObjectStat:
-        key = str(uuid7())
+        key = key or str(uuid7())
         data_path, meta_path = self._paths(workspace_id, project_id, key)
         data_path.parent.mkdir(parents=True, exist_ok=True)
         checksum = hashlib.sha256(data).hexdigest()
@@ -168,6 +169,7 @@ class NullObjectStore:
         workspace_id: str,
         project_id: str,
         content_type: str = "application/octet-stream",
+        key: str | None = None,
     ) -> ObjectStat:
         raise ObjectStoreError("object storage is not configured")
 

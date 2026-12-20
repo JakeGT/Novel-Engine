@@ -240,6 +240,19 @@ class JobRunner:
                 )
         return ran
 
+    async def find_by_key(
+        self, scope: AccessScope, workspace_id: str, project_id: str, idempotency_key: str
+    ) -> Job | None:
+        if not idempotency_key:
+            return None
+        existing = await self._store.find_by_key(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            actor_user_id=scope.actor_user_id,
+            idempotency_key=idempotency_key,
+        )
+        return existing  # type: ignore[no-any-return]
+
     async def submit(
         self, scope: AccessScope, workspace_id: str, project_id: str, submission: JobSubmission
     ) -> Job:
@@ -254,14 +267,11 @@ class JobRunner:
             role = str(getattr(membership.role, "value", membership.role))
         # Asking again with the same key gives back the job already asked for, even when
         # the person is at the limit below.
-        existing = await self._store.find_by_key(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            actor_user_id=scope.actor_user_id,
-            idempotency_key=submission.idempotency_key,
+        existing = await self.find_by_key(
+            scope, workspace_id, project_id, submission.idempotency_key
         )
         if existing is not None:
-            return existing  # type: ignore[no-any-return]
+            return existing
         active = await self._store.count_active(
             workspace_id=workspace_id, project_id=project_id, actor_user_id=scope.actor_user_id
         )

@@ -1,3 +1,4 @@
+import '../styles/landing.css'
 import { Icon } from '../components/icons'
 import { InkCanvas } from '../components/InkCanvas'
 import { Logo } from '../components/Logo'

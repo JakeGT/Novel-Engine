@@ -17,6 +17,7 @@ from backend.adapters.credentials import (
 )
 from backend.core.crypto import CryptoError, Envelope, envelope_decrypt, envelope_encrypt
 from backend.core.database import session_scope
+from backend.domain.errors import CapabilityUnavailableError
 from backend.domain.identity import utcnow
 from backend.domain.visuals import (
     DEFAULT_CHECKPOINTS,
@@ -68,10 +69,18 @@ class _SecretBox:
             self._keks[key_version] = kek
 
     def seal(self, plaintext: str) -> tuple[int, str]:
-        if not plaintext or not self._kek:
+        if not plaintext:
             return self._key_version, ""
+        if not self._kek:
+            raise CapabilityUnavailableError("GPU credential encryption requires CREDENTIAL_KEK.")
         env = envelope_encrypt(plaintext, kek=self._kek, key_version=self._key_version)
         return self._key_version, _pack_env(env)
+
+    def missing_version(self, packed: str) -> int | None:
+        if not packed:
+            return None
+        env = _unpack_env(packed)
+        return env.key_version if env.key_version not in self._keks else None
 
     def unseal(self, packed: str) -> str:
         if not packed:
@@ -339,7 +348,8 @@ class PostgresGpuStore:
                     )
                 )
             ).fetchone()
-            kv = int(prev[0]) if prev else self._box._key_version
+            prev_kv = int(prev[0]) if prev else self._box._key_version
+            kv = prev_kv
             sb = str(prev[1]) if prev else ""
             sw = str(prev[2]) if prev else ""
             last4 = str(prev[3]) if prev else ""
@@ -347,9 +357,13 @@ class PostgresGpuStore:
             if bearer_token is not None:
                 kv, sb = self._box.seal(bearer_token)
                 last4 = bearer_token[-4:] if bearer_token else ""
+                if webhook_secret is None and sw and prev_kv != kv:
+                    _, sw = self._box.seal(self._box.unseal(sw))
             if webhook_secret is not None:
                 kv, sw = self._box.seal(webhook_secret)
                 wh_last4 = webhook_secret[-4:] if webhook_secret else ""
+                if bearer_token is None and sb and prev_kv != kv:
+                    _, sb = self._box.seal(self._box.unseal(sb))
             await s.execute(
                 text(
                     "INSERT INTO site_gpu_setup "
@@ -358,7 +372,7 @@ class PostgresGpuStore:
                     "VALUES (1, :url, :iq, :lq, :en, :whl, :ub, :now) "
                     "ON CONFLICT (id) DO UPDATE SET base_url = :url, daily_image_quota = :iq, "
                     "daily_lora_quota = :lq, enabled = :en, "
-                    "webhook_secret_last4 = CASE WHEN :whl = '' THEN site_gpu_setup.webhook_secret_last4 ELSE :whl END, "
+                    "webhook_secret_last4 = CASE WHEN :wh_changed THEN :whl ELSE site_gpu_setup.webhook_secret_last4 END, "
                     "updated_by = :ub, updated_at = :now"
                 ),
                 {
@@ -366,6 +380,7 @@ class PostgresGpuStore:
                     "iq": daily_image_quota,
                     "lq": daily_lora_quota,
                     "en": enabled,
+                    "wh_changed": webhook_secret is not None,
                     "whl": wh_last4,
                     "ub": updated_by,
                     "now": utcnow(),
@@ -428,15 +443,20 @@ class PostgresGpuStore:
                     {"ws": workspace_id},
                 )
             ).fetchone()
-            kv = int(prev[0]) if prev else self._box._key_version
+            prev_kv = int(prev[0]) if prev else self._box._key_version
+            kv = prev_kv
             sb = str(prev[1]) if prev else ""
             sw = str(prev[2]) if prev else ""
             last4 = str(prev[3]) if prev else ""
             if bearer_token is not None:
                 kv, sb = self._box.seal(bearer_token)
                 last4 = bearer_token[-4:] if bearer_token else ""
+                if webhook_secret is None and sw and prev_kv != kv:
+                    _, sw = self._box.seal(self._box.unseal(sw))
             if webhook_secret is not None:
                 kv, sw = self._box.seal(webhook_secret)
+                if bearer_token is None and sb and prev_kv != kv:
+                    _, sb = self._box.seal(self._box.unseal(sb))
             await s.execute(
                 text(
                     "INSERT INTO workspace_gpu_endpoints "
@@ -925,10 +945,20 @@ class PostgresGpuStore:
                     if kv == self._box._key_version:
                         report.already_current += 1
                         continue
+                    missing: int | None = None
                     try:
+                        for raw_env in (r[2], r[3]):
+                            if raw_env:
+                                mv = self._box.missing_version(str(raw_env))
+                                if mv is not None:
+                                    missing = mv
+                                    break
+                        if missing is not None:
+                            report.missing_version.setdefault(missing, []).append(f"{tbl}:{row_id}")
+                            continue
                         sb = self._box.unseal(str(r[2])) if r[2] else ""
                         sw = self._box.unseal(str(r[3])) if r[3] else ""
-                    except CryptoError:
+                    except (CryptoError, json.JSONDecodeError, KeyError, TypeError, ValueError):
                         report.unopenable.append(f"{tbl}:{row_id}")
                         continue
                     if not dry_run:
@@ -974,13 +1004,23 @@ class PostgresGpuStore:
                     check.checked += 1
                     row_id, kv = str(r[0]), int(r[1])
                     counts[kv] = counts.get(kv, 0) + 1
+                    missing: int | None = None
                     try:
+                        for raw_env in (r[2], r[3]):
+                            if raw_env:
+                                mv = self._box.missing_version(str(raw_env))
+                                if mv is not None:
+                                    missing = mv
+                                    break
+                        if missing is not None:
+                            check.missing_version.setdefault(missing, []).append(f"{tbl}:{row_id}")
+                            continue
                         if r[2]:
                             self._box.unseal(str(r[2]))
                         if r[3]:
                             self._box.unseal(str(r[3]))
                         check.opened += 1
-                    except CryptoError:
+                    except (CryptoError, json.JSONDecodeError, KeyError, TypeError, ValueError):
                         check.unopenable.append(f"{tbl}:{row_id}")
         check.by_version = [
             KeyVersionCount(key_version=k, status="active", count=v)

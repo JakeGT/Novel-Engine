@@ -664,7 +664,7 @@ function Advanced({ versions, published }: { versions: SchemaVersion[]; publishe
 
 /** Shape the story bible: which types of entry exist, their fields, and the kinds of fact. */
 export function CustomizePage() {
-  const { scope, canWrite } = useProject()
+  const { scope, canWrite, canAdmin } = useProject()
   const versions = useQuery({
     queryKey: scopedKey(scope, 'schemas'),
     queryFn: () => api.listSchemaVersions(scope),
@@ -784,8 +784,13 @@ export function CustomizePage() {
           </ul>
         </section>
 
-        {canWrite && scope.workspaceId && (
-          <ProjectModelOverrides workspaceId={scope.workspaceId} scope={scope} />
+        {canWrite && (
+          <ProjectModelOverrides
+            workspaceId={scope.workspaceId ?? 'local-workspace'}
+            scope={scope}
+            canAdmin={canAdmin}
+            hosted={Boolean(scope.workspaceId)}
+          />
         )}
 
         {versions.isSuccess && (
@@ -821,9 +826,13 @@ export function CustomizePage() {
 function ProjectModelOverrides({
   workspaceId,
   scope,
+  canAdmin,
+  hosted,
 }: {
   workspaceId: string
   scope: { workspaceId: string | null; projectId: string }
+  canAdmin: boolean
+  hosted: boolean
 }) {
   const providers = useQuery({
     queryKey: ['ai-providers'],
@@ -833,20 +842,24 @@ function ProjectModelOverrides({
   const credentials = useQuery({
     queryKey: ['credentials', workspaceId],
     queryFn: () => api.listCredentials(workspaceId),
-    enabled: Boolean(workspaceId),
+    enabled: hosted && canAdmin,
   })
-  const connected = [
-    ...new Set(
-      (credentials.data ?? [])
-        .filter((item) => item.status === 'active')
-        .map((item) => item.provider),
-    ),
-  ]
+  const catalogue = providers.data ?? []
+  const connected =
+    hosted && canAdmin && credentials.isSuccess
+      ? [
+          ...new Set(
+            credentials.data
+              .filter((item) => item.status === 'active')
+              .map((item) => item.provider),
+          ),
+        ]
+      : catalogue.map((item) => item.id)
   return (
     <RoleRoutesCard
       workspaceId={workspaceId}
       scope={scope}
-      providers={providers.data ?? []}
+      providers={catalogue}
       connectedProviderIds={connected}
     />
   )

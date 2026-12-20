@@ -137,8 +137,12 @@ def build_workflow(params: WorkflowParams) -> dict[str, Any]:
         model_ref = [nid, 0]
         clip_ref = [nid, 1]
 
+    graph["2"]["inputs"]["clip"] = clip_ref
+    graph["3"]["inputs"]["clip"] = clip_ref
+
     pos_cond_ref: list[Any] = ["2", 0]
     if params.task == "scene_compose" and params.composition_slots:
+        area_refs: list[list[Any]] = []
         for slot in params.composition_slots[:4]:
             if slot.region is None:
                 continue
@@ -148,7 +152,7 @@ def build_workflow(params: WorkflowParams) -> dict[str, Any]:
             graph[nid] = {
                 "class_type": "ConditioningSetAreaPercentage",
                 "inputs": {
-                    "conditioning": pos_cond_ref,
+                    "conditioning": ["2", 0],
                     "width": round(w, 4),
                     "height": round(h, 4),
                     "x": round(x, 4),
@@ -156,7 +160,20 @@ def build_workflow(params: WorkflowParams) -> dict[str, Any]:
                     "strength": slot.lora_strength,
                 },
             }
-            pos_cond_ref = [nid, 0]
+            area_refs.append([nid, 0])
+        if area_refs:
+            pos_cond_ref = area_refs[0]
+            for extra_ref in area_refs[1:]:
+                combine_id = str(next_id)
+                next_id += 1
+                graph[combine_id] = {
+                    "class_type": "ConditioningCombine",
+                    "inputs": {
+                        "conditioning_1": pos_cond_ref,
+                        "conditioning_2": extra_ref,
+                    },
+                }
+                pos_cond_ref = [combine_id, 0]
 
     denoise = params.denoise if params.task == "inpaint" else 1.0
     if params.task == "inpaint" and params.inpaint_region is not None:

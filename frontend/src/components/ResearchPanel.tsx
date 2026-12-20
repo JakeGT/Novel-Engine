@@ -4,6 +4,21 @@ import { api, type ResearchHit, type ResearchNote } from '../api/client'
 import { scopedKey, useProject } from '../project'
 import { Button, ErrorNotice } from './ui'
 
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim())
+}
+
+function CitationTitle({ url, title }: { url: string; title: string }) {
+  if (isSafeHttpUrl(url)) {
+    return (
+      <a href={url} target="_blank" rel="noreferrer noopener" className="small">
+        <strong>{title || url}</strong>
+      </a>
+    )
+  }
+  return <strong className="small">{title || url}</strong>
+}
+
 /** Opt-in world-building web research drawer and cited notes (ADR-027). */
 export function ResearchPanel({
   targetKind,
@@ -64,7 +79,7 @@ export function ResearchPanel({
       <div className="row spread" style={{ alignItems: 'center', gap: '0.5rem' }}>
         <h2 style={{ margin: 0 }}>Research notes</h2>
         {canWrite && (
-          <label className="row small" style={{ gap: '0.4rem', alignItems: 'center' }}>
+          <label className="check small">
             <input
               type="checkbox"
               checked={enabled}
@@ -106,16 +121,18 @@ export function ResearchPanel({
         </form>
       )}
 
+      <ErrorNotice
+        error={settings.error ?? notes.error ?? toggle.error ?? remove.error}
+        prefix="Research action failed"
+      />
       <ErrorNotice error={search.error} prefix="Could not search" />
       <ErrorNotice error={save.error} prefix="Could not save note" />
 
       {hits.length > 0 && (
         <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0, gap: '0.5rem' }}>
-          {hits.map((hit) => (
-            <li key={hit.url} className="panel stack" style={{ padding: '0.6rem', gap: '0.25rem' }}>
-              <a href={hit.url} target="_blank" rel="noreferrer noopener" className="small">
-                <strong>{hit.title || hit.url}</strong>
-              </a>
+          {hits.map((hit, idx) => (
+            <li key={`${hit.url}:${idx}`} className="panel stack" style={{ padding: '0.6rem', gap: '0.25rem' }}>
+              <CitationTitle url={hit.url} title={hit.title} />
               <p className="small muted" style={{ margin: 0 }}>{hit.snippet}</p>
               {canWrite && (
                 <div>
@@ -134,11 +151,14 @@ export function ResearchPanel({
           {(notes.data?.items ?? []).map((note: ResearchNote) => (
             <li key={note.id} className="panel stack" style={{ padding: '0.6rem', gap: '0.25rem' }}>
               <div className="row spread" style={{ alignItems: 'baseline', gap: '0.5rem' }}>
-                <a href={note.url} target="_blank" rel="noreferrer noopener" className="small">
-                  <strong>{note.title || note.url}</strong>
-                </a>
+                <CitationTitle url={note.url} title={note.title} />
                 {canWrite && (
-                  <Button size="sm" variant="ghost" onClick={() => remove.mutate(note.id)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(note.id)}
+                  >
                     Remove
                   </Button>
                 )}
@@ -171,21 +191,19 @@ export function ResearchDrawer({ targetKind, targetId }: { targetKind?: string; 
 export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) {
   const [open, setOpen] = useState(false)
   const client = useQueryClient()
-  const [provider, setProvider] = useState<'none' | 'brave' | 'tavily' | 'exa' | 'native'>('none')
+  const [draftProvider, setDraftProvider] = useState<'none' | 'brave' | 'tavily' | 'exa' | 'native' | null>(null)
   const [apiKey, setApiKey] = useState('')
-  const [allowNative, setAllowNative] = useState(false)
+  const [draftAllowNative, setDraftAllowNative] = useState<boolean | null>(null)
   const [savedMsg, setSavedMsg] = useState('')
 
   const settings = useQuery({
     queryKey: ['workspace-research', workspaceId],
-    queryFn: async () => {
-      const found = await api.getWorkspaceResearch(workspaceId)
-      setProvider(found.provider)
-      setAllowNative(found.allow_native_search)
-      return found
-    },
+    queryFn: () => api.getWorkspaceResearch(workspaceId),
     enabled: open && Boolean(workspaceId),
   })
+
+  const provider = draftProvider ?? settings.data?.provider ?? 'none'
+  const allowNative = draftAllowNative ?? settings.data?.allow_native_search ?? false
 
   const save = useMutation({
     mutationFn: () =>
@@ -196,6 +214,8 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
       }),
     onSuccess: async () => {
       setApiKey('')
+      setDraftProvider(null)
+      setDraftAllowNative(null)
       setSavedMsg('Saved web research settings.')
       await client.invalidateQueries({ queryKey: ['workspace-research', workspaceId] })
     },
@@ -222,6 +242,7 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
           style={{ gap: '0.5rem' }}
           onSubmit={(event) => {
             event.preventDefault()
+            setSavedMsg('')
             save.mutate()
           }}
         >
@@ -229,7 +250,10 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
             <span className="small">Search service</span>
             <select
               value={provider}
-              onChange={(event) => setProvider(event.target.value as typeof provider)}
+              onChange={(event) => {
+                setDraftProvider(event.target.value as typeof provider)
+                setSavedMsg('')
+              }}
             >
               <option value="none">Off</option>
               <option value="brave">Brave Search</option>
@@ -248,20 +272,29 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
                 autoComplete="off"
                 value={apiKey}
                 placeholder="Paste a new key to save or replace"
-                onChange={(event) => setApiKey(event.target.value)}
+                onChange={(event) => {
+                  setApiKey(event.target.value)
+                  setSavedMsg('')
+                }}
               />
             </label>
           )}
-          <label className="row small" style={{ gap: '0.4rem', alignItems: 'center' }}>
+          <label className="check small">
             <input
               type="checkbox"
               checked={allowNative}
-              onChange={(event) => setAllowNative(event.target.checked)}
+              onChange={(event) => {
+                setDraftAllowNative(event.target.checked)
+                setSavedMsg('')
+              }}
             />
             <span>Allow model built-in web search when enabled on a story</span>
           </label>
-          <ErrorNotice error={save.error} prefix="Could not save web research settings" />
-          {savedMsg && <p className="small muted">{savedMsg}</p>}
+          <ErrorNotice
+            error={settings.error ?? save.error}
+            prefix="Could not save web research settings"
+          />
+          {savedMsg && <p className="small muted" role="status">{savedMsg}</p>}
           <div className="actions">
             <Button type="submit" size="sm" variant="primary" disabled={save.isPending}>
               Save settings

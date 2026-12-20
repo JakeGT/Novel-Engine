@@ -32,6 +32,7 @@ def wire_agent_harness(
     studio = getattr(container, "studio_service", None)
     if studio is not None:
         studio.agent_runtime = container.agent_runtime
+        studio.rule_service = getattr(container, "rule_service", None)
 
     if comment_store is not None:
         from backend.services.comment_service import CommentService

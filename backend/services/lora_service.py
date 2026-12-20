@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import hashlib
 import json
 import re
@@ -11,7 +13,12 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from backend.adapters.system import uuid7
-from backend.domain.errors import ConflictError, NotFoundError, ValidationError
+from backend.domain.errors import (
+    CapabilityUnavailableError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
 from backend.domain.identity import AccessScope, utcnow
 from backend.domain.image_metadata import strip_metadata
 from backend.domain.jobs import Job
@@ -25,9 +32,21 @@ from backend.domain.visuals import (
     VisualTask,
 )
 from backend.services.job_runner import JobContext, JobSubmission
+from backend.services.provider_route import resolve_provider
 
 LORA_TRAIN_JOB = "lora_train"
 CAPTION_PROMPT_VERSION = prompt_version("lora-training-caption")
+
+
+def _decode_bytes(raw: Any) -> bytes:
+    if isinstance(raw, (bytes, bytearray)):
+        return bytes(raw)
+    if isinstance(raw, str) and raw:
+        try:
+            return base64.b64decode(raw, validate=True)
+        except ValueError:
+            return b""
+    return b""
 
 
 class LoraCaptionSheet(BaseModel):
@@ -85,6 +104,9 @@ class LoraService:
         tenancy: Any = None,
         local_mode: bool = False,
         model: str | None = None,
+        settings: Any = None,
+        credentials: Any = None,
+        usage: Any = None,
     ) -> None:
         self._store = store
         self._routing = routing
@@ -97,6 +119,9 @@ class LoraService:
         self._tenancy = tenancy
         self._local_mode = local_mode
         self._model = model
+        self._settings = settings
+        self._credentials = credentials
+        self._usage = usage
 
     def register_jobs(self) -> None:
         if self._runner is not None:
@@ -209,11 +234,32 @@ class LoraService:
         if self._ai is None:
             raise ValidationError("Assistant is unavailable for caption drafting.")
         msgs = lora_training_caption_messages(ds.trigger_word, subject_name, len(ds.items), notes)
+        api_key: str | None = None
+        base_url: str | None = None
+        sink: Any = None
+        if self._settings is not None and (
+            self._credentials is not None or self._usage is not None
+        ):
+            _, api_key, base_url, sink = await resolve_provider(
+                settings=self._settings,
+                credentials=self._credentials,
+                usage=self._usage,
+                scope=scope,
+                estimated_tokens=max(400, len(ds.items) * 80),
+                idempotency_key=f"lora-caption:{ds.id}:{len(ds.items)}",
+                role="extract",
+            )
         resp = await self._ai.generate_structured(
             messages=msgs,
             response_format=LoraCaptionSheet,
             model=self._model,
+            api_key=api_key,
+            base_url=base_url,
         )
+        if sink is not None and getattr(resp, "usage", None) is not None:
+            await sink(
+                resp.usage, resp.model, idempotency_key=f"lora-caption:{ds.id}:{len(ds.items)}"
+            )
         raw_caps = list(getattr(resp.parsed, "captions", ()) or ())
         new_items: list[dict[str, Any]] = []
         for idx, item in enumerate(ds.items):
@@ -284,6 +330,17 @@ class LoraService:
         idempotency_key: str = "",
     ) -> tuple[Job, LoraAdapter]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        if idempotency_key and hasattr(self._runner, "find_by_key"):
+            existing_job = await self._runner.find_by_key(
+                scope, workspace_id, project_id, idempotency_key
+            )
+            if existing_job is not None:
+                existing_adapter_id = str(existing_job.payload.get("adapter_id") or "")
+                existing_adapter = await self._store.get_adapter(
+                    workspace_id, project_id, existing_adapter_id
+                )
+                if existing_adapter is not None:
+                    return existing_job, existing_adapter
         ds = await self._store.get_dataset(workspace_id, project_id, dataset_id)
         if ds is None:
             raise NotFoundError("Dataset not found.")
@@ -345,40 +402,72 @@ class LoraService:
         if adapter is None:
             raise NotFoundError("LoRA adapter not found.")
 
-        endpoint = await self._routing.resolve(ws)
-        await ctx.step("Submitting LoRA training job", 15)
-        res = await self._adapter.submit_train(
-            endpoint,
-            {
-                "workspace_id": ws,
-                "trigger_word": adapter.trigger_word,
-                "base_checkpoint": adapter.base_checkpoint,
-                "steps": int(p.get("steps") or 800),
-            },
-        )
-        outputs = list(res.get("outputs") or [])
-        if not outputs:
-            await self._store.save_adapter(replace(adapter, status=LoraStatus.FAILED))
-            raise ValidationError("Training returned no model weights.")
-        out = outputs[0]
-        weights_bytes = bytes(out.get("weights_bytes") or b"")
-        w_stat = self._objects.put(
-            weights_bytes,
-            workspace_id=ws,
-            project_id=prj,
-            content_type="application/octet-stream",
-        )
-
-        grid_key: str | None = None
-        grid_bytes = bytes(out.get("validation_grid_bytes") or b"")
-        if grid_bytes:
-            clean_grid = strip_metadata(grid_bytes, "image/png")
-            if self._processor is not None:
-                await self._processor.process(clean_grid)
-            g_stat = self._objects.put(
-                clean_grid, workspace_id=ws, project_id=prj, content_type="image/png"
+        try:
+            endpoint = await self._routing.resolve(ws)
+            await ctx.step("Submitting LoRA training job", 15)
+            res = await self._adapter.submit_train(
+                endpoint,
+                {
+                    "workspace_id": ws,
+                    "trigger_word": adapter.trigger_word,
+                    "base_checkpoint": adapter.base_checkpoint,
+                    "steps": int(p.get("steps") or 800),
+                },
             )
-            grid_key = g_stat.key
+            outputs = list(res.get("outputs") or [])
+            gpu_job_id = str(res.get("job_id") or "")
+            if (
+                not outputs
+                and gpu_job_id
+                and str(res.get("status") or "") in ("queued", "running")
+                and hasattr(self._adapter, "job_status")
+            ):
+                for _ in range(3600):
+                    if hasattr(ctx, "is_cancelled") and await ctx.is_cancelled():
+                        if hasattr(self._adapter, "cancel"):
+                            await self._adapter.cancel(endpoint, gpu_job_id)
+                        raise CapabilityUnavailableError("LoRA training was cancelled.")
+                    status = await self._adapter.job_status(endpoint, gpu_job_id)
+                    if status.status == "succeeded":
+                        outputs = list(status.outputs)
+                        break
+                    if status.status in ("failed", "cancelled"):
+                        raise CapabilityUnavailableError(
+                            status.error or "LoRA training did not complete."
+                        )
+                    await asyncio.sleep(0.25)
+            if not outputs:
+                raise ValidationError("Training returned no model weights.")
+            out = outputs[0]
+            weights_bytes = _decode_bytes(
+                out.get("weights_b64") if "weights_b64" in out else out.get("weights_bytes")
+            )
+            if not weights_bytes:
+                raise ValidationError("Training returned empty or invalid model weights.")
+            w_stat = self._objects.put(
+                weights_bytes,
+                workspace_id=ws,
+                project_id=prj,
+                content_type="application/octet-stream",
+            )
+
+            grid_key: str | None = None
+            grid_bytes = _decode_bytes(
+                out.get("validation_grid_b64")
+                if "validation_grid_b64" in out
+                else out.get("validation_grid_bytes")
+            )
+            if grid_bytes:
+                clean_grid = await asyncio.to_thread(strip_metadata, grid_bytes, "image/png")
+                if self._processor is not None:
+                    await self._processor.process(clean_grid)
+                g_stat = self._objects.put(
+                    clean_grid, workspace_id=ws, project_id=prj, content_type="image/png"
+                )
+                grid_key = g_stat.key
+        except Exception:
+            await self._store.save_adapter(replace(adapter, status=LoraStatus.FAILED))
+            raise
 
         updated = replace(
             adapter,

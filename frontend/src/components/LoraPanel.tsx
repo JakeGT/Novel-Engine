@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { components } from '../api/schema'
+import { newRequestKey } from '../lib/studio'
 import { scopedKey, useProject } from '../project'
+import { ScopedImage } from './ScopedImage'
 import { Badge, Button, ErrorNotice, Field, Loading } from './ui'
 
 type LoraScopeKind = components['schemas']['LoraScopeKind']
@@ -16,6 +18,14 @@ const SCOPE_OPTIONS: { value: LoraScopeKind; label: string }[] = [
   { value: 'style', label: 'Style' },
 ]
 
+function parseOptionalInt(raw: string): { value: number | null; valid: boolean } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { value: null, valid: true }
+  const parsed = Number(trimmed)
+  if (!Number.isInteger(parsed)) return { value: null, valid: false }
+  return { value: parsed, valid: true }
+}
+
 export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjectName?: string }) {
   const { scope, canWrite } = useProject()
   const qc = useQueryClient()
@@ -26,12 +36,20 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
   const [steps, setSteps] = useState('800')
   const [appliesFrom, setAppliesFrom] = useState('')
   const [appliesUntil, setAppliesUntil] = useState('')
+  const [windowError, setWindowError] = useState<string | null>(null)
+  const [bootstrapNotice, setBootstrapNotice] = useState<string | null>(null)
+  const trainKeys = useRef<Record<string, string>>({})
 
   const dsKey = scopedKey(scope, 'lora-datasets')
   const lorasKey = scopedKey(scope, 'loras', entityId ?? 'all')
 
   const datasets = useQuery({ queryKey: dsKey, queryFn: () => api.listLoraDatasets(scope) })
-  const adapters = useQuery({ queryKey: lorasKey, queryFn: () => api.listLoras(scope, entityId) })
+  const adapters = useQuery({
+    queryKey: lorasKey,
+    queryFn: () => api.listLoras(scope, entityId),
+    refetchInterval: (query) =>
+      (query.state.data?.items ?? []).some((item) => item.status === 'training') ? 3000 : false,
+  })
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: dsKey })
@@ -40,6 +58,10 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
 
   const bootstrap = useMutation({
     mutationFn: () => api.bootstrapLora(scope, { entity_id: entityId ?? '', count: 2 }),
+    onSuccess: () => {
+      setBootstrapNotice('Turnaround drafts have been queued under Picture drafts.')
+      void qc.invalidateQueries({ queryKey: scopedKey(scope, 'visual-drafts') })
+    },
   })
   const createDs = useMutation({
     mutationFn: () =>
@@ -67,19 +89,33 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
     onSuccess: refresh,
   })
   const train = useMutation({
-    mutationFn: (ds: LoraDataset) =>
-      api.trainLora(scope, {
+    mutationFn: (ds: LoraDataset) => {
+      const key = (trainKeys.current[ds.id] ??= newRequestKey())
+      return api.trainLora(scope, {
         dataset_id: ds.id,
         name: name.trim() || `${ds.trigger_word} model`,
         steps: Math.max(10, Number(steps) || 800),
-      }),
-    onSuccess: refresh,
+        idempotency_key: key,
+      })
+    },
+    onSuccess: (_, ds) => {
+      delete trainKeys.current[ds.id]
+      refresh()
+    },
   })
   const activate = useMutation({
-    mutationFn: (adapterId: string) =>
+    mutationFn: ({
+      adapterId,
+      from,
+      until,
+    }: {
+      adapterId: string
+      from: number | null
+      until: number | null
+    }) =>
       api.activateLora(scope, adapterId, {
-        applies_from: appliesFrom.trim() ? Number(appliesFrom) : null,
-        applies_until: appliesUntil.trim() ? Number(appliesUntil) : null,
+        applies_from: from,
+        applies_until: until,
       }),
     onSuccess: refresh,
   })
@@ -87,6 +123,25 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
     mutationFn: (adapterId: string) => api.retireLora(scope, adapterId),
     onSuccess: refresh,
   })
+
+  const onActivate = (adapterId: string) => {
+    const parsedFrom = parseOptionalInt(appliesFrom)
+    const parsedUntil = parseOptionalInt(appliesUntil)
+    if (!parsedFrom.valid || !parsedUntil.valid) {
+      setWindowError('Story-time bounds must be whole numbers.')
+      return
+    }
+    if (
+      parsedFrom.value !== null &&
+      parsedUntil.value !== null &&
+      parsedFrom.value > parsedUntil.value
+    ) {
+      setWindowError('Active-from story time cannot be after active-until story time.')
+      return
+    }
+    setWindowError(null)
+    activate.mutate({ adapterId, from: parsedFrom.value, until: parsedUntil.value })
+  }
 
   if (datasets.isPending || adapters.isPending) return <Loading>Loading LoRA models…</Loading>
 
@@ -166,6 +221,16 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
         </div>
       )}
 
+      {bootstrapNotice && (
+        <p className="notice ok small" role="status">
+          {bootstrapNotice}
+        </p>
+      )}
+      {windowError && (
+        <p className="notice danger small" role="alert">
+          {windowError}
+        </p>
+      )}
       <ErrorNotice
         error={
           datasets.error ??
@@ -205,16 +270,31 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
                 </span>
                 {canWrite && !ds.locked_at && (
                   <div className="actions">
-                    <Button size="sm" variant="ghost" onClick={() => captionDs.mutate(ds)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={captionDs.isPending || lockDs.isPending}
+                      onClick={() => captionDs.mutate(ds)}
+                    >
                       Draft captions
                     </Button>
-                    <Button size="sm" variant="primary" onClick={() => lockDs.mutate(ds.id)}>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={lockDs.isPending || captionDs.isPending}
+                      onClick={() => lockDs.mutate(ds.id)}
+                    >
                       Lock dataset
                     </Button>
                   </div>
                 )}
                 {canWrite && ds.locked_at && (
-                  <Button size="sm" variant="primary" onClick={() => train.mutate(ds)}>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={train.isPending}
+                    onClick={() => train.mutate(ds)}
+                  >
                     Train LoRA
                   </Button>
                 )}
@@ -235,7 +315,10 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
                     {...props}
                     value={appliesFrom}
                     placeholder="e.g. 10"
-                    onChange={(e) => setAppliesFrom(e.target.value)}
+                    onChange={(e) => {
+                      setAppliesFrom(e.target.value)
+                      setWindowError(null)
+                    }}
                   />
                 )}
               </Field>
@@ -245,7 +328,10 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
                     {...props}
                     value={appliesUntil}
                     placeholder="open-ended"
-                    onChange={(e) => setAppliesUntil(e.target.value)}
+                    onChange={(e) => {
+                      setAppliesUntil(e.target.value)
+                      setWindowError(null)
+                    }}
                   />
                 )}
               </Field>
@@ -266,19 +352,30 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
                   </span>
                 </span>
                 {ad.has_validation_grid && (
-                  <img
-                    src={`/api/v1/projects/${encodeURIComponent(scope.projectId)}/loras/${encodeURIComponent(ad.id)}/validation-grid`}
+                  <ScopedImage
+                    cacheKey={`lora-grid:${scope.workspaceId ?? ''}:${scope.projectId}:${scope.branchId ?? ''}:${ad.id}`}
+                    load={() => api.loraValidationGridUrl(scope, ad.id)}
                     alt={`${ad.name} validation grid`}
                     style={{ maxWidth: '160px', borderRadius: '6px' }}
                   />
                 )}
                 {canWrite && ad.status === 'awaiting_review' && (
-                  <Button size="sm" variant="primary" onClick={() => activate.mutate(ad.id)}>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={activate.isPending}
+                    onClick={() => onActivate(ad.id)}
+                  >
                     Activate
                   </Button>
                 )}
                 {canWrite && ad.status === 'active' && (
-                  <Button size="sm" variant="ghost" onClick={() => retire.mutate(ad.id)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={retire.isPending}
+                    onClick={() => retire.mutate(ad.id)}
+                  >
                     Retire
                   </Button>
                 )}

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
   api,
+  isApiError,
   type CommentTargetKind,
   type CommentThread,
   type InlinePatch,
@@ -199,8 +200,15 @@ export function InlineComments({
 
       {threads.isPending && <p className="muted small">Loading comments…</p>}
       <ErrorNotice error={threads.error} prefix="Could not load comments" />
-      <ErrorNotice error={accept.error} prefix="Could not apply edit" />
-      <ErrorNotice error={ask.error} prefix="Could not ask the assistant" />
+      <ErrorNotice error={accept.error ?? reject.error} prefix="Could not update edit" />
+      <ErrorNotice error={reply.error ?? toggleStatus.error} prefix="Could not update comment" />
+      {ask.error && isApiError(ask.error, 'not_confirmed') ? (
+        <p className="hint" role="status">
+          Not sent, as you chose. Nothing was spent.
+        </p>
+      ) : (
+        <ErrorNotice error={ask.error} prefix="Could not ask the assistant" />
+      )}
 
       {items.length === 0 && !threads.isPending && (
         <p className="muted small">No comments yet.</p>
@@ -235,7 +243,7 @@ export function InlineComments({
             <p style={{ margin: 0 }}>{c.body}</p>
 
             {(thread.replies ?? []).map((r) => (
-              <div key={r.id} className="small" style={{ paddingLeft: '0.75rem', borderLeft: '2px solid var(--border, #ccc)' }}>
+              <div key={r.id} className="small" style={{ paddingLeft: '0.75rem', borderLeft: '2px solid var(--line)' }}>
                 <strong>{r.author_kind === 'assistant' ? 'Assistant' : 'You'}:</strong> {r.body}
               </div>
             ))}
@@ -279,7 +287,16 @@ export function InlineComments({
                     {c.status === 'open' ? 'Resolve' : 'Reopen'}
                   </Button>
                 </div>
-                <div className="row" style={{ gap: '0.4rem' }}>
+                <form
+                  className="row"
+                  style={{ gap: '0.4rem' }}
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (draftReply.trim() && !reply.isPending) {
+                      reply.mutate({ commentId: c.id, text: draftReply.trim() })
+                    }
+                  }}
+                >
                   <label className="sr-only" htmlFor={`rpl-${c.id}`}>
                     Reply to comment
                   </label>
@@ -291,13 +308,13 @@ export function InlineComments({
                     onChange={(event) => setReplyText((prev) => ({ ...prev, [c.id]: event.target.value }))}
                   />
                   <Button
+                    type="submit"
                     size="sm"
                     disabled={!draftReply.trim() || reply.isPending}
-                    onClick={() => reply.mutate({ commentId: c.id, text: draftReply.trim() })}
                   >
                     Reply
                   </Button>
-                </div>
+                </form>
               </div>
             )}
           </article>

@@ -7,7 +7,12 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import require_project_scope, require_workspace_scope
+from backend.api.auth import (
+    get_project_scope,
+    get_workspace_scope,
+    require_project_scope,
+    require_workspace_scope,
+)
 from backend.api.dependencies import get_container
 from backend.container import Container
 from backend.domain.identity import AccessScope
@@ -109,7 +114,7 @@ def _note_model(n: ResearchNote) -> ResearchNoteModel:
 @router.get("/workspaces/{workspace_id}/research", response_model=WorkspaceResearchSettingsModel)
 async def get_workspace_research(
     workspace_id: str,
-    scope: AccessScope = Depends(require_workspace_scope),
+    scope: AccessScope = Depends(get_workspace_scope),
     container: Container = Depends(get_container),
 ) -> WorkspaceResearchSettingsModel:
     ws = await container.research_service.workspace_settings(scope, workspace_id)
@@ -148,7 +153,7 @@ async def set_workspace_research(
 @router.get("/projects/{project_id}/research/settings", response_model=ProjectResearchToggleModel)
 async def get_project_research_settings(
     project_id: str,
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(get_project_scope),
     container: Container = Depends(get_container),
 ) -> ProjectResearchToggleModel:
     enabled = await container.research_service.project_enabled(
@@ -193,7 +198,7 @@ async def search_research(
 async def list_research_notes(
     project_id: str,
     limit: int = Query(default=50, ge=1, le=200),
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(get_project_scope),
     container: Container = Depends(get_container),
 ) -> ResearchNoteListModel:
     notes = await container.research_service.list_notes(

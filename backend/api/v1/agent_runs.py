@@ -7,7 +7,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from backend.api.auth import require_project_scope
+from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_container
 from backend.container import Container
 from backend.domain.agent_harness import AgentRunEvent, AgentRunRecord
@@ -102,7 +102,7 @@ async def list_agent_runs(
     project_id: str,
     job_id: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=20, ge=1, le=100),
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(get_project_scope),
     container: Container = Depends(get_container),
 ) -> AgentRunListModel:
     """List redacted agent run traces for a story."""
@@ -118,7 +118,7 @@ async def list_agent_runs(
 async def get_agent_run(
     project_id: str,
     run_id: str,
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(get_project_scope),
     container: Container = Depends(get_container),
 ) -> AgentRunDetailModel:
     """Fetch one redacted agent run and its ordered plain-language step events."""

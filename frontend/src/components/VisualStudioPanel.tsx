@@ -2,12 +2,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import type { components } from '../api/schema'
-import { scopedKey, useProject } from '../project'
+import { scopedKey, useInvalidateProject, useProject } from '../project'
+import { ScopedImage } from './ScopedImage'
 import { Badge, Button, ErrorNotice, Field, Loading } from './ui'
 
 type ThemeId = components['schemas']['ThemeId']
 type VisualTask = components['schemas']['VisualTask']
 type VisualDraft = components['schemas']['VisualDraftModel']
+type VisualCheckFinding = components['schemas']['VisualCheckFindingModel']
+
+const DEFAULT_INPAINT_REGION: [number, number, number, number] = [0.25, 0.25, 0.5, 0.5]
 
 const THEME_OPTIONS: { value: ThemeId; label: string }[] = [
   { value: 'anime-manga', label: 'Anime / Manga' },
@@ -15,6 +19,16 @@ const THEME_OPTIONS: { value: ThemeId; label: string }[] = [
   { value: 'realism', label: 'Realism' },
   { value: 'painterly', label: 'Painterly' },
 ]
+
+function firstFindingRegion(findings: VisualCheckFinding[] | undefined): [number, number, number, number] {
+  for (const finding of findings ?? []) {
+    const r = finding.region
+    if (Array.isArray(r) && r.length === 4 && r.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+      return [r[0], r[1], r[2], r[3]]
+    }
+  }
+  return DEFAULT_INPAINT_REGION
+}
 
 export function VisualStudioPanel({
   targetKind,
@@ -27,9 +41,12 @@ export function VisualStudioPanel({
 }) {
   const { scope, canWrite } = useProject()
   const qc = useQueryClient()
+  const invalidateProject = useInvalidateProject(scope)
   const [extraPrompt, setExtraPrompt] = useState('')
   const [includeSecrets, setIncludeSecrets] = useState(false)
-  const [checkNotes, setCheckNotes] = useState<Record<string, string[]>>({})
+  const [checkResults, setCheckResults] = useState<
+    Record<string, { notes: string[]; findings: VisualCheckFinding[] }>
+  >({})
   const draftsKey = scopedKey(scope, 'visual-drafts', targetKind, targetId)
 
   const style = useQuery({
@@ -39,9 +56,20 @@ export function VisualStudioPanel({
   const drafts = useQuery({
     queryKey: draftsKey,
     queryFn: () => api.listVisualDrafts(scope, targetKind, targetId),
+    refetchInterval: (query) =>
+      (query.state.data?.items ?? []).some((d) => d.status === 'queued' || d.status === 'running')
+        ? 2500
+        : false,
   })
   const saveStyle = useMutation({
-    mutationFn: (themeId: ThemeId) => api.setVisualStyle(scope, { theme_id: themeId }),
+    mutationFn: (themeId: ThemeId) =>
+      api.setVisualStyle(scope, {
+        theme_id: themeId,
+        base_checkpoint: style.data?.base_checkpoint ?? null,
+        seed_policy: style.data?.seed_policy,
+        negative_guidance: style.data?.negative_guidance,
+        style_lora_id: style.data?.style_lora_id ?? null,
+      }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: scopedKey(scope, 'visual-style') }),
   })
   const preview = useMutation({
@@ -68,7 +96,10 @@ export function VisualStudioPanel({
   })
   const keep = useMutation({
     mutationFn: (draftId: string) => api.keepVisualDraft(scope, draftId),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: draftsKey }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: draftsKey })
+      await invalidateProject()
+    },
   })
   const discard = useMutation({
     mutationFn: (draftId: string) => api.discardVisualDraft(scope, draftId),
@@ -77,18 +108,26 @@ export function VisualStudioPanel({
   const checkCanon = useMutation({
     mutationFn: (draftId: string) => api.checkVisualDraft(scope, draftId),
     onSuccess: (res, draftId) => {
-      const notes = (res.findings ?? []).map((f) => f.claim)
-      setCheckNotes((prev) => ({ ...prev, [draftId]: notes.length ? notes : ['Matches story facts.'] }))
+      const findings = res.findings ?? []
+      const notes = findings.map((f) => f.claim)
+      setCheckResults((prev) => ({
+        ...prev,
+        [draftId]: { findings, notes: notes.length ? notes : ['Matches story facts.'] },
+      }))
     },
   })
   const fixRegion = useMutation({
     mutationFn: (draftId: string) =>
-      api.inpaintVisualDraft(scope, draftId, { region: [0.25, 0.25, 0.5, 0.5], extra_prompt: extraPrompt.trim() }),
+      api.inpaintVisualDraft(scope, draftId, {
+        region: firstFindingRegion(checkResults[draftId]?.findings),
+        extra_prompt: extraPrompt.trim(),
+      }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: draftsKey }),
   })
 
   if (style.isPending || drafts.isPending) return <Loading>Loading pictures…</Loading>
   const items: VisualDraft[] = drafts.data?.items ?? []
+  const actionBusy = keep.isPending || discard.isPending || checkCanon.isPending || fixRegion.isPending
 
   return (
     <div className="stack tight">
@@ -121,13 +160,13 @@ export function VisualStudioPanel({
         </Field>
       </div>
       {canWrite && (
-        <label className="small" style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+        <label className="check small">
           <input
             type="checkbox"
             checked={includeSecrets}
             onChange={(event) => setIncludeSecrets(event.target.checked)}
           />
-          Include secret story facts in this picture
+          <span>Include secret story facts in this picture</span>
         </label>
       )}
       <div className="actions">
@@ -140,7 +179,20 @@ export function VisualStudioPanel({
           </Button>
         )}
       </div>
-      <ErrorNotice error={style.error ?? preview.error ?? generate.error ?? keep.error ?? checkCanon.error} prefix="Picture action failed" />
+      <ErrorNotice
+        error={
+          style.error ??
+          drafts.error ??
+          saveStyle.error ??
+          preview.error ??
+          generate.error ??
+          keep.error ??
+          discard.error ??
+          checkCanon.error ??
+          fixRegion.error
+        }
+        prefix="Picture action failed"
+      />
       {preview.data && (
         <div className="notice plain small">
           <strong>Prompt:</strong> {preview.data.prompt}
@@ -161,12 +213,20 @@ export function VisualStudioPanel({
         <ul className="rows" aria-label="Generated picture drafts">
           {items.map((draft) => (
             <li key={draft.id} className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              {(draft.status === 'ready' || draft.status === 'kept') && (
+                <ScopedImage
+                  cacheKey={`visual-draft:${scope.workspaceId ?? ''}:${scope.projectId}:${scope.branchId ?? ''}:${draft.id}:${draft.status}`}
+                  load={() => api.visualDraftImageUrl(scope, draft.id)}
+                  alt={`${draft.task} draft`}
+                  style={{ maxWidth: '160px', borderRadius: '6px' }}
+                />
+              )}
               <span className="grow stack tight">
                 <span>
                   <Badge>{draft.status}</Badge> <span className="small muted">{draft.theme_id} · {draft.task}</span>
                 </span>
                 <span className="small">{draft.prompt_text}</span>
-                {checkNotes[draft.id]?.map((line, i) => (
+                {checkResults[draft.id]?.notes.map((line, i) => (
                   <span className="small muted" key={i}>
                     Check: {line}
                   </span>
@@ -174,16 +234,16 @@ export function VisualStudioPanel({
               </span>
               {canWrite && draft.status === 'ready' && (
                 <div className="actions">
-                  <Button size="sm" variant="primary" onClick={() => keep.mutate(draft.id)}>
+                  <Button size="sm" variant="primary" disabled={actionBusy} onClick={() => keep.mutate(draft.id)}>
                     Keep
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => checkCanon.mutate(draft.id)}>
+                  <Button size="sm" variant="ghost" disabled={actionBusy} onClick={() => checkCanon.mutate(draft.id)}>
                     Check against canon
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => fixRegion.mutate(draft.id)}>
+                  <Button size="sm" variant="ghost" disabled={actionBusy} onClick={() => fixRegion.mutate(draft.id)}>
                     Fix region
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => discard.mutate(draft.id)}>
+                  <Button size="sm" variant="ghost" disabled={actionBusy} onClick={() => discard.mutate(draft.id)}>
                     Discard
                   </Button>
                 </div>
@@ -208,7 +268,7 @@ export function VisualStudioDrawer({
   const [open, setOpen] = useState(false)
   if (!open) {
     return (
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+      <Button size="sm" variant="ghost" aria-expanded={false} onClick={() => setOpen(true)}>
         Generate picture
       </Button>
     )
@@ -217,7 +277,7 @@ export function VisualStudioDrawer({
     <section className="card stack tight" aria-label="Picture drafts">
       <div className="actions" style={{ justifyContent: 'space-between' }}>
         <strong>Generate picture</strong>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+        <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => setOpen(false)}>
           Close
         </Button>
       </div>
@@ -227,23 +287,21 @@ export function VisualStudioDrawer({
 }
 
 export function WorkspaceGpuCard({ workspaceId }: { workspaceId: string }) {
+  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [baseUrl, setBaseUrl] = useState('')
+  const [draftBaseUrl, setDraftBaseUrl] = useState<string | null>(null)
   const [token, setToken] = useState('')
-  const [enabled, setEnabled] = useState(false)
-  const [allowCustom, setAllowCustom] = useState(false)
+  const [draftEnabled, setDraftEnabled] = useState<boolean | null>(null)
+  const [draftAllowCustom, setDraftAllowCustom] = useState<boolean | null>(null)
   const [saved, setSaved] = useState(false)
   const query = useQuery({
     queryKey: ['workspace-gpu', workspaceId],
-    queryFn: async () => {
-      const res = await api.getWorkspaceGpuEndpoint(workspaceId)
-      setBaseUrl(res.base_url)
-      setEnabled(res.enabled)
-      setAllowCustom(res.allow_custom_workflows)
-      return res
-    },
-    enabled: open,
+    queryFn: () => api.getWorkspaceGpuEndpoint(workspaceId),
+    enabled: open && Boolean(workspaceId),
   })
+  const baseUrl = draftBaseUrl ?? query.data?.base_url ?? ''
+  const enabled = draftEnabled ?? query.data?.enabled ?? false
+  const allowCustom = draftAllowCustom ?? query.data?.allow_custom_workflows ?? false
   const save = useMutation({
     mutationFn: () =>
       api.putWorkspaceGpuEndpoint(workspaceId, {
@@ -252,16 +310,20 @@ export function WorkspaceGpuCard({ workspaceId }: { workspaceId: string }) {
         allow_custom_workflows: allowCustom,
         ...(token.trim() ? { bearer_token: token.trim() } : {}),
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setToken('')
+      setDraftBaseUrl(null)
+      setDraftEnabled(null)
+      setDraftAllowCustom(null)
       setSaved(true)
+      await qc.invalidateQueries({ queryKey: ['workspace-gpu', workspaceId] })
     },
   })
 
   if (!open) {
     return (
       <div>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+        <Button size="sm" variant="ghost" aria-expanded={false} onClick={() => setOpen(true)}>
           Set up picture server
         </Button>
       </div>
@@ -276,25 +338,60 @@ export function WorkspaceGpuCard({ workspaceId }: { workspaceId: string }) {
     <section className="card stack tight" aria-label="Workspace picture server">
       <div className="actions" style={{ justifyContent: 'space-between' }}>
         <h2>Picture server (GPU)</h2>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+        <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => setOpen(false)}>
           Close
         </Button>
       </div>
       {query.isPending && <Loading>Loading…</Loading>}
       <form className="stack tight" onSubmit={onSubmit}>
         <Field label="Server address">
-          {(props) => <input {...props} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />}
+          {(props) => (
+            <input
+              {...props}
+              value={baseUrl}
+              onChange={(e) => {
+                setDraftBaseUrl(e.target.value)
+                setSaved(false)
+              }}
+            />
+          )}
         </Field>
         <Field label="Access token (optional)">
-          {(props) => <input {...props} type="password" value={token} onChange={(e) => setToken(e.target.value)} />}
+          {(props) => (
+            <input
+              {...props}
+              type="password"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value)
+                setSaved(false)
+              }}
+            />
+          )}
         </Field>
-        <label className="small">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Use this workspace server
+        <label className="check small">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => {
+              setDraftEnabled(e.target.checked)
+              setSaved(false)
+            }}
+          />
+          <span>Use this workspace server</span>
         </label>
-        <label className="small">
-          <input type="checkbox" checked={allowCustom} onChange={(e) => setAllowCustom(e.target.checked)} /> Allow custom workflows on this server
+        <label className="check small">
+          <input
+            type="checkbox"
+            checked={allowCustom}
+            onChange={(e) => {
+              setDraftAllowCustom(e.target.checked)
+              setSaved(false)
+            }}
+          />
+          <span>Allow custom workflows on this server</span>
         </label>
-        <ErrorNotice error={save.error} prefix="Could not save server" />
+        <ErrorNotice error={query.error ?? save.error} prefix="Could not save server" />
         {saved && <p className="notice ok small" role="status">Saved.</p>}
         <div className="actions">
           <Button size="sm" variant="primary" type="submit" disabled={save.isPending}>
@@ -307,25 +404,23 @@ export function WorkspaceGpuCard({ workspaceId }: { workspaceId: string }) {
 }
 
 export function SiteGpuCard() {
+  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [baseUrl, setBaseUrl] = useState('')
+  const [draftBaseUrl, setDraftBaseUrl] = useState<string | null>(null)
   const [token, setToken] = useState('')
-  const [dailyImages, setDailyImages] = useState(50)
-  const [dailyLoras, setDailyLoras] = useState(2)
-  const [enabled, setEnabled] = useState(false)
+  const [draftDailyImages, setDraftDailyImages] = useState<number | null>(null)
+  const [draftDailyLoras, setDraftDailyLoras] = useState<number | null>(null)
+  const [draftEnabled, setDraftEnabled] = useState<boolean | null>(null)
   const [saved, setSaved] = useState(false)
   const query = useQuery({
     queryKey: ['site-gpu-setup'],
-    queryFn: async () => {
-      const res = await api.getSiteGpuSetup()
-      setBaseUrl(res.base_url)
-      setEnabled(res.enabled)
-      setDailyImages(res.daily_image_quota)
-      setDailyLoras(res.daily_lora_quota)
-      return res
-    },
+    queryFn: () => api.getSiteGpuSetup(),
     enabled: open,
   })
+  const baseUrl = draftBaseUrl ?? query.data?.base_url ?? ''
+  const enabled = draftEnabled ?? query.data?.enabled ?? false
+  const dailyImages = draftDailyImages ?? query.data?.daily_image_quota ?? 50
+  const dailyLoras = draftDailyLoras ?? query.data?.daily_lora_quota ?? 2
   const save = useMutation({
     mutationFn: () =>
       api.putSiteGpuSetup({
@@ -335,16 +430,21 @@ export function SiteGpuCard() {
         daily_lora_quota: dailyLoras,
         ...(token.trim() ? { bearer_token: token.trim() } : {}),
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setToken('')
+      setDraftBaseUrl(null)
+      setDraftEnabled(null)
+      setDraftDailyImages(null)
+      setDraftDailyLoras(null)
       setSaved(true)
+      await qc.invalidateQueries({ queryKey: ['site-gpu-setup'] })
     },
   })
 
   if (!open) {
     return (
       <div>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+        <Button size="sm" variant="ghost" aria-expanded={false} onClick={() => setOpen(true)}>
           Set up site picture server
         </Button>
       </div>
@@ -359,14 +459,23 @@ export function SiteGpuCard() {
     <section className="card stack tight" aria-label="Site picture server">
       <div className="actions" style={{ justifyContent: 'space-between' }}>
         <h2>Shared picture server (GPU)</h2>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+        <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => setOpen(false)}>
           Close
         </Button>
       </div>
       {query.isPending && <Loading>Loading…</Loading>}
       <form className="stack tight" onSubmit={onSubmit}>
         <Field label="Server address">
-          {(props) => <input {...props} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />}
+          {(props) => (
+            <input
+              {...props}
+              value={baseUrl}
+              onChange={(e) => {
+                setDraftBaseUrl(e.target.value)
+                setSaved(false)
+              }}
+            />
+          )}
         </Field>
         <div className="grid-2">
           <Field label="Daily images per workspace">
@@ -376,7 +485,10 @@ export function SiteGpuCard() {
                 type="number"
                 min={0}
                 value={dailyImages}
-                onChange={(e) => setDailyImages(Number(e.target.value) || 0)}
+                onChange={(e) => {
+                  setDraftDailyImages(Number(e.target.value) || 0)
+                  setSaved(false)
+                }}
               />
             )}
           </Field>
@@ -387,18 +499,39 @@ export function SiteGpuCard() {
                 type="number"
                 min={0}
                 value={dailyLoras}
-                onChange={(e) => setDailyLoras(Number(e.target.value) || 0)}
+                onChange={(e) => {
+                  setDraftDailyLoras(Number(e.target.value) || 0)
+                  setSaved(false)
+                }}
               />
             )}
           </Field>
         </div>
         <Field label="Access token (optional)">
-          {(props) => <input {...props} type="password" value={token} onChange={(e) => setToken(e.target.value)} />}
+          {(props) => (
+            <input
+              {...props}
+              type="password"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value)
+                setSaved(false)
+              }}
+            />
+          )}
         </Field>
-        <label className="small">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Enable shared picture server
+        <label className="check small">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => {
+              setDraftEnabled(e.target.checked)
+              setSaved(false)
+            }}
+          />
+          <span>Enable shared picture server</span>
         </label>
-        <ErrorNotice error={save.error} prefix="Could not save site server" />
+        <ErrorNotice error={query.error ?? save.error} prefix="Could not save site server" />
         {saved && <p className="notice ok small" role="status">Saved.</p>}
         <div className="actions">
           <Button size="sm" variant="primary" type="submit" disabled={save.isPending}>

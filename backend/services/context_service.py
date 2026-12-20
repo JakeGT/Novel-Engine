@@ -1031,18 +1031,22 @@ class ContextService:
                         )
                     )
 
-        # What has happened, nearest the scene's time first.
+        # What has happened, nearest the scene's time first (filter future events before capping).
         involved = [
             event
             for event in story.events
-            if any(part.entity_id in cast for part in event.participants)
-            or any(location in cast for location in event.location_ids)
+            if (
+                any(part.entity_id in cast for part in event.participants)
+                or any(location in cast for location in event.location_ids)
+            )
+            and not (
+                moment is not None
+                and times[event.id].interval is not None
+                and compare(times[event.id].interval, moment) is Order.AFTER
+            )
         ]
         for event in involved[:MAX_EVENTS]:
             interval = times[event.id].interval
-            if moment is not None and interval is not None:
-                if compare(interval, moment) is Order.AFTER:
-                    continue
             words = describe(event.when, unit=unit, event_name=event_names.get)
             closeness = 0.0
             if moment is not None and interval is not None:
@@ -1081,6 +1085,7 @@ class ContextService:
                 )
             parent_id = parent.parent_id
             depth += 1
+        seen_threads: set[str] = set()
         for thread_id, verb in (
             [(t, "opens") for t in scene.sets_up]
             + [(t, "moves") for t in thread_advances(scene.details)]
@@ -1089,9 +1094,15 @@ class ContextService:
             thread = plan_by_id.get(thread_id)
             if thread is not None and thread.is_active:
                 along = " along" if verb == "moves" else ""
+                key = (
+                    f"thread:{scene.id}:{verb}:{thread.id}"
+                    if thread.id in seen_threads
+                    else f"thread:{scene.id}:{thread.id}"
+                )
+                seen_threads.add(thread.id)
                 out.append(
                     ContextItem(
-                        key=f"thread:{scene.id}:{thread.id}",
+                        key=key,
                         section=ContextSection.PLAN,
                         text=f"This scene {verb} the thread “{thread.title}”{along}.",
                         reason=f"You said the scene {verb} it{along}.",
@@ -1989,6 +2000,7 @@ class ContextService:
             workspace_id, project_id, scene, order, items, position, EARLIER_SCENES
         )
         out: list[ContextItem] = []
+        order_by_id = {item.id: item for item in order}
         who = names.get(pov) if pov else None
         for entry in found:
             part = entry.part
@@ -1996,9 +2008,9 @@ class ContextService:
             distance = ranking.distance(last) or 0
             others = {
                 seen
-                for item in order
-                if item.id in entry.scene_ids
-                for seen in item.refs_as("point_of_view")
+                for sid in entry.scene_ids
+                if (scene_item := order_by_id.get(sid)) is not None
+                for seen in scene_item.refs_as("point_of_view")
                 if pov and seen != pov
             }
             other_eyes = (
@@ -2069,9 +2081,12 @@ class ContextService:
         if self._passage_store is None or self._sources is None:
             return []
         ranking = ranking or _Ranking(importance={}, impact={}, place={}, position=None)
-        usable, own = await self._scene_texts(workspace_id, project_id, scene)
         links = await self._line_links(workspace_id, project_id)
+        usable = set(links.values())
+        own = links.get(scene.id)
         scene_of = {source_id: plan_id for plan_id, source_id in links.items()}
+        all_texts = await self._sources.all_texts(workspace_id, project_id)
+        source_by_id = {text.id: text for text in all_texts}
         passages: list[Any] = []
         if cast:
             passages = await self._passage_store.mentioning(
@@ -2088,7 +2103,12 @@ class ContextService:
             line = await self._sources.line_names(workspace_id, project_id)
         if line is not None and cast:
             passages = await self._with_limited_phrases(
-                workspace_id, project_id, passages, line.phrases_for(cast), usable
+                workspace_id,
+                project_id,
+                passages,
+                line.phrases_for(cast),
+                usable,
+                all_texts=all_texts,
             )
         # Other scenes on one of this scene's threads (CTX-006A): what was set up, moved
         # or resolved there is what this scene picks up.
@@ -2118,7 +2138,6 @@ class ContextService:
                     f"It is from “{other.title}”, which {verb} the thread “{thread.title}”{along}."
                 )
         texts: dict[str, Any] = {}
-        all_texts = await self._sources.all_texts(workspace_id, project_id)
         # Search by meaning only among this line's texts (CTX-004): another line's scene
         # prose is never scored, so it never takes a place from this line's.
         allowed = {text.id for text in all_texts if _usable(text, usable)}
@@ -2161,15 +2180,25 @@ class ContextService:
                     seen.add(passage.key)
                     passages.append(passage)
         out: list[ContextItem] = []
+        has_latest = hasattr(self._sources, "latest_version")
         for passage in passages:
             if passage.source_id not in texts:
-                try:
-                    source, version, _ = await self._sources.version(
-                        workspace_id, project_id, passage.source_id
+                cached_source = source_by_id.get(passage.source_id)
+                if has_latest and cached_source is not None:
+                    version = await self._sources.latest_version(
+                        workspace_id, project_id, cached_source
                     )
-                except NotFoundError:
-                    continue
-                texts[passage.source_id] = (source, version)
+                    if version is None:
+                        continue
+                    texts[passage.source_id] = (cached_source, version)
+                else:
+                    try:
+                        source, version, _ = await self._sources.version(
+                            workspace_id, project_id, passage.source_id
+                        )
+                    except NotFoundError:
+                        continue
+                    texts[passage.source_id] = (source, version)
             source, version = texts[passage.source_id]
             if not _usable(source, usable):
                 continue  # a scene's words from another line of the story
@@ -2249,6 +2278,7 @@ class ContextService:
             order,
             scene.id,
             later_texts,
+            all_texts=all_texts,
         )
         if sample is not None:
             out.append(sample)
@@ -2273,6 +2303,8 @@ class ContextService:
         passages: list[Any],
         phrases: list[str],
         usable: set[str],
+        *,
+        all_texts: Sequence[Any] | None = None,
     ) -> list[Any]:
         """Add the passages of texts that use a phrase meaning someone only somewhere."""
         if not phrases:
@@ -2280,7 +2312,12 @@ class ContextService:
         wanted = [normalize_name(phrase) for phrase in phrases]
         seen = {passage.key for passage in passages}
         out = list(passages)
-        for source in await self._sources.all_texts(workspace_id, project_id):
+        sources_list = (
+            all_texts
+            if all_texts is not None
+            else await self._sources.all_texts(workspace_id, project_id)
+        )
+        for source in sources_list:
             if len(out) >= MAX_PASSAGES * 6:
                 break
             if source.removed_at is not None or not _usable(source, usable):
@@ -2336,11 +2373,18 @@ class ContextService:
         order: list[PlanItem] | None = None,
         scene_id: str | None = None,
         later: set[str] | None = None,
+        *,
+        all_texts: Sequence[Any] | None = None,
     ) -> ContextItem | None:
         # A scene later in the story's time is never the voice sample (CTX-004).
+        source_pool = (
+            all_texts
+            if all_texts is not None
+            else await self._sources.all_texts(workspace_id, project_id)
+        )
         texts = [
             text
-            for text in await self._sources.all_texts(workspace_id, project_id)
+            for text in source_pool
             if _usable(text, usable) and text.id not in (later or set())
         ]
         # Prose from later in the story never reaches an earlier scene's draft: a payoff's

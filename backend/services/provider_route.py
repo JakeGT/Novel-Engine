@@ -11,13 +11,14 @@ from typing import Any
 
 from backend.adapters.system import uuid7
 from backend.core.config import Settings
-from backend.domain.ai_routing import ModelRole, ReasoningEffort
+from backend.domain.ai_routing import ModelRole, ReasoningEffort, is_custom_provider
 from backend.domain.errors import CapabilityUnavailableError
 from backend.domain.identity import AccessScope
 from backend.domain.providers import (
     set_request_model,
     set_request_provider_spec,
     set_request_reasoning_effort,
+    set_request_safety_scope,
 )
 from backend.domain.usage import UsageOutcome, UsageRecord
 from backend.ports import AIUsage
@@ -65,6 +66,7 @@ async def resolve_provider(
     set_request_model(None)
     set_request_reasoning_effort(None)
     set_request_provider_spec(None)
+    set_request_safety_scope(workspace_id, project_id)
 
     if active_routing is not None:
         await active_routing.ensure_aup_accepted(scope)
@@ -88,6 +90,8 @@ async def resolve_provider(
         provider = route.provider.id
         # The workspace's own choice of model, read by the gateway for this request.
         set_request_model(route.model)
+        if is_custom_provider(route.provider.id):
+            set_request_provider_spec(route.provider)
     else:
         # A self-hosted copy uses the operator's model, unless the workspace chose a model
         # on a computer it connected (SCN-002A) or an env-var role override (ADR-029).

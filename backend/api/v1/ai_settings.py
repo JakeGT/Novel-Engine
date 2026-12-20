@@ -9,7 +9,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import get_workspace_scope, require_session, require_workspace_scope
+from backend.api.auth import (
+    get_access_scope,
+    get_workspace_scope,
+    require_scope,
+    require_session,
+    require_workspace_scope,
+)
 from backend.api.dependencies import get_container, get_credential_service, get_usage_service
 from backend.container import Container
 from backend.domain.ai_routing import (
@@ -498,7 +504,7 @@ def _aup_model(status: AupStatus) -> AupStatusModel:
 
 @router.get("/aup")
 async def get_aup_status(
-    scope: AccessScope = Depends(get_workspace_scope),
+    scope: AccessScope = Depends(get_access_scope),
     container: Container = Depends(get_container),
 ) -> AupStatusModel:
     return _aup_model(await _routing(container).aup_status(scope))
@@ -506,7 +512,7 @@ async def get_aup_status(
 
 @router.post("/aup/accept")
 async def accept_aup(
-    scope: AccessScope = Depends(require_workspace_scope),
+    scope: AccessScope = Depends(require_scope),
     container: Container = Depends(get_container),
 ) -> AupStatusModel:
     return _aup_model(await _routing(container).accept_aup(scope))

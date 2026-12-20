@@ -108,7 +108,7 @@ class ResearchService:
         *,
         limit: int = 5,
     ) -> list[ResearchHit]:
-        await self._auth_project(scope, workspace_id, project_id, Permission.PROJECT_READ)
+        await self._auth_project(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         clean_query = validate_research_query(query)
         if not await self._store.is_project_enabled(workspace_id, project_id):
             raise CapabilityUnavailableError("Web research is turned off for this story.")
@@ -131,7 +131,7 @@ class ResearchService:
         project_id: str,
         url: str,
     ) -> FetchedPage:
-        await self._auth_project(scope, workspace_id, project_id, Permission.PROJECT_READ)
+        await self._auth_project(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         if not await self._store.is_project_enabled(workspace_id, project_id):
             raise CapabilityUnavailableError("Web research is turned off for this story.")
         return await self._adapter.fetch_page(url)  # type: ignore[no-any-return]
@@ -152,12 +152,15 @@ class ResearchService:
     ) -> ResearchNote:
         await self._auth_project(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         clean_q = validate_research_query(query)
+        clean_url = url.strip()
+        if not (clean_url.startswith("https://") or clean_url.startswith("http://")):
+            raise ValidationError("Research note URL must start with http:// or https://.")
         note = ResearchNote(
             workspace_id=workspace_id,
             project_id=project_id,
             id=f"rsn_{uuid7()}",
             query=clean_q,
-            url=url.strip(),
+            url=clean_url,
             title=title.strip()[:300],
             excerpt=excerpt.strip()[:4000],
             provider=provider,

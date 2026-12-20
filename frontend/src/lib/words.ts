@@ -155,10 +155,6 @@ export function planKindLabel(kind: string): string {
   return PLAN_KINDS[kind]?.one ?? words(kind)
 }
 
-export function planKindPlural(kind: string): string {
-  return PLAN_KINDS[kind]?.many ?? `${words(kind)}s`
-}
-
 export const PLAN_ROLES: Record<string, string> = {
   point_of_view: 'point of view',
   place: 'place',

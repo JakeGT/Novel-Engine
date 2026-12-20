@@ -253,6 +253,9 @@ class ContextItem:
     # It comes from a scene certainly later in the story's time than the one being
     # written (CTX-004); the policy says whether it is left out or only ranked lower.
     later: bool = False
+    # Original section before promotion into SPOTLIGHT (ADR-030), so check passes keep
+    # reading spotlighted pictures, facts, cast, or writing items in their home pass.
+    origin_section: ContextSection | None = None
 
     @property
     def words(self) -> int:
@@ -326,7 +329,7 @@ def assemble(
     pinned = set(pins)
     # Spotlighted items are implicitly must-include, except SECRETS which must still
     # obey include_secrets / explicit pin and are never promoted out of SECRETS.
-    excluded = set(excludes) - pinned - requested_spotlights
+    excluded = set(excludes) - pinned
     unique: dict[str, ContextItem] = {}
     for item in candidates:
         current = unique.get(item.key)
@@ -343,7 +346,7 @@ def assemble(
     for item in unique.values():
         can_spotlight = item.key in requested_spotlights and item.section in SPOTLIGHTABLE_SECTIONS
         is_pinned = item.key in pinned or can_spotlight
-        if item.key in excluded and not item.hard:
+        if item.key in excluded and not item.hard and not can_spotlight:
             manifest.left_out.append(Omission(item, LeftOut.EXCLUDED))
         elif (
             item.section is ContextSection.SECRETS
@@ -361,7 +364,11 @@ def assemble(
         else:
             if can_spotlight:
                 promoted_spotlights.add(item.key)
-                item = replace(item, section=ContextSection.SPOTLIGHT)
+                item = replace(
+                    item,
+                    section=ContextSection.SPOTLIGHT,
+                    origin_section=item.origin_section or item.section,
+                )
             eligible.append(item)
 
     must = [
@@ -793,11 +800,15 @@ def shingles(text: str, size: int = 3) -> frozenset[tuple[str, ...]]:
     return frozenset(tuple(words[i : i + size]) for i in range(len(words) - size + 1))
 
 
+_QUOTED_TITLE = re.compile(r"“([^”]+)”")
+
+
 def likeness(a: frozenset[tuple[str, ...]], b: frozenset[tuple[str, ...]]) -> float:
     """How alike two passages are: the share of three-word runs they have in common."""
     if not a or not b:
         return 0.0
-    return len(a & b) / len(a | b)
+    inter = len(a & b)
+    return inter / (len(a) + len(b) - inter)
 
 
 def diversify(items: list[ContextItem], words: dict[str, str] | None = None) -> list[ContextItem]:
@@ -809,42 +820,61 @@ def diversify(items: list[ContextItem], words: dict[str, str] | None = None) -> 
     it is trimmed). Deterministic; an item no other resembles keeps its score.
     """
     remaining = sorted(items, key=lambda item: (-item.score, item.key))
-    runs = {item.key: shingles((words or {}).get(item.key, item.text)) for item in remaining}
+    if not remaining:
+        return []
+    text_by_key = words or {}
+    runs = [shingles(text_by_key.get(item.key, item.text)) for item in remaining]
+    titles = [
+        f", from “{match.group(1)}”" if (match := _QUOTED_TITLE.search(item.text)) else ""
+        for item in remaining
+    ]
+    count = len(remaining)
+    active = list(range(count))
+    max_like = [0.0] * count
+    closest_idx = [-1] * count
     taken: list[ContextItem] = []
-    while remaining:
-        best_index = 0
-        best: tuple[float, ContextItem, Signal | None] | None = None
-        for index, item in enumerate(remaining):
-            closest, like = None, 0.0
-            for other in taken:
-                value = likeness(runs[item.key], runs[other.key])
-                if value > like:
-                    closest, like = other, value
-            signal = None
-            adjusted = item.score
-            if closest is not None and like >= DIVERSITY_FROM:
-                penalty = round(item.score * DIVERSITY_WEIGHT * like, 3)
-                adjusted = item.score - penalty
-                title = re.search(r"“([^”]+)”", closest.text)
-                where = f", from “{title.group(1)}”" if title else ""
-                signal = Signal(
-                    "diversity",
-                    -penalty,
-                    f"Much of it is like another passage given{where}, so it ranks lower.",
-                )
-            if best is None or (adjusted, -index) > (best[0], -best_index):
-                best, best_index = (adjusted, item, signal), index
-        assert best is not None
-        adjusted, item, signal = best
-        remaining.pop(best_index)
-        if signal is not None:
-            item = replace(
-                item,
-                score=round(adjusted, 3),
-                signals=(*item.signals, signal),
-                reason=f"{item.reason} {signal.note}",
+
+    while active:
+        best_pos = 0
+        best_adj = float("-inf")
+        best_i = active[0]
+        for pos, i in enumerate(active):
+            item = remaining[i]
+            like = max_like[i]
+            if closest_idx[i] >= 0 and like >= DIVERSITY_FROM:
+                adjusted = item.score - round(item.score * DIVERSITY_WEIGHT * like, 3)
+            else:
+                adjusted = item.score
+            if adjusted > best_adj:
+                best_adj = adjusted
+                best_pos = pos
+                best_i = i
+        active.pop(best_pos)
+        chosen = remaining[best_i]
+        like = max_like[best_i]
+        if closest_idx[best_i] >= 0 and like >= DIVERSITY_FROM:
+            penalty = round(chosen.score * DIVERSITY_WEIGHT * like, 3)
+            adjusted = chosen.score - penalty
+            where = titles[closest_idx[best_i]]
+            signal = Signal(
+                "diversity",
+                -penalty,
+                f"Much of it is like another passage given{where}, so it ranks lower.",
             )
-        taken.append(item)
+            chosen = replace(
+                chosen,
+                score=round(adjusted, 3),
+                signals=(*chosen.signals, signal),
+                reason=f"{chosen.reason} {signal.note}",
+            )
+        taken.append(chosen)
+        chosen_runs = runs[best_i]
+        if chosen_runs:
+            for i in active:
+                value = likeness(runs[i], chosen_runs)
+                if value > max_like[i]:
+                    max_like[i] = value
+                    closest_idx[i] = best_i
     return taken
 
 

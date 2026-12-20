@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, type CanonEntity } from '../api/client'
@@ -35,7 +35,7 @@ import { NEEDS_DETAIL_KEY, detailsOf, needsDetail } from '../lib/marks'
 import { mainPicture } from '../lib/pictures'
 import { rememberEntry } from '../lib/recent'
 import { typeLabel, typePlural, valueText, words } from '../lib/words'
-import { scopedKey, useCanonWrite, useProject } from '../project'
+import { scopedKey, useCanonWrite, useInvalidateProject, useProject } from '../project'
 
 function Details({ entity, onEdit }: { entity: CanonEntity; onEdit?: () => void }) {
   // Tags and importance are shown with the name, not listed as details.
@@ -188,9 +188,13 @@ function Assistant({ entity, bare }: { entity: CanonEntity; bare: boolean }) {
 
 /** One entry of the story bible: what it is, what is true about it, and how it got that way. */
 export function EntryPage() {
-  const { scope, canWrite } = useProject()
-  const client = useQueryClient()
   const { entityId = '' } = useParams()
+  return <EntryDetail key={entityId} entityId={entityId} />
+}
+
+function EntryDetail({ entityId }: { entityId: string }) {
+  const { scope, canWrite } = useProject()
+  const invalidate = useInvalidateProject(scope)
   const [editing, setEditing] = useState(false)
   const [merging, setMerging] = useState(false)
 
@@ -311,7 +315,7 @@ export function EntryPage() {
           <CommentsDrawer
             targetKind="entity"
             targetId={entity.id}
-            onApplied={() => void client.invalidateQueries({ queryKey: scopedKey(scope, 'entity', entity.id) })}
+            onApplied={() => void invalidate()}
           />
           <ResearchDrawer targetKind="entity" targetId={entity.id} />
           <VisualStudioDrawer targetKind="entity" targetId={entity.id} />

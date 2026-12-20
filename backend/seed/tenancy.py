@@ -182,18 +182,64 @@ def apply_tenancy(dsn: str) -> TenancySeedReport:
     return report
 
 
+_EXTRA_RESET_TABLES: tuple[str, ...] = (
+    "credentials",
+    "provider_usage",
+    "assist_sessions",
+    "workspace_ai_settings",
+    "workspace_usage_allowance",
+    "alias_bindings",
+    "source_versions",
+    "source_texts",
+    "story_rule_versions",
+    "story_rules",
+    "scene_manuscripts",
+    "access_key_uses",
+    "access_keys",
+    "connector_requests",
+    "connector_devices",
+    "connector_codes",
+    "vector_documents",
+    "site_search_secrets",
+    "site_search_setup",
+    "workspace_research_keys",
+    "workspace_research_settings",
+    "gpu_usage_ledger",
+    "site_gpu_secrets",
+    "site_gpu_setup",
+    "workspace_gpu_endpoints",
+    "user_aup_acceptances",
+    "workspace_ai_endpoints",
+    "workspace_ai_role_routes",
+)
+
+
 def clear_tenancy(dsn: str) -> bool:
     """Remove all identity/tenancy rows. ``False`` when the tables are unmigrated."""
     try:
         with psycopg.connect(dsn, autocommit=True) as connection:
+            extra_rows = connection.execute(
+                "SELECT tablename FROM pg_tables "
+                "WHERE schemaname = 'public' AND tablename = ANY(%s)",
+                [list(_EXTRA_RESET_TABLES)],
+            ).fetchall()
+            existing_extra = [str(row[0]) for row in extra_rows]
             # Canon/workflow/media tables share one list with project deletion so a
             # new table cannot be left behind by the development reset.
-            connection.execute(
-                "TRUNCATE TABLE "
-                + ", ".join(CANON_PROJECT_TABLES)
-                + ", audit_events, invitations, projects, memberships, workspaces, "
-                "external_identities, sessions, login_attempts, users RESTART IDENTITY CASCADE"
-            )
+            tables = [
+                *CANON_PROJECT_TABLES,
+                *existing_extra,
+                "audit_events",
+                "invitations",
+                "projects",
+                "memberships",
+                "workspaces",
+                "external_identities",
+                "sessions",
+                "login_attempts",
+                "users",
+            ]
+            connection.execute("TRUNCATE TABLE " + ", ".join(tables) + " RESTART IDENTITY CASCADE")
         return True
     except psycopg.errors.UndefinedTable:
         return False

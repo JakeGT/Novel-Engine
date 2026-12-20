@@ -191,9 +191,13 @@ async def test_custom_endpoints_enforce_ssrf_in_hosted_mode_and_allow_local_in_s
 
 
 @pytest.mark.asyncio
-async def test_cascading_role_routing_mixes_builtin_and_custom_endpoints_and_project_overrides() -> (
-    None
-):
+async def test_cascading_role_routing_mixes_builtin_and_custom_endpoints_and_project_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "backend.core.ssrf._default_resolver",
+        lambda host, _port: ["93.184.216.34"] if host == "api.featherless.example" else [],
+    )
     store = InMemoryAiRoutingStore()
     creds = _FakeCredentials(active_providers={"openrouter": "sk-or-key"})
     settings = _hosted_settings()
@@ -202,7 +206,7 @@ async def test_cascading_role_routing_mixes_builtin_and_custom_endpoints_and_pro
     scope_main = _hosted_scope(project_id="proj_main")
     scope_dark = _hosted_scope(project_id="proj_dark")
 
-    # Add a custom ZDR endpoint (using an IP-free public hostname; bypass DNS via monkeypatch).
+    # Add a custom ZDR endpoint (using an IP-free public hostname resolved via monkeypatch).
     custom_ep = await store.create_endpoint(
         workspace_id="ws_1",
         endpoint_id="ep_zdr",

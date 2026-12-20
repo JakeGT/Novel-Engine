@@ -46,14 +46,18 @@ class HttpGpuMediaAdapter:
             headers=self._headers(endpoint),
             timeout=self._timeout,
             transport=self._transport,
+            follow_redirects=False,
         )
 
     async def capabilities(self, endpoint: GpuEndpointConfig) -> GpuCapabilities:
-        async with self._client(endpoint) as client:
-            resp = await client.get("/v1/capabilities")
-        if resp.status_code >= 400:
-            raise CapabilityUnavailableError("The picture server could not be reached.")
-        data = resp.json()
+        try:
+            async with self._client(endpoint) as client:
+                resp = await client.get("/v1/capabilities")
+            if resp.status_code >= 400:
+                raise CapabilityUnavailableError("The picture server could not be reached.")
+            data = resp.json()
+        except (httpx.HTTPError, ValueError) as error:
+            raise CapabilityUnavailableError("The picture server could not be reached.") from error
         return GpuCapabilities(
             themes=tuple(data.get("themes") or ()),
             tasks=tuple(data.get("tasks") or ()),
@@ -66,29 +70,38 @@ class HttpGpuMediaAdapter:
     async def submit_generate(
         self, endpoint: GpuEndpointConfig, request: dict[str, Any]
     ) -> dict[str, Any]:
-        async with self._client(endpoint) as client:
-            resp = await client.post("/v1/generate", json=request)
-        if resp.status_code >= 400:
-            raise CapabilityUnavailableError("Could not start picture generation.")
-        result: dict[str, Any] = resp.json()
+        try:
+            async with self._client(endpoint) as client:
+                resp = await client.post("/v1/generate", json=request)
+            if resp.status_code >= 400:
+                raise CapabilityUnavailableError("Could not start picture generation.")
+            result: dict[str, Any] = resp.json()
+        except (httpx.HTTPError, ValueError) as error:
+            raise CapabilityUnavailableError("Could not start picture generation.") from error
         return result
 
     async def submit_train(
         self, endpoint: GpuEndpointConfig, request: dict[str, Any]
     ) -> dict[str, Any]:
-        async with self._client(endpoint) as client:
-            resp = await client.post("/v1/loras/train", json=request)
-        if resp.status_code >= 400:
-            raise CapabilityUnavailableError("Could not start training.")
-        result: dict[str, Any] = resp.json()
+        try:
+            async with self._client(endpoint) as client:
+                resp = await client.post("/v1/loras/train", json=request)
+            if resp.status_code >= 400:
+                raise CapabilityUnavailableError("Could not start training.")
+            result: dict[str, Any] = resp.json()
+        except (httpx.HTTPError, ValueError) as error:
+            raise CapabilityUnavailableError("Could not start training.") from error
         return result
 
     async def job_status(self, endpoint: GpuEndpointConfig, job_id: str) -> GpuJobStatus:
-        async with self._client(endpoint) as client:
-            resp = await client.get(f"/v1/jobs/{job_id}")
-        if resp.status_code >= 400:
+        try:
+            async with self._client(endpoint) as client:
+                resp = await client.get(f"/v1/jobs/{job_id}")
+            if resp.status_code >= 400:
+                return GpuJobStatus(job_id=job_id, status="failed", error="unreachable")
+            data = resp.json()
+        except (httpx.HTTPError, ValueError):
             return GpuJobStatus(job_id=job_id, status="failed", error="unreachable")
-        data = resp.json()
         return GpuJobStatus(
             job_id=str(data.get("job_id") or job_id),
             status=str(data.get("status") or "queued"),
@@ -112,9 +125,12 @@ class HttpGpuMediaAdapter:
                         yield json.loads(raw)
 
     async def cancel(self, endpoint: GpuEndpointConfig, job_id: str) -> bool:
-        async with self._client(endpoint) as client:
-            resp = await client.post(f"/v1/jobs/{job_id}/cancel")
-        return resp.status_code < 400
+        try:
+            async with self._client(endpoint) as client:
+                resp = await client.post(f"/v1/jobs/{job_id}/cancel")
+            return resp.status_code < 400
+        except httpx.HTTPError:
+            return False
 
 
 __all__ = ["HttpGpuMediaAdapter", "sign_webhook_payload", "verify_webhook_signature"]

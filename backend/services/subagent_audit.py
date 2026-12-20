@@ -298,191 +298,276 @@ class SubagentAuditService:
 
         api_key: str | None = None
         base_url: str | None = None
-        if self._credentials is not None or self._usage is not None:
-            _, api_key, base_url, _ = await resolve_provider(
-                settings=self._settings,
-                credentials=self._credentials,
-                usage=self._usage,
-                scope=scope,
-                estimated_tokens=max(500, plan.total_estimated_tokens),
-                idempotency_key=f"{run_id}:start",
-                role="check",
-            )
+        sink: Any = None
+        total_prompt = 0
+        total_completion = 0
+        usage_lock = asyncio.Lock()
 
-        await ctx.step("Running parallel dimension checks", 15)
-        sem = asyncio.Semaphore(MAX_PARALLEL_SUBAGENTS)
-
-        async def run_unit(unit: ReviewUnit) -> list[dict[str, Any]]:
-            async with sem:
-                scenes_text = "\n\n".join(
-                    f"### Scene {sid} ({by_scene_id[sid].title})\n{prose_by_scene.get(sid) or by_scene_id[sid].prose_excerpt}"
-                    for sid in unit.scene_ids
-                    if sid in by_scene_id
+        async def record_usage(resp: Any, key: str) -> int:
+            nonlocal total_prompt, total_completion
+            usage = getattr(resp, "usage", None)
+            if usage is None:
+                return 0
+            pt = int(getattr(usage, "prompt_tokens", 0) or 0)
+            ct = int(getattr(usage, "completion_tokens", 0) or 0)
+            cached = int(getattr(usage, "cached_prompt_tokens", 0) or 0)
+            cost = getattr(usage, "cost_usd", None)
+            async with usage_lock:
+                total_prompt += pt
+                total_completion += ct
+            if sink is not None and (pt + ct) > 0:
+                await sink(
+                    usage, getattr(resp, "model", None) or self._model or "", idempotency_key=key
                 )
-                label = DIMENSION_LABELS.get(unit.dimension, unit.dimension.value)
-                messages = subagent_bundle_messages(label, scenes_text, canon_text)
-                resp = await self._ai.generate_structured(
-                    messages=messages,
-                    response_format=CandidateFindingSheet,
-                    model=self._model,
-                    api_key=api_key,
-                    base_url=base_url,
+            if hasattr(ctx, "used") and (pt + ct) > 0:
+                await ctx.used(pt, ct, cached, cost)
+            return pt + ct
+
+        try:
+            if self._credentials is not None or self._usage is not None:
+                _, api_key, base_url, sink = await resolve_provider(
+                    settings=self._settings,
+                    credentials=self._credentials,
+                    usage=self._usage,
+                    scope=scope,
+                    estimated_tokens=max(500, plan.total_estimated_tokens),
+                    idempotency_key=f"{run_id}:start",
+                    role="check",
                 )
-                sheet: CandidateFindingSheet = resp.parsed
-                tokens = int(getattr(resp.usage, "total_tokens", 0) or 0)
-                await emit(
-                    "subagent",
-                    unit.dimension.value,
-                    "ok",
-                    f"Checked {label.lower()} ({len(sheet.findings)} candidate"
-                    f"{'' if len(sheet.findings) == 1 else 's'})",
-                    tokens=tokens,
-                )
-                return [
-                    {
-                        "dimension": unit.dimension.value,
-                        "scene_id": f.scene_id,
-                        "quote": f.quote,
-                        "claim": f.claim,
-                        "severity": f.severity,
-                        "evidence": f.evidence,
-                    }
-                    for f in sheet.findings
-                ]
 
-        async with ctx.holding():
-            gathered = await asyncio.gather(*(run_unit(u) for u in plan.units))
+            await ctx.step("Running parallel dimension checks", 15)
+            sem = asyncio.Semaphore(MAX_PARALLEL_SUBAGENTS)
 
-        candidates: list[dict[str, Any]] = [item for batch in gathered for item in batch]
-        ctx.partial = {
-            "agent_run_id": run_id,
-            "candidates_total": len(candidates),
-            "refuted_count": 0,
-            "surviving_count": len(candidates),
-        }
-
-        surviving: list[dict[str, Any]] = []
-        filtered: list[dict[str, Any]] = []
-
-        if candidates:
-            await ctx.step("Double-checking candidate notes", 65)
-            cand_lines = "\n".join(
-                f"[{idx}] ({c['dimension']}) scene={c['scene_id']} quote={c['quote']!r} "
-                f"claim={c['claim']} evidence={c['evidence']}"
-                for idx, c in enumerate(candidates)
-            )
-            all_scenes_text = "\n\n".join(
-                f"### Scene {s.scene_id} ({s.title})\n{prose_by_scene.get(s.scene_id) or s.prose_excerpt}"
-                for s in scenes
-            )
-            verdict_messages = falsify_findings_messages(cand_lines, canon_text, all_scenes_text)
-            async with ctx.holding():
-                verdict_resp = await self._ai.generate_structured(
-                    messages=verdict_messages,
-                    response_format=FalsifierVerdictSheet,
-                    model=self._model,
-                    api_key=api_key,
-                    base_url=base_url,
-                )
-            verdict_map = {v.finding_index: v for v in verdict_resp.parsed.verdicts}
-            for idx, cand in enumerate(candidates):
-                verdict = verdict_map.get(idx)
-                if verdict is not None and verdict.refuted:
-                    filtered.append({**cand, "falsifier_reason": verdict.reason})
-                else:
-                    surviving.append(
+            async def run_unit(unit_idx: int, unit: ReviewUnit) -> list[dict[str, Any]]:
+                async with sem:
+                    scenes_text = "\n\n".join(
+                        f"### Scene {sid} ({by_scene_id[sid].title})\n"
+                        f"{by_scene_id[sid].prose_excerpt if unit.truncated_fallback else (prose_by_scene.get(sid) or by_scene_id[sid].prose_excerpt)}"
+                        for sid in unit.scene_ids
+                        if sid in by_scene_id
+                    )
+                    label = DIMENSION_LABELS.get(unit.dimension, unit.dimension.value)
+                    messages = subagent_bundle_messages(label, scenes_text, canon_text)
+                    resp = await self._ai.generate_structured(
+                        messages=messages,
+                        response_format=CandidateFindingSheet,
+                        model=self._model,
+                        api_key=api_key,
+                        base_url=base_url,
+                    )
+                    sheet: CandidateFindingSheet = resp.parsed
+                    tokens = await record_usage(resp, f"{run_id}:u{unit_idx}")
+                    await emit(
+                        "subagent",
+                        unit.dimension.value,
+                        "ok",
+                        f"Checked {label.lower()} ({len(sheet.findings)} candidate"
+                        f"{'' if len(sheet.findings) == 1 else 's'})",
+                        tokens=tokens,
+                    )
+                    return [
                         {
-                            **cand,
-                            "falsifier_reason": verdict.reason if verdict is not None else "",
+                            "dimension": unit.dimension.value,
+                            "scene_id": f.scene_id,
+                            "quote": f.quote,
+                            "claim": f.claim,
+                            "severity": f.severity,
+                            "evidence": f.evidence,
                         }
-                    )
-            await emit(
-                "falsifier",
-                "falsify_findings",
-                "ok",
-                f"Filtered {len(filtered)} of {len(candidates)} candidate note"
-                f"{'' if len(candidates) == 1 else 's'}",
-                tokens=int(getattr(verdict_resp.usage, "total_tokens", 0) or 0),
-            )
-        else:
-            await emit("falsifier", "falsify_findings", "ok", "No candidate notes to double-check")
+                        for f in sheet.findings
+                    ]
 
-        posted = 0
-        if post_comments and self._comment_store is not None and surviving:
-            await ctx.step("Posting notes to scenes", 88)
-            for idx, item in enumerate(surviving):
-                sid = item["scene_id"]
-                text = prose_by_scene.get(sid, "")
-                quote = item.get("quote") or ""
-                if text and quote and quote in text:
-                    pos = text.index(quote)
-                    anchor = make_anchor(text, f"audit:{ctx.job.id}", pos, pos + len(quote))
-                elif quote:
-                    anchor = make_anchor(quote, f"audit:{ctx.job.id}", 0, len(quote))
-                else:
-                    anchor = make_anchor(text[:120], f"audit:{ctx.job.id}", 0, min(120, len(text)))
-                body = f"[{item['dimension']}] {item['claim']}"
-                if item.get("evidence"):
-                    body += f"\nEvidence: {item['evidence']}"
-                await self._comment_store.save_comment(
-                    InlineComment(
-                        workspace_id=ws,
-                        project_id=prj,
-                        id=f"cmt_{uuid7()}",
-                        target_kind=CommentTargetKind.SCENE,
-                        target_id=sid,
-                        anchor=anchor,
-                        body=body,
-                        author_kind=CommentAuthorKind.CHECK,
-                        status=CommentStatus.OPEN,
-                        source_finding_id=f"audit:{ctx.job.id}:{idx}",
+            async with ctx.holding():
+                gathered = await asyncio.gather(
+                    *(run_unit(idx, u) for idx, u in enumerate(plan.units))
+                )
+
+            candidates: list[dict[str, Any]] = [item for batch in gathered for item in batch]
+            ctx.partial = {
+                "agent_run_id": run_id,
+                "candidates_total": len(candidates),
+                "refuted_count": 0,
+                "surviving_count": len(candidates),
+            }
+
+            surviving: list[dict[str, Any]] = []
+            filtered: list[dict[str, Any]] = []
+
+            if candidates:
+                await ctx.step("Double-checking candidate notes", 65)
+                cand_lines = "\n".join(
+                    f"[{idx}] ({c['dimension']}) scene={c['scene_id']} quote={c['quote']!r} "
+                    f"claim={c['claim']} evidence={c['evidence']}"
+                    for idx, c in enumerate(candidates)
+                )
+                cited_ids = {str(c.get("scene_id") or "") for c in candidates}
+                relevant_scenes = [s for s in scenes if s.scene_id in cited_ids] or list(scenes)
+                max_chars = max(12_000, max_tokens * 3)
+                full_blocks = [
+                    f"### Scene {s.scene_id} ({s.title})\n{prose_by_scene.get(s.scene_id) or s.prose_excerpt}"
+                    for s in relevant_scenes
+                ]
+                all_scenes_text = "\n\n".join(full_blocks)
+                if len(all_scenes_text) > max_chars:
+                    excerpt_blocks = [
+                        f"### Scene {s.scene_id} ({s.title})\n{s.prose_excerpt}"
+                        for s in relevant_scenes
+                    ]
+                    all_scenes_text = "\n\n".join(excerpt_blocks)[:max_chars]
+                verdict_messages = falsify_findings_messages(
+                    cand_lines, canon_text, all_scenes_text
+                )
+                async with ctx.holding():
+                    verdict_resp = await self._ai.generate_structured(
+                        messages=verdict_messages,
+                        response_format=FalsifierVerdictSheet,
+                        model=self._model,
+                        api_key=api_key,
+                        base_url=base_url,
+                    )
+                verdict_tokens = await record_usage(verdict_resp, f"{run_id}:falsifier")
+                verdict_map = {v.finding_index: v for v in verdict_resp.parsed.verdicts}
+                for idx, cand in enumerate(candidates):
+                    verdict = verdict_map.get(idx)
+                    if verdict is not None and verdict.refuted:
+                        filtered.append({**cand, "falsifier_reason": verdict.reason})
+                    else:
+                        surviving.append(
+                            {
+                                **cand,
+                                "falsifier_reason": verdict.reason if verdict is not None else "",
+                            }
+                        )
+                await emit(
+                    "falsifier",
+                    "falsify_findings",
+                    "ok",
+                    f"Filtered {len(filtered)} of {len(candidates)} candidate note"
+                    f"{'' if len(candidates) == 1 else 's'}",
+                    tokens=verdict_tokens,
+                )
+            else:
+                await emit(
+                    "falsifier", "falsify_findings", "ok", "No candidate notes to double-check"
+                )
+
+            posted = 0
+            if post_comments and self._comment_store is not None and surviving:
+                await ctx.step("Posting notes to scenes", 88)
+                for idx, item in enumerate(surviving):
+                    sid = item["scene_id"]
+                    text = prose_by_scene.get(sid, "")
+                    quote = item.get("quote") or ""
+                    if text and quote and quote in text:
+                        pos = text.index(quote)
+                        anchor = make_anchor(text, f"audit:{ctx.job.id}", pos, pos + len(quote))
+                    elif quote:
+                        anchor = make_anchor(quote, f"audit:{ctx.job.id}", 0, len(quote))
+                    else:
+                        anchor = make_anchor(
+                            text[:120], f"audit:{ctx.job.id}", 0, min(120, len(text))
+                        )
+                    body = f"[{item['dimension']}] {item['claim']}"
+                    if item.get("evidence"):
+                        body += f"\nEvidence: {item['evidence']}"
+                    await self._comment_store.save_comment(
+                        InlineComment(
+                            workspace_id=ws,
+                            project_id=prj,
+                            id=f"cmt_{uuid7()}",
+                            target_kind=CommentTargetKind.SCENE,
+                            target_id=sid,
+                            anchor=anchor,
+                            body=body,
+                            author_kind=CommentAuthorKind.CHECK,
+                            status=CommentStatus.OPEN,
+                            source_finding_id=f"audit:{ctx.job.id}:{idx}",
+                        )
+                    )
+                    posted += 1
+
+            summary_text = (
+                f"Checked {len(plan.units)} bundle{'' if len(plan.units) == 1 else 's'}: "
+                f"{len(surviving)} note{'' if len(surviving) == 1 else 's'} kept, "
+                f"{len(filtered)} filtered out."
+            )
+            if self._run_store is not None and run_record is not None:
+                await self._run_store.save_run(
+                    AgentRunRecord(
+                        workspace_id=run_record.workspace_id,
+                        project_id=run_record.project_id,
+                        id=run_record.id,
+                        mode=run_record.mode,
+                        status=AgentRunStatus.SUCCEEDED,
+                        target_kind=run_record.target_kind,
+                        target_id=run_record.target_id,
+                        job_id=run_record.job_id,
+                        actor_user_id=run_record.actor_user_id,
+                        rounds_used=len(plan.units) + (1 if candidates else 0),
+                        tool_calls_used=len(plan.units),
+                        prompt_tokens=total_prompt,
+                        completion_tokens=total_completion,
+                        summary=summary_text,
+                        created_at=run_record.created_at,
+                        finished_at=utcnow(),
                     )
                 )
-                posted += 1
 
-        summary_text = (
-            f"Checked {len(plan.units)} bundle{'' if len(plan.units) == 1 else 's'}: "
-            f"{len(surviving)} note{'' if len(surviving) == 1 else 's'} kept, "
-            f"{len(filtered)} filtered out."
-        )
-        if self._run_store is not None and run_record is not None:
-            await self._run_store.save_run(
-                AgentRunRecord(
-                    workspace_id=run_record.workspace_id,
-                    project_id=run_record.project_id,
-                    id=run_record.id,
-                    mode=run_record.mode,
-                    status=AgentRunStatus.SUCCEEDED,
-                    target_kind=run_record.target_kind,
-                    target_id=run_record.target_id,
-                    job_id=run_record.job_id,
-                    actor_user_id=run_record.actor_user_id,
-                    rounds_used=len(plan.units) + (1 if candidates else 0),
-                    tool_calls_used=len(plan.units),
-                    summary=summary_text,
-                    created_at=run_record.created_at,
-                    finished_at=utcnow(),
+            result = {
+                "agent_run_id": run_id,
+                "prompt_versions": {
+                    "audit": SUBAGENT_PROMPT_VERSION,
+                    "falsifier": FALSIFIER_PROMPT_VERSION,
+                },
+                "bundle_count": len(plan.units),
+                "candidates_total": len(candidates),
+                "refuted_count": len(filtered),
+                "surviving_count": len(surviving),
+                "posted_comments": posted,
+                "surviving": surviving,
+                "filtered": filtered,
+                "summary": summary_text,
+            }
+            ctx.partial = result
+            await ctx.step("Finished deep subagent audit", 100)
+            return result
+        except Exception as error:
+            from backend.domain.jobs import JobCancelled
+
+            cancelled = isinstance(error, JobCancelled)
+            if self._run_store is not None and run_record is not None:
+                await emit(
+                    "status",
+                    "cancel" if cancelled else "error",
+                    "stopped" if cancelled else "error",
+                    "Stopped at your request."
+                    if cancelled
+                    else "The deep audit stopped because something went wrong.",
                 )
-            )
-
-        result = {
-            "agent_run_id": run_id,
-            "prompt_versions": {
-                "audit": SUBAGENT_PROMPT_VERSION,
-                "falsifier": FALSIFIER_PROMPT_VERSION,
-            },
-            "bundle_count": len(plan.units),
-            "candidates_total": len(candidates),
-            "refuted_count": len(filtered),
-            "surviving_count": len(surviving),
-            "posted_comments": posted,
-            "surviving": surviving,
-            "filtered": filtered,
-            "summary": summary_text,
-        }
-        ctx.partial = result
-        await ctx.step("Finished deep subagent audit", 100)
-        return result
+                await self._run_store.save_run(
+                    AgentRunRecord(
+                        workspace_id=run_record.workspace_id,
+                        project_id=run_record.project_id,
+                        id=run_record.id,
+                        mode=run_record.mode,
+                        status=AgentRunStatus.CANCELLED if cancelled else AgentRunStatus.FAILED,
+                        target_kind=run_record.target_kind,
+                        target_id=run_record.target_id,
+                        job_id=run_record.job_id,
+                        actor_user_id=run_record.actor_user_id,
+                        prompt_tokens=total_prompt,
+                        completion_tokens=total_completion,
+                        error_code=None if cancelled else type(error).__name__,
+                        summary=(
+                            "Stopped at your request."
+                            if cancelled
+                            else "The deep audit stopped because something went wrong."
+                        ),
+                        created_at=run_record.created_at,
+                        finished_at=utcnow(),
+                    )
+                )
+            raise
 
 
 __all__ = [

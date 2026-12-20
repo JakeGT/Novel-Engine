@@ -7,11 +7,9 @@ from fastapi import Depends, Request
 from backend.container import Container
 from backend.core.config import Settings
 from backend.ports import (
-    AIGateway,
     EmbeddingPort,
     GraphRepository,
     SchemaRegistryPort,
-    VectorStorePort,
 )
 from backend.services.auth_service import AuthService
 from backend.services.canon_assertion_service import CanonAssertionService
@@ -39,16 +37,8 @@ def get_graph(container: Container = Depends(get_container)) -> GraphRepository:
     return container.graph
 
 
-def get_vectors(container: Container = Depends(get_container)) -> VectorStorePort:
-    return container.vectors
-
-
 def get_embeddings(container: Container = Depends(get_container)) -> EmbeddingPort:
     return container.embeddings
-
-
-def get_ai(container: Container = Depends(get_container)) -> AIGateway:
-    return container.ai
 
 
 def get_schema_registry(container: Container = Depends(get_container)) -> SchemaRegistryPort:
@@ -135,10 +125,6 @@ def get_journal(container: Container = Depends(get_container)) -> Any:
 
 def get_projection_service(container: Container = Depends(get_container)) -> Any:
     return container.projection_service
-
-
-def get_outbox_consumer(container: Container = Depends(get_container)) -> Any:
-    return container.outbox_consumer
 
 
 def get_canon_history_service(container: Container = Depends(get_container)) -> Any:

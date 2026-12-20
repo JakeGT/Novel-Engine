@@ -54,6 +54,9 @@ class AgentRunOutcome:
     events: tuple[AgentRunEvent, ...]
     tool_results: tuple[ToolCallResult, ...]
     verify_issues: tuple[str, ...] = ()
+    model: str = ""
+    cached_prompt_tokens: int = 0
+    cost_usd: float | None = None
 
 
 def _compact_messages(
@@ -62,13 +65,24 @@ def _compact_messages(
     summary_lines: list[str],
     keep_tail: int = 4,
 ) -> list[dict[str, Any]]:
-    """Keep system prompt, initial user prompt, a short step ledger, and the recent tail."""
+    """Keep system prompt, initial user prompt, a short step ledger, and an intact tail.
+
+    Never splits between an ``assistant`` tool-call message and its ``tool`` results,
+    and avoids injecting a mid-conversation ``system`` role that some providers reject.
+    """
+    if len(messages) <= keep_tail + 2:
+        return list(messages)
+    split = max(2, len(messages) - keep_tail)
+    while split > 2 and messages[split].get("role") == "tool":
+        split -= 1
+    if split <= 2:
+        return list(messages)
     head = messages[:2]
-    tail = messages[-keep_tail:] if len(messages) > keep_tail + 2 else messages[2:]
+    tail = messages[split:]
     note = "Earlier tool steps summary (compact ledger):\n" + (
         "\n".join(summary_lines[-12:]) if summary_lines else "None."
     )
-    return [*head, {"role": "system", "content": note}, *tail]
+    return [*head, {"role": "user", "content": note}, *tail]
 
 
 def _args_digest(name: str, arguments: dict[str, Any]) -> str:
@@ -170,17 +184,6 @@ class AgentLoopRunner:
         api_key: str | None = None
         base_url: str | None = None
         sink: Any = None
-        if self._credentials is not None or self._usage is not None:
-            _, api_key, base_url, sink = await resolve_provider(
-                settings=self._settings,
-                credentials=self._credentials,
-                usage=self._usage,
-                scope=scope,
-                estimated_tokens=min(budget.max_tokens, 2000),
-                idempotency_key=f"{run_id}:start",
-                role="agent",
-            )
-
         ctx = AgentToolContext(
             container=self._container_provider(),
             scope=scope,
@@ -202,11 +205,25 @@ class AgentLoopRunner:
         repair_cycles = 0
         final_text = ""
         verify_issues: list[str] = []
+        last_model = self._model or ""
+        total_cached = 0
+        total_cost: float | None = None
         status = AgentRunStatus.SUCCEEDED
         error_code: str | None = None
         summary_text = ""
 
         try:
+            if self._credentials is not None or self._usage is not None:
+                _, api_key, base_url, sink = await resolve_provider(
+                    settings=self._settings,
+                    credentials=self._credentials,
+                    usage=self._usage,
+                    scope=scope,
+                    estimated_tokens=min(budget.max_tokens, 2000),
+                    idempotency_key=f"{run_id}:start",
+                    role="agent",
+                )
+
             for round_num in range(1, budget.max_rounds + 1):
                 if is_cancelled is not None and await is_cancelled():
                     status = AgentRunStatus.CANCELLED
@@ -221,6 +238,14 @@ class AgentLoopRunner:
                     summary_text = "Stopped after reaching the word limit for this run."
                     await emit("status", "budget", "stopped", summary_text)
                     break
+
+                if round_num > 1 and self._usage is not None:
+                    await self._usage.ensure_within_limits(
+                        workspace_id=workspace_id,
+                        actor_user_id=scope.actor_user_id,
+                        estimated_tokens=min(max_tokens_per_turn, budget.max_tokens - total_tokens),
+                        idempotency_key=f"{run_id}:r{round_num}",
+                    )
 
                 if len(messages) > budget.compact_after_messages:
                     messages = _compact_messages(messages, summary_lines=summary_lines)
@@ -245,6 +270,11 @@ class AgentLoopRunner:
                     api_key=api_key,
                     base_url=base_url,
                 )
+                if turn.model:
+                    last_model = turn.model
+                total_cached += turn.cached_prompt_tokens
+                if turn.cost_usd is not None:
+                    total_cost = (total_cost or 0.0) + turn.cost_usd
                 turn_tokens = turn.prompt_tokens + turn.completion_tokens
                 run = replace(
                     run,
@@ -450,4 +480,7 @@ class AgentLoopRunner:
             events=tuple(events),
             tool_results=tuple(collected),
             verify_issues=tuple(verify_issues),
+            model=last_model,
+            cached_prompt_tokens=total_cached,
+            cost_usd=total_cost,
         )

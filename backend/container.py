@@ -180,6 +180,7 @@ class Container:
     ai_routing_store: Any = None
     ai_routing_service: Any = None
     content_safety: Any = None
+    workspace_purge: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -382,6 +383,7 @@ def build_container(settings: Settings | None = None) -> Container:
         sources=container.sources,
         rules=container.rules,
     )
+    container.workspace_purge = purger
     container.tenancy_service = TenancyService(
         container.tenancy,
         identity_store=identity_store,
@@ -1067,6 +1069,9 @@ def build_container(settings: Settings | None = None) -> Container:
         tenancy=container.tenancy_service,
         local_mode=not resolved.is_hosted,
         ai=container.ai,
+        settings=resolved,
+        credentials=container.credential_service,
+        usage=container.usage_service,
     )
     container.visual_service.register_jobs()
     register_visual_tools(container.agent_tools, container.visual_service)
@@ -1084,6 +1089,9 @@ def build_container(settings: Settings | None = None) -> Container:
         tenancy=container.tenancy_service,
         local_mode=not resolved.is_hosted,
         model=resolved.AI_MODEL,
+        settings=resolved,
+        credentials=container.credential_service,
+        usage=container.usage_service,
     )
     container.lora_service.register_jobs()
     container.archive_service.comment_store = container.comment_store

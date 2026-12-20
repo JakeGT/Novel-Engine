@@ -13,7 +13,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import get_project_scope, require_project_scope, require_workspace_scope
+from backend.api.auth import (
+    get_project_scope,
+    get_workspace_scope,
+    require_project_scope,
+    require_workspace_scope,
+)
 from backend.api.dependencies import get_container, get_credential_service
 from backend.container import Container
 from backend.domain.identity import AccessScope
@@ -172,7 +177,7 @@ def _workspace_model(found: AssistantSettings) -> WorkspaceLimitsModel:
 
 @router.get("/ai/limits")
 async def get_workspace_limits(
-    scope: AccessScope = Depends(require_workspace_scope),
+    scope: AccessScope = Depends(get_workspace_scope),
     credentials: CredentialService = Depends(get_credential_service),
     service: AssistantSettingsService = Depends(get_assistant_settings),
 ) -> WorkspaceLimitsModel:

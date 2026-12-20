@@ -523,10 +523,6 @@ def _rewrite(operation: CanonOperation, mapping: dict[str, str]) -> CanonOperati
     return operation.model_copy(update={"id": resolve(operation.id)})
 
 
-def prop_subject(operation: AssertFactOp) -> str:
-    return operation.proposition.subject_id
-
-
 def _rewrite_proposition(proposition: Proposition, resolve: Callable[[str], str]) -> Proposition:
     subject_id = resolve(proposition.subject_id)
     obj = proposition.object
@@ -657,6 +653,5 @@ __all__ = [
     "operation_reference_ids",
     "operations_checksum",
     "parse_operation",
-    "prop_subject",
     "resolve_temporary_ids",
 ]

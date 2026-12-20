@@ -1151,6 +1151,7 @@ class MediaService:
                     target_id=claimed.target_id,
                     expected_revision=int(expected_revision or 0),
                     landed=landed,
+                    safety_checked=True,
                 )
         except BaseException:
             if made is None:
@@ -1424,12 +1425,17 @@ class MediaService:
         target_id: str,
         expected_revision: int,
         landed: LandedHook | None = None,
+        safety_checked: bool = False,
     ) -> tuple[CommitResult, AssetLink, MediaAssetVersion]:
         """Store a picture and show it on its target. ``landed`` is told the moment the
         link is in the story, before it is read back or queued for preparation."""
         if self.ai_routing is not None:
             await self.ai_routing.ensure_aup_accepted(scope)
-        if self.content_safety is not None and getattr(self.content_safety, "enabled", False):
+        if (
+            not safety_checked
+            and self.content_safety is not None
+            and getattr(self.content_safety, "enabled", False)
+        ):
             from backend.domain.content_safety import SafetySurface
 
             await self.content_safety.check_image(
@@ -2085,14 +2091,25 @@ class MediaService:
     ) -> MediaSegment:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         await self._version_of(workspace_id, project_id, asset_id, version_id)
-        retired = (
-            await self._processing.retire_segment(
+        current = (
+            await self._processing.get_segment(
                 workspace_id=workspace_id, project_id=project_id, segment_id=segment_id
             )
             if self._processing is not None
             else None
         )
-        if retired is None or retired.asset_version_id != version_id:
+        if (
+            current is None
+            or current.asset_version_id != version_id
+            or current.kind is not SegmentKind.REGION
+            or current.retired_at is not None
+        ):
+            raise NotFoundError("That marked part was not found.")
+        assert self._processing is not None
+        retired = await self._processing.retire_segment(
+            workspace_id=workspace_id, project_id=project_id, segment_id=segment_id
+        )
+        if retired is None:
             raise NotFoundError("That marked part was not found.")
         await self._regions_changed(scope, workspace_id, project_id, asset_id)
         return retired  # type: ignore[no-any-return]
@@ -2357,21 +2374,20 @@ class MediaService:
             # Nothing half-made is left behind: copies stored before the failure go.
             for key in stored:
                 self._objects.delete(key, workspace_id=workspace_id, project_id=project_id)
-            if not stored:
-                # Unknown failures still leave a retryable, plain state (not "processing").
-                try:
-                    current = await self._processing.get_processing(
-                        workspace_id=workspace_id, project_id=project_id, version_id=version.id
+            # Unknown failures still leave a retryable, plain state (not "processing").
+            try:
+                current = await self._processing.get_processing(
+                    workspace_id=workspace_id, project_id=project_id, version_id=version.id
+                )
+                if current is not None and current.status is ProcessingStatus.PROCESSING:
+                    await self._processing.fail(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        version_id=version.id,
+                        failure_code="processor_failed",
                     )
-                    if current is not None and current.status is ProcessingStatus.PROCESSING:
-                        await self._processing.fail(
-                            workspace_id=workspace_id,
-                            project_id=project_id,
-                            version_id=version.id,
-                            failure_code="processor_failed",
-                        )
-                except Exception:  # noqa: BLE001 - the original error is the one raised
-                    pass
+            except Exception:  # noqa: BLE001 - the original error is the one raised
+                pass
             raise
         for key in replaced:
             self._objects.delete(key, workspace_id=workspace_id, project_id=project_id)

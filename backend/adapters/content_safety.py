@@ -196,7 +196,11 @@ class HttpModerationContentSafety:
     ) -> SafetyVerdict:
         if not self._check_text or not text.strip():
             return SafetyVerdict(allowed=True, provider="openai_moderation")
-        sample = text[:MAX_MODERATION_TEXT_CHARS]
+        if len(text) <= MAX_MODERATION_TEXT_CHARS:
+            sample = text
+        else:
+            half = (MAX_MODERATION_TEXT_CHARS - 7) // 2
+            sample = f"{text[:half]}\n[...]\n{text[-half:]}"
         return await self._evaluate(
             input_payload=sample,
             surface=SafetySurface(surface),

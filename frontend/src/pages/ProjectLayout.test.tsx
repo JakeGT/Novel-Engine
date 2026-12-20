@@ -94,7 +94,7 @@ describe('ProjectLayout', () => {
 
     await user.click((await screen.findAllByRole('button', { name: 'New entry' }))[0])
     // The assistant leads; typing it in by hand is one click away.
-    const dialog = screen.getByRole('dialog', { name: 'What would you like to add?' })
+    const dialog = await screen.findByRole('dialog', { name: 'What would you like to add?' })
     await user.click(within(dialog).getByRole('button', { name: 'Fill it in by hand' }))
     const form = await screen.findByRole('dialog', { name: 'Add to your story bible' })
     // Focus moves to the first field of the by-hand form.
@@ -116,7 +116,7 @@ describe('ProjectLayout', () => {
 
     await screen.findByText('Version 7 · saved')
     await user.keyboard('{Control>}k{/Control}')
-    await user.type(screen.getByRole('combobox', { name: 'Search your story bible' }), 'lantern')
+    await user.type(await screen.findByRole('combobox', { name: 'Search your story bible' }), 'lantern')
     await waitFor(() => expect(screen.getAllByRole('option')[0]).toHaveTextContent('Lantern Harbor'))
     await user.keyboard('{Enter}')
     expect(await screen.findByText('entry page')).toBeInTheDocument()

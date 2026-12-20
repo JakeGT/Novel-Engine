@@ -164,20 +164,6 @@ def _to_invitation(row: InvitationRow) -> Invitation:
     )
 
 
-def _to_audit(row: AuditEventRow) -> AuditEvent:
-    return AuditEvent(
-        id=row.id,
-        workspace_id=row.workspace_id,
-        actor_user_id=row.actor_user_id,
-        action=row.action,
-        target_type=row.target_type,
-        target_id=row.target_id,
-        detail=dict(row.detail or {}),
-        correlation_id=row.correlation_id,
-        created_at=row.created_at,
-    )
-
-
 class PostgresTenancyStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory

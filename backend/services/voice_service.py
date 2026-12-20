@@ -828,7 +828,7 @@ class VoiceService:
         )
         key = f"{job.id}:{job.attempts}:voice-passages"
         api_key, base_url, sink = await studio._provider(
-            scope, estimated_tokens=estimated, idempotency_key=key
+            scope, estimated_tokens=estimated, idempotency_key=key, role="check"
         )
         await ctx.step("The assistant is reading the passages", 40)
         async with ctx.holding():

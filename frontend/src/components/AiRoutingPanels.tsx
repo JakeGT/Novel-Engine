@@ -88,13 +88,15 @@ export function CustomEndpointsCard({
   const [structuredMode, setStructuredMode] = useState<'schema' | 'prompted'>('schema')
   const [supportsImages, setSupportsImages] = useState(false)
   const [supportsStreaming, setSupportsStreaming] = useState(true)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [labelError, setLabelError] = useState<string | null>(null)
+  const [urlError, setUrlError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<CustomEndpoint | null>(null)
 
   const invalidate = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ['ai-endpoints', workspaceId] }),
       queryClient.invalidateQueries({ queryKey: ['ai-roles', workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ['ai-project-roles', workspaceId] }),
       queryClient.invalidateQueries({ queryKey: ['ai-settings', workspaceId] }),
     ])
 
@@ -112,7 +114,8 @@ export function CustomEndpointsCard({
       setLabel('')
       setBaseUrl('')
       setApiKey('')
-      setProblem(null)
+      setLabelError(null)
+      setUrlError(null)
       await invalidate()
     },
   })
@@ -127,16 +130,18 @@ export function CustomEndpointsCard({
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if (!label.trim()) return setProblem('Give this endpoint a short name.')
-    if (!baseUrl.trim()) return setProblem('Enter the OpenAI-compatible base URL.')
-    setProblem(null)
+    const nextLabelError = !label.trim() ? 'Give this endpoint a short name.' : null
+    const nextUrlError = !baseUrl.trim() ? 'Enter the OpenAI-compatible base URL.' : null
+    setLabelError(nextLabelError)
+    setUrlError(nextUrlError)
+    if (nextLabelError || nextUrlError) return
     create.mutate()
   }
 
   const list = endpoints.data ?? []
 
   return (
-    <details className="card more" open={list.length > 0}>
+    <details className="card more" open={list.length > 0 || undefined}>
       <summary>
         <strong>Custom OpenAI-compatible endpoints</strong>
         {list.length > 0 && (
@@ -162,7 +167,7 @@ export function CustomEndpointsCard({
                 style={{
                   justifyContent: 'space-between',
                   padding: '0.6rem 0.75rem',
-                  border: '1px solid var(--border)',
+                  border: '1px solid var(--line)',
                   borderRadius: '8px',
                 }}
               >
@@ -180,7 +185,10 @@ export function CustomEndpointsCard({
                   size="sm"
                   variant="danger-quiet"
                   aria-label={`Remove custom endpoint ${ep.label}`}
-                  onClick={() => setRemoving(ep)}
+                  onClick={() => {
+                    remove.reset()
+                    setRemoving(ep)
+                  }}
                 >
                   Remove
                 </Button>
@@ -191,19 +199,22 @@ export function CustomEndpointsCard({
 
         <form className="stack" onSubmit={onSubmit} noValidate>
           <div className="grid-2">
-            <Field label="Name" hint="e.g. Featherless ZDR or Local vLLM">
+            <Field label="Name" hint="e.g. Featherless ZDR or Local vLLM" error={labelError}>
               {(props) => (
                 <input
                   {...props}
                   value={label}
-                  onChange={(e) => setLabel(e.target.value)}
+                  onChange={(e) => {
+                    setLabel(e.target.value)
+                    if (labelError) setLabelError(null)
+                  }}
                 />
               )}
             </Field>
             <Field
               label="Base URL"
               hint="Include /v1 if the provider uses it."
-              error={problem}
+              error={urlError}
             >
               {(props) => (
                 <input
@@ -212,7 +223,10 @@ export function CustomEndpointsCard({
                   autoComplete="off"
                   spellCheck={false}
                   value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
+                  onChange={(e) => {
+                    setBaseUrl(e.target.value)
+                    if (urlError) setUrlError(null)
+                  }}
                 />
               )}
             </Field>
@@ -245,21 +259,21 @@ export function CustomEndpointsCard({
             </Field>
           </div>
           <div className="actions">
-            <label className="small">
+            <label className="check small">
               <input
                 type="checkbox"
                 checked={supportsImages}
                 onChange={(e) => setSupportsImages(e.target.checked)}
-              />{' '}
-              Endpoint supports image inputs
+              />
+              <span>Endpoint supports image inputs</span>
             </label>
-            <label className="small">
+            <label className="check small">
               <input
                 type="checkbox"
                 checked={supportsStreaming}
                 onChange={(e) => setSupportsStreaming(e.target.checked)}
-              />{' '}
-              Supports streaming
+              />
+              <span>Supports streaming</span>
             </label>
           </div>
           <ErrorNotice error={create.error} prefix="Could not save custom endpoint" />
@@ -278,7 +292,10 @@ export function CustomEndpointsCard({
           keepLabel="Keep endpoint"
           busy={remove.isPending}
           error={remove.error}
-          onCancel={() => setRemoving(null)}
+          onCancel={() => {
+            remove.reset()
+            setRemoving(null)
+          }}
           onConfirm={() => remove.mutate(removing.id)}
         >
           <p>
@@ -324,12 +341,20 @@ function RoleRow({
   )
   const [err, setErr] = useState<string | null>(null)
 
+  const preferredProvider = override?.provider ?? resolved?.provider
+  const selectedProvider =
+    provider && options.some((opt) => opt.id === provider)
+      ? provider
+      : preferredProvider && options.some((opt) => opt.id === preferredProvider)
+        ? preferredProvider
+        : options[0]?.id ?? ''
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if (!provider) return setErr('Pick a provider first.')
+    if (!selectedProvider) return setErr('Pick a provider first.')
     if (!model.trim()) return setErr('Type a model name.')
     setErr(null)
-    onSave({ provider, model: model.trim(), reasoning_effort: effort })
+    onSave({ provider: selectedProvider, model: model.trim(), reasoning_effort: effort })
   }
 
   const effectiveText =
@@ -347,7 +372,7 @@ function RoleRow({
       className="stack"
       style={{
         padding: '0.75rem',
-        border: '1px solid var(--border)',
+        border: '1px solid var(--line)',
         borderRadius: '8px',
       }}
       noValidate
@@ -370,7 +395,7 @@ function RoleRow({
             <select
               {...props}
               aria-label={`${label} provider`}
-              value={provider}
+              value={selectedProvider}
               onChange={(e) => setProvider(e.target.value)}
             >
               {options.map((opt) => (
@@ -460,14 +485,20 @@ export function RoleRoutesCard({
     enabled: Boolean(workspaceId),
   })
 
+  const refreshRoutes = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      ...(!isProject
+        ? [queryClient.invalidateQueries({ queryKey: ['ai-project-roles', workspaceId] })]
+        : []),
+    ])
+
   const save = useMutation({
     mutationFn: ({ role, body }: { role: ModelRole; body: Schemas['SetRoleRouteRequest'] }) =>
       isProject && scope
         ? api.setProjectRoleRoute(scope, role, body)
         : api.setWorkspaceRoleRoute(workspaceId, role, body),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey })
-    },
+    onSuccess: refreshRoutes,
   })
 
   const clear = useMutation({
@@ -475,28 +506,42 @@ export function RoleRoutesCard({
       isProject && scope
         ? api.clearProjectRoleRoute(scope, role)
         : api.clearWorkspaceRoleRoute(workspaceId, role),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey })
-    },
+    onSuccess: refreshRoutes,
   })
 
-  const options: ProviderOption[] = [
-    ...connectedProviderIds.map((id) => ({
-      id,
-      label: providers.find((p) => p.id === id)?.label ?? id,
-    })),
-    ...(endpoints.data ?? []).map((ep) => ({
-      id: ep.provider_id,
-      label: `${ep.label} (custom)`,
-    })),
-    { id: 'my_computer', label: 'Your own computer (connector)' },
-  ]
-
   const data = routes.data
+  const optionMap = new Map<string, ProviderOption>()
+  for (const id of connectedProviderIds) {
+    optionMap.set(id, { id, label: providers.find((p) => p.id === id)?.label ?? id })
+  }
+  for (const ep of endpoints.data ?? []) {
+    optionMap.set(ep.provider_id, { id: ep.provider_id, label: `${ep.label} (custom)` })
+  }
+  for (const item of data?.resolved ?? []) {
+    if (item.provider && !optionMap.has(item.provider)) {
+      optionMap.set(item.provider, {
+        id: item.provider,
+        label: item.provider_label || providers.find((p) => p.id === item.provider)?.label || item.provider,
+      })
+    }
+  }
+  for (const item of data?.overrides ?? []) {
+    if (item.provider && !optionMap.has(item.provider)) {
+      optionMap.set(item.provider, {
+        id: item.provider,
+        label: providers.find((p) => p.id === item.provider)?.label ?? item.provider,
+      })
+    }
+  }
+  if (!optionMap.has('my_computer')) {
+    optionMap.set('my_computer', { id: 'my_computer', label: 'Your own computer (connector)' })
+  }
+  const options = [...optionMap.values()]
+
   const overrideCount = data?.overrides.length ?? 0
 
   return (
-    <details className="card more" open={overrideCount > 0}>
+    <details className="card more" open={overrideCount > 0 || undefined}>
       <summary>
         <strong>{isProject ? 'Models for this story (overrides)' : 'Models by task'}</strong>
         <span className="muted small">
@@ -528,8 +573,14 @@ export function RoleRoutesCard({
                   resolved={resolved}
                   options={options}
                   busy={save.isPending || clear.isPending}
-                  onSave={(body) => save.mutate({ role: def.role, body })}
-                  onClear={() => clear.mutate(def.role)}
+                  onSave={(body) => {
+                    clear.reset()
+                    save.mutate({ role: def.role, body })
+                  }}
+                  onClear={() => {
+                    save.reset()
+                    clear.mutate(def.role)
+                  }}
                 />
               )
             })}

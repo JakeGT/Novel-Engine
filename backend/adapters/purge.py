@@ -74,6 +74,8 @@ class StoreWorkspacePurge:
         self._ai_routing = ai_routing
 
     async def purge_workspace(self, workspace_id: str) -> dict[str, int]:
+        # Delete objects before canon rows so object_envelopes still exist for R2 cleanup.
+        objects = self._objects.delete_workspace(workspace_id=workspace_id)
         canon: dict[str, int] = {}
         if self._canon is not None:
             canon["canon_rows"] = await self._canon.purge_workspace(workspace_id=workspace_id)
@@ -107,11 +109,13 @@ class StoreWorkspacePurge:
             "embedding_vectors": self._vectors.delete_workspace(workspace_id=workspace_id),
             "credentials": await self._credentials.delete_workspace(workspace_id),
             "usage_records": await self._usage.delete_workspace(workspace_id),
-            "objects": self._objects.delete_workspace(workspace_id=workspace_id),
+            "objects": objects,
             "artifacts": self._artifacts.delete_workspace(workspace_id=workspace_id),
         }
 
     async def purge_project(self, workspace_id: str, project_id: str) -> dict[str, int]:
+        # Delete objects before canon rows so object_envelopes still exist for R2 cleanup.
+        objects = self._objects.delete_project(workspace_id=workspace_id, project_id=project_id)
         canon: dict[str, int] = {}
         if self._canon is not None:
             canon["canon_rows"] = await self._canon.purge_project(
@@ -143,9 +147,7 @@ class StoreWorkspacePurge:
             "embedding_vectors": self._vectors.delete_project(
                 workspace_id=workspace_id, project_id=project_id
             ),
-            "objects": self._objects.delete_project(
-                workspace_id=workspace_id, project_id=project_id
-            ),
+            "objects": objects,
             "artifacts": self._artifacts.delete_project(
                 workspace_id=workspace_id, project_id=project_id
             ),

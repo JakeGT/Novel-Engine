@@ -14,6 +14,29 @@ export default defineConfig({
     // Source maps are made for error reporting and never served: the image build moves
     // them out of the site (see the Dockerfile), and 'hidden' leaves no pointer to them.
     sourcemap: 'hidden',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('/node_modules/@tanstack/')) return 'vendor-query'
+            if (
+              id.includes('/node_modules/react-router/') ||
+              id.includes('/node_modules/react-router-dom/') ||
+              id.includes('/node_modules/@remix-run/')
+            ) {
+              return 'vendor-router'
+            }
+            if (
+              id.includes('/node_modules/react-dom/') ||
+              id.includes('/node_modules/react/') ||
+              id.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react'
+            }
+          }
+        },
+      },
+    },
   },
   server: {
     proxy: {

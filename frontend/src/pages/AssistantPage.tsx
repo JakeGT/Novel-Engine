@@ -52,7 +52,11 @@ function ModelInUse({
     mutationFn: () => api.chooseAi(workspaceId, { provider, model: model.trim() }),
     onSuccess: async (saved) => {
       setSaid(`The assistant now uses ${saved.model} from ${label(saved.provider)}.`)
-      await queryClient.invalidateQueries({ queryKey: ['ai-settings', workspaceId] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['ai-settings', workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ['ai-roles', workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ['ai-project-roles', workspaceId] }),
+      ])
     },
   })
 
@@ -163,6 +167,7 @@ function ModelInUse({
 export function AssistantPage() {
   const { scope, access } = useProject()
   const workspaceId = scope.workspaceId
+  const localWorkspaceId = workspaceId ?? 'local-workspace'
   const queryClient = useQueryClient()
   const key = ['credentials', workspaceId]
   const credentials = useQuery({
@@ -173,7 +178,6 @@ export function AssistantPage() {
   const providers = useQuery({
     queryKey: ['ai-providers'],
     queryFn: () => api.aiProviders(),
-    enabled: Boolean(workspaceId),
     staleTime: Infinity,
   })
   const choice = useQuery({
@@ -196,6 +200,8 @@ export function AssistantPage() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: key }),
       queryClient.invalidateQueries({ queryKey: ['ai-settings', workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ['ai-roles', workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ['ai-project-roles', workspaceId] }),
     ])
   const add = useMutation({
     mutationFn: () =>
@@ -235,12 +241,20 @@ export function AssistantPage() {
         </div>
         <div className="section-gap">
           <EmptyState icon="spark" title="Set up on this computer">
-            On a self-hosted copy, the AI assistant is configured by whoever runs the server, not
-            from this page, unless you connect a model on your own computer below.
+            On a self-hosted copy, the AI assistant uses the server’s configured provider by
+            default, or any custom endpoint, task route, or connected computer you add below.
           </EmptyState>
           <MyComputerCard workspaceId={null} />
+          <RoleRoutesCard
+            workspaceId={localWorkspaceId}
+            providers={catalogue}
+            connectedProviderIds={catalogue.map((p) => p.id)}
+          />
+          <CustomEndpointsCard workspaceId={localWorkspaceId} hosted={false} />
           <SpendingCard />
           <SearchWhereCard />
+          <WorkspaceResearchCard workspaceId={localWorkspaceId} />
+          <WorkspaceGpuCard workspaceId={localWorkspaceId} />
         </div>
       </>
     )

@@ -124,7 +124,7 @@ export function DraftForm({
           />
         )}
       </Field>
-      <label className="row small" style={{ gap: '0.5rem', alignItems: 'center' }}>
+      <label className="check small">
         <input
           type="checkbox"
           checked={Boolean(choices.beat_plan)}
@@ -132,7 +132,7 @@ export function DraftForm({
         />
         <span>Plan beats and detail focus first (fast pass before writing)</span>
       </label>
-      <label className="row small" style={{ gap: '0.5rem', alignItems: 'center' }}>
+      <label className="check small">
         <input
           type="checkbox"
           checked={Boolean(choices.verify_and_repair)}

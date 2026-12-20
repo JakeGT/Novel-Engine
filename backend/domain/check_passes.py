@@ -27,7 +27,7 @@ arXiv 2511.21662; Zheng et al., "Judging LLM-as-a-Judge", NeurIPS 2023).
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -290,21 +290,27 @@ def _secret_items(manifest: ContextManifest) -> list[ContextItem]:
     return ranked[:MAX_SECRETS]
 
 
+def _matches_pass(item: ContextItem, sections: frozenset[ContextSection]) -> bool:
+    if item.section in sections:
+        return True
+    return item.origin_section is not None and item.origin_section in sections
+
+
 def pass_material(check: CheckPass, manifest: ContextManifest, voice: str = "") -> PassMaterial:
     """The material one pass reads, chosen from the scene's context by section."""
     sections = PASS_SECTIONS[check]
     if check is CheckPass.VIEWPOINT:
-        story = render(item for item in manifest.items if item.section in sections)
+        story = render(item for item in manifest.items if _matches_pass(item, sections))
         secrets = render(_secret_items(manifest))
         return PassMaterial(check, story=story, secrets=secrets)
-    story = render(item for item in manifest.items if item.section in sections)
+    story = render(item for item in manifest.items if _matches_pass(item, sections))
     if check is CheckPass.VOICE:
         return PassMaterial(check, story=story, voice=voice.strip())
     if check is CheckPass.PICTURES:
         pictures = tuple(
             item.media
             for item in manifest.items
-            if item.section is ContextSection.PICTURES
+            if (item.origin_section or item.section) is ContextSection.PICTURES
             and item.media is not None
             and item.media.choice is not ContextChoice.LEAVE_OUT
         )
@@ -335,12 +341,6 @@ def estimate_pass(material: PassMaterial, content: str) -> PassEstimate:
     )
 
 
-def estimate_passes(
-    checks: Sequence[CheckPass], manifest: ContextManifest, content: str, voice: str = ""
-) -> list[PassEstimate]:
-    return [estimate_pass(pass_material(check, manifest, voice), content) for check in checks]
-
-
 __all__ = [
     "DEFAULT_PASSES",
     "OPTIONAL_PASSES",
@@ -356,6 +356,5 @@ __all__ = [
     "PassMaterial",
     "choose_passes",
     "estimate_pass",
-    "estimate_passes",
     "pass_material",
 ]

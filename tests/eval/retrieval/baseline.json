@@ -20,7 +20,7 @@
       "precision": 1.0,
       "recall": 1.0,
       "recall_at_10": 1.0,
-      "recall_at_5": 0.714,
+      "recall_at_5": 0.571,
       "relevant": 7,
       "tags": [
         "leakage",
@@ -49,7 +49,7 @@
       "tags": [
         "leakage"
       ],
-      "words": 512
+      "words": 534
     },
     {
       "branch": false,
@@ -72,7 +72,7 @@
       "tags": [
         "leakage"
       ],
-      "words": 174
+      "words": 186
     },
     {
       "branch": false,
@@ -90,13 +90,13 @@
       "precision": 1.0,
       "recall": 1.0,
       "recall_at_10": 1.0,
-      "recall_at_5": 0.667,
+      "recall_at_5": 0.833,
       "relevant": 6,
       "tags": [
         "acquisition",
         "leakage"
       ],
-      "words": 544
+      "words": 570
     },
     {
       "branch": true,
@@ -119,7 +119,7 @@
       "tags": [
         "branch"
       ],
-      "words": 517
+      "words": 539
     },
     {
       "branch": false,
@@ -137,7 +137,7 @@
       "precision": 1.0,
       "recall": 1.0,
       "recall_at_10": 1.0,
-      "recall_at_5": 0.714,
+      "recall_at_5": 0.571,
       "relevant": 7,
       "tags": [
         "budget"
@@ -148,7 +148,7 @@
   "precision": 1.0,
   "recall": 1.0,
   "recall_at_10": 1.0,
-  "recall_at_5": 0.793,
+  "recall_at_5": 0.797,
   "scenes": 6,
   "semantic_search": false,
   "set": "saltglass-retrieval/1",

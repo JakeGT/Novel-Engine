@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
+import logging
 import secrets
 import threading
 import time
@@ -46,6 +46,8 @@ from backend.core.crypto import (
 )
 from backend.domain.identity import utcnow
 from backend.domain.objects import ObjectNotFound, ObjectStat, ObjectStoreError
+
+logger = logging.getLogger(__name__)
 
 _EMPTY_HASH = hashlib.sha256(b"").hexdigest()
 _UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
@@ -625,8 +627,9 @@ class EncryptedR2ObjectStore:
         workspace_id: str,
         project_id: str,
         content_type: str = "application/octet-stream",
+        key: str | None = None,
     ) -> ObjectStat:
-        key = str(uuid7())
+        key = key or str(uuid7())
         remote_path = self._remote_path(workspace_id, project_id, key)
         dek = generate_dek()
         ciphertext = encrypt_object_bytes(
@@ -761,18 +764,40 @@ class EncryptedR2ObjectStore:
         return [env.to_stat() for env in self._envelopes.list_project(workspace_id, project_id)]
 
     def _list_remote_prefix(self, prefix: str) -> list[str]:
-        url = f"{self._endpoint}/{quote(self._bucket, safe='-_.~')}?list-type=2&prefix={quote(prefix, safe='-_.~/')}"
-        response = self._request("GET", url)
-        if response.status_code != 200:
-            return []
-        try:
-            root = ET.fromstring(response.text)
-        except ET.ParseError:
-            return []
+        base = f"{self._endpoint}/{quote(self._bucket, safe='-_.~')}?list-type=2&prefix={quote(prefix, safe='-_.~/')}"
         keys: list[str] = []
-        for elem in root.iter():
-            if elem.tag.endswith("Key") and elem.text:
-                keys.append(elem.text)
+        token: str | None = None
+        seen_tokens: set[str] = set()
+        while True:
+            url = (
+                f"{base}&continuation-token={quote(token, safe='')}" if token is not None else base
+            )
+            response = self._request("GET", url)
+            if response.status_code != 200:
+                logger.warning(
+                    "R2 ListObjectsV2 failed with HTTP %s for prefix %r",
+                    response.status_code,
+                    prefix,
+                )
+                break
+            try:
+                root = ET.fromstring(response.text)
+            except ET.ParseError:
+                logger.warning("R2 ListObjectsV2 returned malformed XML for prefix %r", prefix)
+                break
+            is_truncated = False
+            next_token: str | None = None
+            for elem in root.iter():
+                if elem.tag.endswith("Key") and elem.text:
+                    keys.append(elem.text)
+                elif elem.tag.endswith("IsTruncated") and elem.text:
+                    is_truncated = elem.text.strip().lower() == "true"
+                elif elem.tag.endswith("NextContinuationToken") and elem.text:
+                    next_token = elem.text.strip()
+            if not is_truncated or not next_token or next_token in seen_tokens:
+                break
+            seen_tokens.add(next_token)
+            token = next_token
         return keys
 
     def delete_project(self, *, workspace_id: str, project_id: str) -> int:
@@ -1074,11 +1099,8 @@ class ObjectTransferService:
             workspace_id=entry.workspace_id,
             project_id=entry.project_id,
             content_type=entry.content_type,
+            key=entry.object_key,
         )
         with self._lock:
             entry.uploaded_stat = stat
         return stat
-
-
-def serialize_transfer_json(descriptor: EncryptedTransferDescriptor) -> str:
-    return json.dumps(descriptor.to_dict(), sort_keys=True)

@@ -13,6 +13,7 @@ import asyncio
 import logging
 import math
 import time
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -200,8 +201,9 @@ def note_keys(content: str, notes: list[AssistantFinding]) -> list[str]:
     """Each note's fingerprint. Two notes from one check on the same words are told apart
     by their wording; the same words noted again by a later check are the same note."""
     plain = [(note_key(content, note), note.job_id) for note in notes]
+    counts = Counter(plain)
     return [
-        note_key(content, note, worded=True) if plain.count(pair) > 1 else pair[0]
+        note_key(content, note, worded=True) if counts[pair] > 1 else pair[0]
         for pair, note in zip(plain, notes, strict=True)
     ]
 
@@ -327,6 +329,8 @@ class StudioService:
         self.streams: Any = None
         # Bounded internal agent harness for optional verify-and-repair drafts (ADR-027).
         self.agent_runtime: Any = None
+        # Story rule evaluator service for verify-and-repair checks (ADR-027).
+        self.rule_service: Any = None
         # Deep audits of a part of the story, built on these checks (CON-011).
         from backend.services.story_audit import StoryAudit
 
@@ -358,7 +362,9 @@ class StudioService:
         )
         return str(branch.id)
 
-    async def _text(self, workspace_id: str, project_id: str, plan_id: str) -> SourceText | None:
+    async def _text_with_versions(
+        self, workspace_id: str, project_id: str, plan_id: str
+    ) -> tuple[SourceText, Any, list[Any]] | None:
         branch_id = await self._branch_id(workspace_id, project_id)
         source_id = await self._store.manuscript(
             workspace_id=workspace_id, project_id=project_id, branch_id=branch_id, plan_id=plan_id
@@ -366,10 +372,16 @@ class StudioService:
         if source_id is None:
             return None
         try:
-            source, _, _ = await self._sources.version(workspace_id, project_id, source_id)
+            source, current, versions = await self._sources.version(
+                workspace_id, project_id, source_id
+            )
         except NotFoundError:
             return None
-        return source  # type: ignore[no-any-return]
+        return source, current, versions
+
+    async def _text(self, workspace_id: str, project_id: str, plan_id: str) -> SourceText | None:
+        loaded = await self._text_with_versions(workspace_id, project_id, plan_id)
+        return loaded[0] if loaded is not None else None
 
     # ------------------------------------------------------------------ reading
 
@@ -380,9 +392,10 @@ class StudioService:
         scene = await self._scene(scope, workspace_id, project_id, plan_id)
         state = StudioState(scene=scene)
         brief = await self.brief(workspace_id, project_id, scene)
-        text = await self._text(workspace_id, project_id, plan_id)
-        if text is not None:
-            _, current, versions = await self._sources.version(workspace_id, project_id, text.id)
+        loaded = await self._text_with_versions(workspace_id, project_id, plan_id)
+        text = loaded[0] if loaded is not None else None
+        if loaded is not None:
+            text, current, versions = loaded
             state.text, state.current, state.versions = text, current, versions
             state.checks = await self._check(
                 workspace_id, project_id, text.id, current.content, brief, scene_id=plan_id
@@ -501,8 +514,9 @@ class StudioService:
         # A note dismissed under the older fingerprint stays dismissed while it is the only
         # note on the page that fingerprint fits.
         old = [_old_note_key(text, note) for text, note, _ in notes]
+        old_counts = Counter(old)
         for (_, _, key), old_key in zip(notes, old, strict=True):
-            if key not in state.dismissals and old.count(old_key) == 1:
+            if key not in state.dismissals and old_counts[old_key] == 1:
                 earlier = state.dismissals.get(old_key)
                 if earlier is not None:
                     state.dismissals[key] = earlier
@@ -1655,7 +1669,18 @@ class StudioService:
     async def _provider_ready(self, scope: AccessScope, workspace_id: str) -> bool:
         """Whether a model could answer, without spending anything: a workspace key when
         hosted, the server's own model otherwise."""
-        if getattr(self._settings, "is_hosted", False):
+        ai_routing = getattr(self._credentials, "ai_routing", None)
+        if ai_routing is not None:
+            try:
+                await ai_routing.ensure_aup_accepted(scope)
+                call_route = await ai_routing.resolve_for_call(scope)
+            except (CapabilityUnavailableError, DomainError, AIError):
+                return False
+            if call_route is not None:
+                return True
+            if getattr(self._settings, "is_hosted", False):
+                return False
+        elif getattr(self._settings, "is_hosted", False):
             if self._credentials is None:
                 return False
             try:
@@ -1811,12 +1836,16 @@ class StudioService:
         )
         # The scene's pictures, each sent as itself or described as this route allows,
         # and kept with the context exactly as they went (CTX-013).
+        using_agent = bool(payload.get("verify_and_repair") and self.agent_runtime is not None)
         images: list[Any] = []
         delivery = None
         pictures = getattr(self._context, "pictures", None)
         if pictures is not None:
+            limits = (
+                MediaLimits(max_images=0) if using_agent else await pictures.limits_for(base_url)
+            )
             delivered = await self._context.deliver(
-                scope, workspace_id, project_id, context, await pictures.limits_for(base_url)
+                scope, workspace_id, project_id, context, limits
             )
             if delivered is not None:
                 delivery = delivered.delivery
@@ -1837,6 +1866,7 @@ class StudioService:
             scope, workspace_id, project_id, context, purpose="scene-draft", delivery=delivery
         )
         made = 0
+        last_agent_run_id: str | None = None
         streams = self.streams
         read_tokens = math.ceil(reads * TOKENS_PER_WORD)
         for index, number in enumerate(to_make):
@@ -1863,10 +1893,10 @@ class StudioService:
                 else None
             )
             try:
-                if writer is not None and not payload.get("verify_and_repair"):
+                if writer is not None and not using_agent:
                     await writer.begin()
                 agent_run_id: str | None = None
-                if payload.get("verify_and_repair") and self.agent_runtime is not None:
+                if using_agent:
                     from backend.domain.agent_harness import AgentBudget, AgentRunMode
                     from backend.domain.rules import RuleStatus, violations
                     from backend.ports import TextResponse
@@ -1876,24 +1906,31 @@ class StudioService:
                         cleaned = clean_draft(text_value)
                         if not cleaned or len(cleaned.split()) < 10:
                             found_issues.append("Write a complete scene draft with real prose.")
-                        rules_svc = getattr(self._context, "_rules", None)
+                        rules_svc = self.rule_service
+                        if rules_svc is None:
+                            candidate = getattr(self._context, "_rules", None)
+                            if hasattr(candidate, "rules") and hasattr(candidate, "world"):
+                                rules_svc = candidate
                         if rules_svc is not None:
                             try:
                                 readings = await rules_svc.rules(scope, workspace_id, project_id)
-                                for reading in readings:
-                                    if reading.rule.status is not RuleStatus.ON:
-                                        continue
-                                    for v in violations(
-                                        reading.rule.id,
-                                        reading.rule.body,
-                                        await rules_svc.world(
-                                            workspace_id, project_id, [reading.rule.body]
-                                        ),
-                                    ):
-                                        if v.entity_name and v.entity_name in cleaned:
-                                            found_issues.append(
-                                                f"Double-check story rule “{reading.rule.title}” for {v.entity_name}."
-                                            )
+                                active_rules = [
+                                    r for r in readings if r.rule.status is RuleStatus.ON
+                                ]
+                                if active_rules:
+                                    world = await rules_svc.world(
+                                        workspace_id,
+                                        project_id,
+                                        [r.rule.body for r in active_rules],
+                                    )
+                                    for reading in active_rules:
+                                        for v in violations(
+                                            reading.rule.id, reading.rule.body, world
+                                        ):
+                                            if v.entity_name and v.entity_name in cleaned:
+                                                found_issues.append(
+                                                    f"Double-check story rule “{reading.rule.title}” for {v.entity_name}."
+                                                )
                             except Exception:  # noqa: BLE001 - deterministic hint best-effort
                                 pass
                         return found_issues
@@ -1924,12 +1961,15 @@ class StudioService:
                             on_step=ctx.step,
                         )
                     agent_run_id = outcome.run.id
+                    last_agent_run_id = agent_run_id
                     response = TextResponse(
                         text=outcome.text,
-                        model=self._model or "agent",
+                        model=outcome.model or self._model or "agent",
                         usage=AIUsage(
                             prompt_tokens=outcome.run.prompt_tokens,
                             completion_tokens=outcome.run.completion_tokens,
+                            cached_prompt_tokens=outcome.cached_prompt_tokens,
+                            cost_usd=outcome.cost_usd,
                         ),
                         usage_reported=True,
                     )
@@ -2015,8 +2055,8 @@ class StudioService:
         await ctx.step("Finishing", 98)
         log_event(logger, "studio.drafted", drafts=made, prompt_version=DRAFT_PROMPT_VERSION)
         result: dict[str, Any] = {"drafts": len(done) + made, "manifest_id": manifest_id}
-        if locals().get("agent_run_id"):
-            result["agent_run_id"] = locals()["agent_run_id"]
+        if last_agent_run_id:
+            result["agent_run_id"] = last_agent_run_id
         return result
 
     async def _end_streams(self, job: Job) -> None:

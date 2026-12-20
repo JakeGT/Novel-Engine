@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import text
 
 from backend.core.database import session_scope
-from backend.domain.usage import UsageOutcome, UsageRecord, UsageTotals
+from backend.domain.usage import UsageRecord, UsageTotals
 
 
 class PostgresProviderUsageStore:
@@ -110,24 +110,3 @@ class PostgresProviderUsageStore:
                 {"ws": workspace_id},
             )
             return result.rowcount or 0  # type: ignore[attr-defined]
-
-
-def usage_record_from_row(row: Any) -> UsageRecord:
-    return UsageRecord(
-        id=row[0],
-        workspace_id=row[1],
-        project_id=row[2],
-        actor_user_id=row[3],
-        provider=row[4],
-        model=row[5],
-        requested_route=row[6],
-        actual_route=row[7],
-        prompt_tokens=row[8],
-        completion_tokens=row[9],
-        latency_ms=row[10],
-        attempt=row[11],
-        outcome=UsageOutcome(row[12]),
-        provider_cost_usd=row[13],
-        idempotency_key=row[14],
-        created_at=row[15],
-    )

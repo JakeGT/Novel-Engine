@@ -1,12 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { PageError } from '../components/PageError'
 import { api, isApiError, type AssistSession, type CanonEntity, type Scope } from '../api/client'
-import { CommandPalette } from '../components/CommandPalette'
-import { GodHand } from '../components/GodHand'
 import { Icon, type IconName } from '../components/icons'
-import { NewEntryDialog } from '../components/NewEntryDialog'
 import { Logo } from '../components/Logo'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, EmptyState, Loading } from '../components/ui'
@@ -22,6 +19,13 @@ import {
   type ProjectContext,
 } from '../project'
 import { getActiveWorkspaceId } from '../scope'
+
+import { CommandPalette } from '../components/CommandPalette'
+
+const GodHand = lazy(() => import('../components/GodHand').then((m) => ({ default: m.GodHand })))
+const NewEntryDialog = lazy(() =>
+  import('../components/NewEntryDialog').then((m) => ({ default: m.NewEntryDialog })),
+)
 
 const IMPORT_TEXT: Record<string, string> = {
   importing: 'A backup is being restored into this project. What you see is incomplete until it finishes.',
@@ -81,7 +85,10 @@ export function ProjectLayout() {
   const location = useLocation()
   const workspaceId = getActiveWorkspaceId()
   const { whatIf, set: setWhatIf } = useWorkingWhatIf(projectId)
-  const scope: Scope = { workspaceId, projectId, branchId: whatIf?.id ?? null }
+  const scope: Scope = useMemo(
+    () => ({ workspaceId, projectId, branchId: whatIf?.id ?? null }),
+    [workspaceId, projectId, whatIf?.id],
+  )
   const invalidate = useInvalidateProject(scope)
   const session = useSession()
   const { signOut, pending: signingOut } = useSignOut()
@@ -205,6 +212,45 @@ export function ProjectLayout() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const status = projection.data
+  const refetchProjection = projection.refetch
+  const refreshHead = useCallback(async () => {
+    const fresh = await refetchProjection()
+    if (fresh.data === undefined) throw fresh.error ?? new Error('Could not reload the latest version.')
+    return fresh.data.head_revision
+  }, [refetchProjection])
+
+  const userId = session.data?.user.id ?? null
+  const headRevision = status?.head_revision ?? 0
+  const context: ProjectContext = useMemo(
+    () => ({
+      scope,
+      headRevision,
+      refreshHead,
+      access: access.data,
+      canWrite,
+      canAdmin,
+      userId,
+      newEntry: openNewEntry,
+      fillIn: openFillIn,
+      godHand: openGodHand,
+      resume: resumeConversation,
+    }),
+    [
+      scope,
+      headRevision,
+      refreshHead,
+      access.data,
+      canWrite,
+      canAdmin,
+      userId,
+      openNewEntry,
+      openFillIn,
+      openGodHand,
+      resumeConversation,
+    ],
+  )
+
   if (!lostWhatIf && isApiError(access.error) && [401, 403, 404].includes(access.error.status)) {
     const signedOut = access.error.status === 401
     return (
@@ -232,24 +278,6 @@ export function ProjectLayout() {
     )
   }
 
-  const status = projection.data
-  const context: ProjectContext = {
-    scope,
-    headRevision: status?.head_revision ?? 0,
-    refreshHead: async () => {
-      const fresh = await projection.refetch()
-      if (fresh.data === undefined) throw fresh.error ?? new Error('Could not reload the latest version.')
-      return fresh.data.head_revision
-    },
-    access: access.data,
-    canWrite,
-    canAdmin,
-    userId: session.data?.user.id ?? null,
-    newEntry: openNewEntry,
-    fillIn: openFillIn,
-    godHand: openGodHand,
-    resume: resumeConversation,
-  }
   const local = !workspaceId
   const projectName =
     projects.data?.find((item) => item.id === projectId)?.name ?? (local ? 'Your project' : 'Project')
@@ -586,38 +614,46 @@ export function ProjectLayout() {
           </div>
           )}
           <PageError home={base}>
-            <Outlet context={context} />
+            <Suspense fallback={<Loading>Loading…</Loading>}>
+              <Outlet context={context} />
+            </Suspense>
           </PageError>
         </main>
       </div>
 
       {paletteOpen && (
-        <CommandPalette
-          scope={scope}
-          canWrite={canWrite}
-          onClose={() => setPaletteOpen(false)}
-          onNewEntry={openNewEntry}
-          onGodHand={openGodHand}
-        />
+        <Suspense fallback={null}>
+          <CommandPalette
+            scope={scope}
+            canWrite={canWrite}
+            onClose={() => setPaletteOpen(false)}
+            onNewEntry={openNewEntry}
+            onGodHand={openGodHand}
+          />
+        </Suspense>
       )}
     </div>
       {godHand && (
-        <GodHand
-          key={godHand.resume?.id ?? godHand.entity?.id ?? 'any'}
-          entity={godHand.entity}
-          resume={godHand.resume}
-          onClose={() => setGodHand(null)}
-        />
+        <Suspense fallback={null}>
+          <GodHand
+            key={godHand.resume?.id ?? godHand.entity?.id ?? 'any'}
+            entity={godHand.entity}
+            resume={godHand.resume}
+            onClose={() => setGodHand(null)}
+          />
+        </Suspense>
       )}
       {newEntry && (
-        <NewEntryDialog
-          // A fresh dialog for each thing, so nothing typed for one leaks into the next.
-          key={newEntry.resume?.id ?? newEntry.entity?.id ?? 'new'}
-          type={newEntry.type}
-          entity={newEntry.entity}
-          resume={newEntry.resume}
-          onClose={() => setNewEntry(null)}
-        />
+        <Suspense fallback={null}>
+          <NewEntryDialog
+            // A fresh dialog for each thing, so nothing typed for one leaks into the next.
+            key={newEntry.resume?.id ?? newEntry.entity?.id ?? 'new'}
+            type={newEntry.type}
+            entity={newEntry.entity}
+            resume={newEntry.resume}
+            onClose={() => setNewEntry(null)}
+          />
+        </Suspense>
       )}
     </ProjectProvider>
   )
