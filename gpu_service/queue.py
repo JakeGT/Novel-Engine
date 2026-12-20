@@ -49,12 +49,27 @@ JobWork = Callable[
 class VramJobQueue:
     """Serializes ComfyUI inference and LoRA trainer jobs behind one VRAM lock."""
 
+    MAX_FINISHED_JOBS = 200
+
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
         self._jobs: dict[str, GpuQueuedJob] = {}
         self._seq = 0
         self.max_concurrent_observed = 0
         self._active_now = 0
+
+    def _evict_finished(self) -> None:
+        finished = [
+            (job.finished_at or 0.0, job_id)
+            for job_id, job in self._jobs.items()
+            if job.status in ("succeeded", "failed", "cancelled")
+        ]
+        overflow = len(finished) - self.MAX_FINISHED_JOBS
+        if overflow <= 0:
+            return
+        finished.sort()
+        for _, job_id in finished[:overflow]:
+            self._jobs.pop(job_id, None)
 
     def _next_id(self, prefix: str) -> str:
         self._seq += 1
@@ -84,12 +99,14 @@ class VramJobQueue:
         async def _runner() -> None:
             async with self._lock:
                 if job.cancel_requested:
-                    job.status = "cancelled"
-                    job.stage = "Cancelled"
-                    job.finished_at = time.monotonic()
-                    job.events.append({"event": "status", "status": "cancelled"})
+                    if job.status != "cancelled":
+                        job.status = "cancelled"
+                        job.stage = "Cancelled"
+                        job.finished_at = time.monotonic()
+                        job.events.append({"event": "status", "status": "cancelled"})
                     if on_finish is not None:
                         await on_finish(job)
+                    self._evict_finished()
                     return
                 self._active_now += 1
                 self.max_concurrent_observed = max(self.max_concurrent_observed, self._active_now)
@@ -119,6 +136,7 @@ class VramJobQueue:
                     job.events.append({"event": "status", "status": job.status})
                     if on_finish is not None:
                         await on_finish(job)
+                    self._evict_finished()
 
         job._task = asyncio.create_task(_runner(), name=job_id)
         return job
@@ -133,6 +151,7 @@ class VramJobQueue:
             job.stage = "Cancelled"
             job.finished_at = time.monotonic()
             job.events.append({"event": "status", "status": "cancelled"})
+            self._evict_finished()
         elif job.status == "running" and job._task is not None and not job._task.done():
             job._task.cancel()
         return True

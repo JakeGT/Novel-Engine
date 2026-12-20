@@ -706,12 +706,16 @@ async def expand_merges(
 def merge_overlaps(operations: Sequence[CanonOperation]) -> set[str]:
     """Entries merged away more than once in a set, both merged away and kept, or kept
     by two merges (each would set the kept entry's names and details over the other's)."""
+    from collections import Counter
+
     merges = [op for op in operations if isinstance(op, MergeEntitiesOp)]
-    away = [op.id for op in merges]
-    kept = [op.into for op in merges]
-    return {entity_id for entity_id in away if away.count(entity_id) > 1 or entity_id in kept} | {
-        entity_id for entity_id in kept if kept.count(entity_id) > 1
-    }
+    away_counts = Counter(op.id for op in merges)
+    kept_counts = Counter(op.into for op in merges)
+    return {
+        entity_id
+        for entity_id, count in away_counts.items()
+        if count > 1 or entity_id in kept_counts
+    } | {entity_id for entity_id, count in kept_counts.items() if count > 1}
 
 
 class _Versions(Protocol):

@@ -15,15 +15,17 @@ export function WhatIfAgentDialog({
   const { scope } = useProject()
   const [title, setTitle] = useState('')
   const [goal, setGoal] = useState('')
-  const [maxRounds, setMaxRounds] = useState(6)
+  const [maxRoundsText, setMaxRoundsText] = useState('6')
   const [problem, setProblem] = useState<string | null>(null)
+
+  const parsedRounds = Math.max(1, Math.min(20, Math.round(Number(maxRoundsText)) || 6))
 
   const start = useMutation({
     mutationFn: () =>
       api.startWhatIfAgent(scope, {
         title: title.trim(),
         goal: goal.trim(),
-        max_rounds: maxRounds,
+        max_rounds: parsedRounds,
       }),
     onSuccess: (res) => {
       onStarted?.(res)
@@ -52,6 +54,7 @@ export function WhatIfAgentDialog({
           {(props) => (
             <input
               {...props}
+              data-autofocus
               value={title}
               maxLength={120}
               placeholder="What if Mara refused the guild?"
@@ -78,8 +81,9 @@ export function WhatIfAgentDialog({
               type="number"
               min={1}
               max={20}
-              value={maxRounds}
-              onChange={(event) => setMaxRounds(Math.max(1, Math.min(20, Number(event.target.value) || 6)))}
+              value={maxRoundsText}
+              onChange={(event) => setMaxRoundsText(event.target.value)}
+              onBlur={() => setMaxRoundsText(String(parsedRounds))}
             />
           )}
         </Field>

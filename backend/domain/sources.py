@@ -579,11 +579,6 @@ def location_for(start: int, end: int, *, implied: bool = False) -> str:
     return f"chars:{start}-{end}" + (",implied" if implied else "")
 
 
-def is_implied(location: str | None) -> bool:
-    match = _LOCATION.match(location or "")
-    return match is not None and match.group(3) is not None
-
-
 def parse_location(location: str | None) -> tuple[int, int] | None:
     match = _LOCATION.match(location or "")
     if match is None:

@@ -13,6 +13,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import lru_cache
 
 from backend.domain.appearance import (
     NUMBER_PATTERN,
@@ -223,9 +224,14 @@ def _paragraphs(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+@lru_cache(maxsize=2048)
+def _word_boundary_re(name: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w]){re.escape(name)}(?![\w])", re.IGNORECASE)
+
+
 def _mentions(text: str, names: Iterable[str]) -> bool:
     for name in names:
-        if name and re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, re.IGNORECASE):
+        if name and _word_boundary_re(name).search(text):
             return True
     return False
 
@@ -233,10 +239,7 @@ def _mentions(text: str, names: Iterable[str]) -> bool:
 def _first_end(text: str, names: Iterable[str]) -> int | None:
     """Where the first mention of any of the names ends, if one is there."""
     ends = [
-        match.end()
-        for name in names
-        if name
-        and (match := re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, re.IGNORECASE))
+        match.end() for name in names if name and (match := _word_boundary_re(name).search(text))
     ]
     return min(ends) if ends else None
 

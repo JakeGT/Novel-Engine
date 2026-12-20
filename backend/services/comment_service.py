@@ -10,13 +10,13 @@ Surfaces:
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
-
 from backend.adapters.system import uuid7
 from backend.domain.agent_harness import AgentBudget, AgentRunMode
+from backend.domain.branching import working_in
 from backend.domain.comments import (
     CommentAuthorKind,
     CommentReply,
@@ -44,12 +44,6 @@ INLINE_COMMENT_PROMPT_VERSION = prompt_version("inline-comment-assist")
 class StaleAnchorError(ConflictError):
     code = "stale_anchor"
     title = "Passage changed"
-
-
-class InlineCommentProposal(BaseModel):
-    reply: str
-    replacement: str | None = None
-    reason: str = Field(default="", max_length=500)
 
 
 def inline_comment_messages(
@@ -132,6 +126,8 @@ class CommentService:
     ) -> tuple[str, str, str]:
         """Return ``(current_text, version_id, resolved_field)`` for any of the 4 surfaces."""
         field = target_field.strip() or default_target_field(target_kind)
+        if target_kind is CommentTargetKind.ENTITY and field.startswith("_"):
+            raise ValidationError("Reserved internal fields cannot be targeted by inline comments.")
         if target_kind is CommentTargetKind.SCENE:
             if self._studio is None:
                 raise NotFoundError("Scene studio is unavailable.")
@@ -451,7 +447,7 @@ class CommentService:
             comment_body=comment.body,
             surrounding=surrounding,
         )
-        allowed = None
+        allowed: set[str] | None = None
         allow_writes = mode == "story_change"
         if mode == "reply":
             allowed = {"search_entries", "read_entry", "read_scene", "list_plan", "search_passages"}
@@ -462,6 +458,16 @@ class CommentService:
                 "read_scene",
                 "search_passages",
                 "propose_prose_patch",
+            }
+        elif mode == "story_change":
+            allowed = {
+                "search_entries",
+                "read_entry",
+                "read_scene",
+                "list_plan",
+                "search_passages",
+                "run_checks",
+                "suggest_changes",
             }
         outcome = await self._agent_runtime.run(
             scope,
@@ -532,89 +538,93 @@ class CommentService:
             raise NotFoundError("That suggested edit was not found.")
         if patch.status is not PatchStatus.PROPOSED:
             raise ConflictError("That suggested edit was already decided.")
+        parent_comment = await self._store.get_comment(workspace_id, project_id, patch.comment_id)
+        branch_id = parent_comment.branch_id if parent_comment is not None else None
+        branch_cm = working_in(branch_id) if branch_id else nullcontext()
 
-        content, version_id, field = await self._resolve_surface(
-            scope,
-            workspace_id,
-            project_id,
-            patch.target_kind,
-            patch.target_id,
-            patch.target_field,
-        )
-        located = relocate_anchor(content, patch.anchor)
-        if located is None:
-            await self._store.set_patch_status(
-                workspace_id, project_id, patch.id, PatchStatus.STALE, decided_at=utcnow()
-            )
-            raise StaleAnchorError(
-                "The passage changed too much to apply this edit safely. Please re-read and try again."
-            )
-
-        start, end = located
-        new_text = f"{content[:start]}{patch.replacement}{content[end:]}"
-        applied_version_id: str | None = None
-
-        if patch.target_kind is CommentTargetKind.SCENE:
-            assert self._studio is not None
-            saved = await self._studio.save(
+        with branch_cm:
+            content, version_id, field = await self._resolve_surface(
                 scope,
                 workspace_id,
                 project_id,
+                patch.target_kind,
                 patch.target_id,
-                content=new_text,
-                base_version_id=version_id or None,
+                patch.target_field,
             )
-            applied_version_id = saved.current.id if saved.current is not None else None
-        elif patch.target_kind is CommentTargetKind.SOURCE_TEXT:
-            assert self._sources is not None
-            new_ver = await self._sources.write_version(
-                workspace_id,
-                project_id,
-                patch.target_id,
-                content=new_text,
-                actor_user_id=scope.actor_user_id,
-                parent_version_id=version_id or None,
-            )
-            applied_version_id = new_ver.id
-        elif patch.target_kind is CommentTargetKind.PLAN_ITEM:
-            branch = await self._journal.working_branch(
-                workspace_id=workspace_id, project_id=project_id
-            )
-            head = await self._reader.get_head(
-                workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-            )
-            proposal = await self._mutations.propose(
-                scope,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                operations=[UpdatePlanItemOp(id=patch.target_id, summary=new_text)],
-                expected_head=head,
-            )
-            committed = await self._mutations.commit(scope, proposal.id)
-            applied_version_id = f"rev:{committed.revision}"
-        else:
-            entity = await self._reader.get_entity(
-                workspace_id=workspace_id, project_id=project_id, entity_id=patch.target_id
-            )
-            if entity is None:
-                raise NotFoundError("That entry was not found.")
-            # Preserve reserved marks (_tags, _importance, _trust) and other attributes.
-            merged_attrs = {**entity.attributes, (field or "description"): new_text}
-            branch = await self._journal.working_branch(
-                workspace_id=workspace_id, project_id=project_id
-            )
-            head = await self._reader.get_head(
-                workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-            )
-            proposal = await self._mutations.propose(
-                scope,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                operations=[UpdateEntityOp(id=patch.target_id, attributes=merged_attrs)],
-                expected_head=head,
-            )
-            committed = await self._mutations.commit(scope, proposal.id)
-            applied_version_id = f"rev:{committed.revision}"
+            located = relocate_anchor(content, patch.anchor)
+            if located is None:
+                await self._store.set_patch_status(
+                    workspace_id, project_id, patch.id, PatchStatus.STALE, decided_at=utcnow()
+                )
+                raise StaleAnchorError(
+                    "The passage changed too much to apply this edit safely. Please re-read and try again."
+                )
+
+            start, end = located
+            new_text = f"{content[:start]}{patch.replacement}{content[end:]}"
+            applied_version_id: str | None = None
+
+            if patch.target_kind is CommentTargetKind.SCENE:
+                assert self._studio is not None
+                saved = await self._studio.save(
+                    scope,
+                    workspace_id,
+                    project_id,
+                    patch.target_id,
+                    content=new_text,
+                    base_version_id=version_id or None,
+                )
+                applied_version_id = saved.current.id if saved.current is not None else None
+            elif patch.target_kind is CommentTargetKind.SOURCE_TEXT:
+                assert self._sources is not None
+                new_ver = await self._sources.write_version(
+                    workspace_id,
+                    project_id,
+                    patch.target_id,
+                    content=new_text,
+                    actor_user_id=scope.actor_user_id,
+                    parent_version_id=version_id or None,
+                )
+                applied_version_id = new_ver.id
+            elif patch.target_kind is CommentTargetKind.PLAN_ITEM:
+                branch = await self._journal.working_branch(
+                    workspace_id=workspace_id, project_id=project_id
+                )
+                head = await self._reader.get_head(
+                    workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
+                )
+                proposal = await self._mutations.propose(
+                    scope,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    operations=[UpdatePlanItemOp(id=patch.target_id, summary=new_text)],
+                    expected_head=head,
+                )
+                committed = await self._mutations.commit(scope, proposal.id)
+                applied_version_id = f"rev:{committed.revision}"
+            else:
+                entity = await self._reader.get_entity(
+                    workspace_id=workspace_id, project_id=project_id, entity_id=patch.target_id
+                )
+                if entity is None:
+                    raise NotFoundError("That entry was not found.")
+                # Preserve reserved marks (_tags, _importance, _trust) and other attributes.
+                merged_attrs = {**entity.attributes, (field or "description"): new_text}
+                branch = await self._journal.working_branch(
+                    workspace_id=workspace_id, project_id=project_id
+                )
+                head = await self._reader.get_head(
+                    workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
+                )
+                proposal = await self._mutations.propose(
+                    scope,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    operations=[UpdateEntityOp(id=patch.target_id, attributes=merged_attrs)],
+                    expected_head=head,
+                )
+                committed = await self._mutations.commit(scope, proposal.id)
+                applied_version_id = f"rev:{committed.revision}"
 
         now = utcnow()
         await self._store.set_patch_status(

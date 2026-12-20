@@ -117,6 +117,17 @@ class WhatIfAgentService:
                 doing="Running a what-if exploration",
             )
 
+        if idempotency_key and hasattr(self._runner, "find_by_key"):
+            existing_job = await self._runner.find_by_key(
+                scope, workspace_id, project_id, idempotency_key
+            )
+            if existing_job is not None:
+                existing_branch_id = str(existing_job.payload.get("what_if_id") or "")
+                existing_branch = await self._what_ifs.get(
+                    scope, workspace_id, project_id, existing_branch_id
+                )
+                return existing_job, existing_branch, estimated
+
         branch_name = (title.strip() or f"Sandbox: {cleaned_goal[:48]}").strip()[:120]
         branch = await self._what_ifs.start(
             scope,

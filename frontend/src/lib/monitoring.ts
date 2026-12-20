@@ -5,8 +5,8 @@
 // Privacy first, as on the server: an event keeps the stack, the page's route, the
 // release and the browser. It never carries what the author typed, clicked or
 // fetched: no breadcrumbs, no request data, no query strings, no user details.
-import * as Sentry from '@sentry/react'
 import type { ErrorEvent, EventHint } from '@sentry/react'
+import type { ErrorInfo } from 'react'
 
 export interface ClientConfig {
   sentryDsn: string
@@ -67,37 +67,56 @@ export function scrubEvent<T extends ErrorEvent>(event: T, _hint?: EventHint): T
   return event
 }
 
+type ReactErrorReporter = (error: unknown, errorInfo: ErrorInfo) => void
+
+let reactReporter: ReactErrorReporter | null = null
+let sentryLoading: Promise<ReactErrorReporter | null> | null = null
+
 /** Start reporting if the page was given a DSN. Returns whether it is on. */
 export function startMonitoring(config: ClientConfig | null = readClientConfig()): boolean {
   if (!config) return false
-  Sentry.init({
-    dsn: config.sentryDsn,
-    environment: config.environment,
-    release: config.release || undefined,
-    // This SDK version collects user details, cookies, headers and request bodies
-    // unless told not to. Every category is switched off here, before scrubbing.
-    dataCollection: {
-      userInfo: false,
-      cookies: false,
-      httpHeaders: false,
-      httpBodies: [],
-      urlQueryParams: false,
-      graphQL: { document: false, variables: false },
-      genAI: { inputs: false, outputs: false },
-      databaseQueryData: false,
-      queues: false,
-      stackFrameVariables: false,
-    },
-    // Errors only: no performance traces, no session replays, no visit counting.
-    tracesSampleRate: 0,
-    integrations: (defaults) =>
-      defaults.filter((integration) => !['Breadcrumbs', 'BrowserSession'].includes(integration.name)),
-    // Clicks, console lines and requests are never recorded, so they cannot be sent.
-    beforeBreadcrumb: () => null,
-    beforeSend: scrubEvent,
-  })
+  sentryLoading = import('@sentry/react')
+    .then((Sentry) => {
+      Sentry.init({
+        dsn: config.sentryDsn,
+        environment: config.environment,
+        release: config.release || undefined,
+        // This SDK version collects user details, cookies, headers and request bodies
+        // unless told not to. Every category is switched off here, before scrubbing.
+        dataCollection: {
+          userInfo: false,
+          cookies: false,
+          httpHeaders: false,
+          httpBodies: [],
+          urlQueryParams: false,
+          graphQL: { document: false, variables: false },
+          genAI: { inputs: false, outputs: false },
+          databaseQueryData: false,
+          queues: false,
+          stackFrameVariables: false,
+        },
+        // Errors only: no performance traces, no session replays, no visit counting.
+        tracesSampleRate: 0,
+        integrations: (defaults) =>
+          defaults.filter((integration) => !['Breadcrumbs', 'BrowserSession'].includes(integration.name)),
+        // Clicks, console lines and requests are never recorded, so they cannot be sent.
+        beforeBreadcrumb: () => null,
+        beforeSend: scrubEvent,
+      })
+      reactReporter = Sentry.reactErrorHandler()
+      return reactReporter
+    })
+    .catch(() => null)
   return true
 }
 
 /** For React's root: report an error React caught or could not recover from. */
-export const reportReactError = Sentry.reactErrorHandler()
+export function reportReactError(error: unknown, errorInfo: ErrorInfo): void {
+  if (reactReporter) {
+    reactReporter(error, errorInfo)
+    return
+  }
+  if (sentryLoading) {
+    void sentryLoading.then((reporter) => reporter?.(error, errorInfo))
+  }
+}

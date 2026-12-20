@@ -21,10 +21,6 @@ export const IMPORTANCE: { value: string; label: string; hint: string }[] = [
 
 type Attributes = Record<string, unknown> | null | undefined
 
-export function isMark(key: string): boolean {
-  return MARK_KEYS.has(key)
-}
-
 /** An entry's own details, without the marks. */
 export function detailsOf(attributes: Attributes): Record<string, unknown> {
   return Object.fromEntries(Object.entries(attributes ?? {}).filter(([key]) => !MARK_KEYS.has(key)))

@@ -8,7 +8,7 @@ out from beliefs, events and the plan as they are now; nothing here ever blocks.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from backend.domain.acquisition import (
@@ -50,11 +50,6 @@ class StoryOrder:
             event_when=lambda event: times[event.id].interval if event.id in times else None,
         )
         self.by_id = {event.id: event for event in self.events}
-
-
-def story_placement(items: Iterable[PlanItem], events: Sequence[Event]) -> Placement:
-    """Each scene's place in reading order and story time, and each event's story time."""
-    return StoryOrder(list(items), list(events)).where
 
 
 def where_learned(item: LearnedLater, where: Placement) -> str:
@@ -178,6 +173,5 @@ __all__ = [
     "StoryOrder",
     "plan_signals",
     "scene_signals",
-    "story_placement",
     "where_learned",
 ]

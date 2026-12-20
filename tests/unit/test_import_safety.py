@@ -53,7 +53,6 @@ import backend.adapters.postgres  # noqa: E402
 import backend.container  # noqa: E402
 import backend.graph.manager  # noqa: E402
 import backend.graph.traversal  # noqa: E402
-import backend.graph.vector_search  # noqa: E402
 import backend.main  # noqa: E402
 import backend.ports  # noqa: E402
 import backend.services.character_service  # noqa: E402

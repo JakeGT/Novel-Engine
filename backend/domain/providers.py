@@ -173,3 +173,16 @@ def set_request_provider_spec(spec: ProviderSpec | None) -> None:
 
 def request_provider_spec() -> ProviderSpec | None:
     return _request_provider_spec.get()
+
+
+_request_safety_scope: ContextVar[tuple[str, str]] = ContextVar(
+    "request_safety_scope", default=("", "")
+)
+
+
+def set_request_safety_scope(workspace_id: str = "", project_id: str = "") -> None:
+    _request_safety_scope.set((workspace_id, project_id))
+
+
+def request_safety_scope() -> tuple[str, str]:
+    return _request_safety_scope.get()

@@ -306,6 +306,8 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
       pins: settings.pins.filter((k) => k !== key),
       spotlights: settings.spotlights.filter((k) => k !== key),
     })
+  const unpin = (key: string) =>
+    change({ pins: settings.pins.filter((k) => k !== key) })
   const release = (key: string) =>
     change({
       pins: settings.pins.filter((k) => k !== key),
@@ -355,7 +357,7 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
           )
         )}
         {item.pinned && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => release(item.key)}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => unpin(item.key)}>
             Stop always using
           </Button>
         )}

@@ -303,7 +303,7 @@ def decrypt_object_stream(
             if saw_final:
                 raise CryptoError("unexpected trailing chunk after final frame")
 
-            # Try non-final first when more bytes may follow; accept final when authenticated.
+            # Full-sized frames are almost always non-final; shorter frames are always final.
             nonce = chunk_nonce(nonce_base, index)
             non_final_aad = object_chunk_aad(
                 workspace_id=workspace_id,
@@ -319,12 +319,18 @@ def decrypt_object_stream(
                 chunk_index=index,
                 is_final=True,
             )
+            full_frame = len(sealed) == chunk_size + GCM_TAG_BYTES
+            first_aad = non_final_aad if full_frame else final_aad
+            second_aad = final_aad if full_frame else non_final_aad
             try:
-                plaintext = aead.decrypt(nonce, sealed, final_aad)
-                saw_final = True
+                plaintext = aead.decrypt(nonce, sealed, first_aad)
+                if not full_frame:
+                    saw_final = True
             except Exception:
                 try:
-                    plaintext = aead.decrypt(nonce, sealed, non_final_aad)
+                    plaintext = aead.decrypt(nonce, sealed, second_aad)
+                    if full_frame:
+                        saw_final = True
                 except Exception as error:  # noqa: BLE001 - normalize any AEAD failure
                     raise CryptoError("encrypted object authentication failed") from error
             index += 1

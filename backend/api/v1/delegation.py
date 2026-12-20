@@ -15,7 +15,12 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import get_project_scope, require_project_scope, require_workspace_scope
+from backend.api.auth import (
+    get_project_scope,
+    get_workspace_scope,
+    require_project_scope,
+    require_workspace_scope,
+)
 from backend.api.dependencies import get_container, get_credential_service
 from backend.container import Container
 from backend.domain.delegation import (
@@ -259,7 +264,7 @@ async def undo_kept(
 
 @router.get("/ai/kept-for-you")
 async def get_workspace_kept(
-    scope: AccessScope = Depends(require_workspace_scope),
+    scope: AccessScope = Depends(get_workspace_scope),
     service: DelegationService = Depends(get_delegation_service),
 ) -> WorkspaceKeptModel:
     """Whether a workspace owner turned off keeping suggestions for every story."""

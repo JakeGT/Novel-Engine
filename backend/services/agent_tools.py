@@ -101,11 +101,8 @@ def _wrap_mcp_tool(tool: mcp_tools.Tool) -> AgentTool:
         payload: dict[str, Any] = args.model_dump()
         if "story" in tool.arguments.model_fields and not payload.get("story"):
             payload["story"] = ctx.scope.project_id
-        if (
-            "what_if" in tool.arguments.model_fields
-            and ctx.branch_id
-            and not payload.get("what_if")
-        ):
+        if "what_if" in tool.arguments.model_fields and ctx.branch_id:
+            # Never allow model arguments to override an isolated What-If sandbox branch.
             payload["what_if"] = ctx.branch_id
         parsed = tool.arguments.model_validate(payload)
         call = mcp_tools.ToolCall(
@@ -266,7 +263,11 @@ async def _run_checks(ctx: AgentToolContext, args: BaseModel) -> ToolCallResult:
     project_id = ctx.scope.project_id or ""
     issues: list[dict[str, Any]] = []
     with working_in(ctx.branch_id):
-        rules_svc = getattr(ctx.container, "rules", None)
+        rules_svc = getattr(ctx.container, "rule_service", None)
+        if rules_svc is None:
+            candidate = getattr(ctx.container, "rules", None)
+            if candidate is not None and callable(getattr(candidate, "rules", None)):
+                rules_svc = candidate
         if rules_svc is not None:
             from backend.domain.rules import RuleStatus, apply_operations, violations
 

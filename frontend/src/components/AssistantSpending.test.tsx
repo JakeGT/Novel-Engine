@@ -131,7 +131,7 @@ describe('Asking before a large request', () => {
     expect(screen.getByText(/Checking this scene will use about 64,000 tokens/)).toBeInTheDocument()
     expect(screen.getByText(/Nothing has been sent yet/)).toBeInTheDocument()
     // The safe choice has the focus.
-    expect(screen.getByRole('button', { name: 'Don’t send' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Don’t send' })).toHaveFocus())
     await expectAccessible(container.ownerDocument.body)
 
     await userEvent.click(screen.getByRole('button', { name: 'Send it (about 64,000 tokens)' }))

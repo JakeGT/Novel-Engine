@@ -37,7 +37,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from functools import partial
+from functools import lru_cache, partial
 
 FEATURES: dict[str, str] = {
     "eye": "eyes",
@@ -611,10 +611,10 @@ _NOT_A_LIST = rf"(?!\s*,\s*(?:(?:and|or)\s+)?{_NUMBER}(?![\w-]))"
 _YEARS = r"(?:\s+years?\s+old|\s+years?\s+of\s+age|-years?-old)?"
 
 
-def _age_patterns(names: Iterable[str]) -> list[re.Pattern[str]]:
-    name = _names_pattern(names)
+@lru_cache(maxsize=512)
+def _compiled_age_patterns(name: str) -> tuple[re.Pattern[str], ...]:
     n = rf"(?P<n>{_NUMBER})"
-    return [
+    return (
         # "the sixteen-year-old Wren"
         re.compile(rf"(?<![\w-]){n}-years?-old\s+(?P<name>{name})(?![\w])", re.IGNORECASE),
         # "Wren, sixteen and furious," "Wren, aged sixteen," "Wren, a sixteen-year-old"
@@ -630,7 +630,11 @@ def _age_patterns(names: Iterable[str]) -> list[re.Pattern[str]]:
             rf"is\s+now|was\s+now)\s+(?:an?\s+(?={_NUMBER}-years?-old))?{n}{_YEARS}{_AGE_END}",
             re.IGNORECASE,
         ),
-    ]
+    )
+
+
+def _age_patterns(names: Iterable[str]) -> tuple[re.Pattern[str], ...]:
+    return _compiled_age_patterns(_names_pattern(names))
 
 
 def written_ages(sentence: str, names: Iterable[str]) -> list[tuple[int, int, int]]:
@@ -767,11 +771,11 @@ def heights_in(text: str) -> list[tuple[str, float | None, int, int]]:
     return found
 
 
-def _height_patterns(names: Iterable[str]) -> list[re.Pattern[str]]:
-    name = _names_pattern(names)
+@lru_cache(maxsize=512)
+def _compiled_height_patterns(name: str) -> tuple[re.Pattern[str], ...]:
     word = rf"(?P<word>{_HEIGHT_WORD})"
     degree = r"(?:(?:very|quite|so|rather|unusually|remarkably|terribly)\s+)?"
-    return [
+    return (
         # "Wren was tall." "Wren was a small woman" "Wren had grown tall" (not "stood tall")
         re.compile(
             rf"(?<![\w])(?P<name>{name})\s+(?:is|was|had\s+grown|has\s+grown|grew)\s+"
@@ -782,16 +786,24 @@ def _height_patterns(names: Iterable[str]) -> list[re.Pattern[str]]:
         re.compile(rf"(?<![\w])(?P<name>{name}),\s+{degree}{word}(?![\w-])", re.IGNORECASE),
         # "the tall Wren", "tiny Wren"
         re.compile(rf"(?<![\w-]){word}\s+(?P<name>{name})(?![\w])", re.IGNORECASE),
-    ]
+    )
 
 
-def _height_number_patterns(names: Iterable[str]) -> re.Pattern[str]:
-    name = _names_pattern(names)
+def _height_patterns(names: Iterable[str]) -> tuple[re.Pattern[str], ...]:
+    return _compiled_height_patterns(_names_pattern(names))
+
+
+@lru_cache(maxsize=512)
+def _compiled_height_number_pattern(name: str) -> re.Pattern[str]:
     return re.compile(
         rf"(?<![\w])(?P<name>{name})\s+(?:is|was|stood|stands)\s+(?:(?:just|barely|only|a\s+full)\s+)?"
         rf"(?P<height>{_HEIGHT_NUMBER.pattern.removeprefix('(?<![\\w])')})",
         re.IGNORECASE,
     )
+
+
+def _height_number_patterns(names: Iterable[str]) -> re.Pattern[str]:
+    return _compiled_height_number_pattern(_names_pattern(names))
 
 
 # ------------------------------------------------------------------ scars and marks
@@ -919,15 +931,6 @@ def _pronoun_votes(text: str, names: Iterable[str], others: Iterable[str]) -> _P
                 by_sentence[sentence_match.span()] = pronoun
                 break
     return _PronounVotes(votes, by_sentence)
-
-
-def pronoun_of(
-    text: str, names: Iterable[str], others: Iterable[str], skip: tuple[int, int] = (0, 0)
-) -> str | None:
-    """The pronoun the prose gives a person: the first pronoun after their name in
-    sentences that name them and no one else, leaving out the sentence at ``skip`` (so a
-    mark's own pronoun never votes for itself). None unless one clearly leads."""
-    return _pronoun_votes(text, names, others).leading(skip)
 
 
 def _leading(votes: dict[str, int]) -> str | None:
@@ -1220,7 +1223,6 @@ __all__ = [
     "identity_clashes",
     "marks_in",
     "number_of",
-    "pronoun_of",
     "traits",
     "written_ages",
 ]

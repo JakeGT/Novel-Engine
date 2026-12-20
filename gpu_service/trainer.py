@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import json
 import struct
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 
 def _dummy_safetensors(trigger_word: str) -> bytes:
-    header = f'{{"__metadata__":{{"trigger":"{trigger_word}"}}}}'.encode()
+    header = json.dumps({"__metadata__": {"trigger": trigger_word}}).encode("utf-8")
     return struct.pack("<Q", len(header)) + header + b"\x00" * 64
 
 
@@ -41,6 +43,7 @@ class LoraTrainer:
                     "base_checkpoint": base_checkpoint,
                     "weights_sha256": hashlib.sha256(weights).hexdigest(),
                     "weights_bytes": len(weights),
+                    "weights_b64": base64.b64encode(weights).decode("ascii"),
                 }
             ]
 

@@ -97,60 +97,67 @@ class HttpResearchAdapter:
         if not api_key:
             raise CapabilityUnavailableError("No web search key is set up for this workspace.")
         count = max(1, min(limit, 8))
-        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
-            if prov == ResearchProvider.BRAVE.value:
-                resp = await client.get(
-                    "https://api.search.brave.com/res/v1/web/search",
-                    params={"q": clean_query, "count": count},
-                    headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
-                )
-                resp.raise_for_status()
-                items = resp.json().get("web", {}).get("results", [])
-                return [
-                    ResearchHit(
-                        title=str(it.get("title") or ""),
-                        url=str(it.get("url") or ""),
-                        snippet=str(it.get("description") or "")[:400],
-                        provider=prov,
+        try:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, transport=self._transport
+            ) as client:
+                if prov == ResearchProvider.BRAVE.value:
+                    resp = await client.get(
+                        "https://api.search.brave.com/res/v1/web/search",
+                        params={"q": clean_query, "count": count},
+                        headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
                     )
-                    for it in items[:count]
-                    if it.get("url")
-                ]
-            if prov == ResearchProvider.TAVILY.value:
-                resp = await client.post(
-                    "https://api.tavily.com/search",
-                    json={"api_key": api_key, "query": clean_query, "max_results": count},
-                )
-                resp.raise_for_status()
-                items = resp.json().get("results", [])
-                return [
-                    ResearchHit(
-                        title=str(it.get("title") or ""),
-                        url=str(it.get("url") or ""),
-                        snippet=str(it.get("content") or "")[:400],
-                        provider=prov,
+                    resp.raise_for_status()
+                    items = resp.json().get("web", {}).get("results", [])
+                    return [
+                        ResearchHit(
+                            title=str(it.get("title") or ""),
+                            url=str(it.get("url") or ""),
+                            snippet=str(it.get("description") or "")[:400],
+                            provider=prov,
+                        )
+                        for it in items[:count]
+                        if it.get("url")
+                    ]
+                if prov == ResearchProvider.TAVILY.value:
+                    resp = await client.post(
+                        "https://api.tavily.com/search",
+                        json={"api_key": api_key, "query": clean_query, "max_results": count},
                     )
-                    for it in items[:count]
-                    if it.get("url")
-                ]
-            if prov == ResearchProvider.EXA.value:
-                resp = await client.post(
-                    "https://api.exa.ai/search",
-                    headers={"x-api-key": api_key},
-                    json={"query": clean_query, "numResults": count},
-                )
-                resp.raise_for_status()
-                items = resp.json().get("results", [])
-                return [
-                    ResearchHit(
-                        title=str(it.get("title") or ""),
-                        url=str(it.get("url") or ""),
-                        snippet=str(it.get("text") or "")[:400],
-                        provider=prov,
+                    resp.raise_for_status()
+                    items = resp.json().get("results", [])
+                    return [
+                        ResearchHit(
+                            title=str(it.get("title") or ""),
+                            url=str(it.get("url") or ""),
+                            snippet=str(it.get("content") or "")[:400],
+                            provider=prov,
+                        )
+                        for it in items[:count]
+                        if it.get("url")
+                    ]
+                if prov == ResearchProvider.EXA.value:
+                    resp = await client.post(
+                        "https://api.exa.ai/search",
+                        headers={"x-api-key": api_key},
+                        json={"query": clean_query, "numResults": count},
                     )
-                    for it in items[:count]
-                    if it.get("url")
-                ]
+                    resp.raise_for_status()
+                    items = resp.json().get("results", [])
+                    return [
+                        ResearchHit(
+                            title=str(it.get("title") or ""),
+                            url=str(it.get("url") or ""),
+                            snippet=str(it.get("text") or "")[:400],
+                            provider=prov,
+                        )
+                        for it in items[:count]
+                        if it.get("url")
+                    ]
+        except (httpx.HTTPError, ValueError) as error:
+            raise CapabilityUnavailableError(
+                "The web search provider could not be reached right now."
+            ) from error
         raise ValidationError("Choose Brave, Tavily, or Exa for web search.")
 
     async def fetch_page(self, url: str, *, max_bytes: int = MAX_FETCH_BYTES) -> FetchedPage:
@@ -166,6 +173,8 @@ class HttpResearchAdapter:
             )
         except UnsafeOutboundURLError as error:
             raise ValidationError(str(error)) from None
+        except httpx.HTTPError as error:
+            raise CapabilityUnavailableError("That page could not be fetched right now.") from error
         text_body = data.decode("utf-8", errors="replace")
         if "html" in content_type.lower() or "<html" in text_body[:300].lower():
             title, plain = html_to_text(text_body)
@@ -367,6 +376,7 @@ class PostgresResearchStore:
                         :w, :p, :id, :q, :url, :title, :excerpt,
                         :prov, :tk, :tid, :cb, :ca
                     )
+                    ON CONFLICT (workspace_id, project_id, id) DO NOTHING
                     """
                 ),
                 {

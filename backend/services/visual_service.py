@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import hashlib
 import logging
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from backend.adapters.system import uuid7
-from backend.domain.errors import NotFoundError, ValidationError
+from backend.domain.branching import working_in
+from backend.domain.errors import (
+    CapabilityUnavailableError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
 from backend.domain.identity import AccessScope
 from backend.domain.image_metadata import strip_metadata
 from backend.domain.jobs import Job
@@ -28,12 +37,24 @@ from backend.domain.visuals import (
 from backend.ports import ImageInput
 from backend.services.job_runner import JobContext, JobSubmission
 from backend.services.media_observations import CannotSeePictures
+from backend.services.provider_route import resolve_provider
 from backend.services.visual_context import compile_visual_context
 
 logger = logging.getLogger(__name__)
 
 VISUAL_GENERATE_JOB = "visual_generate"
 VISUAL_CHECK_PROMPT_VERSION = prompt_version("visual-continuity-check")
+
+
+def _decode_bytes(raw: Any) -> bytes:
+    if isinstance(raw, (bytes, bytearray)):
+        return bytes(raw)
+    if isinstance(raw, str) and raw:
+        try:
+            return base64.b64decode(raw, validate=True)
+        except ValueError:
+            return b""
+    return b""
 
 
 class VisualCheckFinding(BaseModel):
@@ -106,6 +127,9 @@ class VisualService:
         tenancy: Any = None,
         local_mode: bool = False,
         ai: Any = None,
+        settings: Any = None,
+        credentials: Any = None,
+        usage: Any = None,
     ) -> None:
         self._store = store
         self._routing = routing
@@ -119,6 +143,9 @@ class VisualService:
         self._tenancy = tenancy
         self._local_mode = local_mode
         self._ai = ai
+        self._settings = settings
+        self._credentials = credentials
+        self._usage = usage
 
     def register_jobs(self) -> None:
         if self._runner is not None:
@@ -291,6 +318,12 @@ class VisualService:
             include_secrets=include_secrets,
             extra_prompt=extra_prompt,
         )
+        if idempotency_key and hasattr(self._runner, "find_by_key"):
+            existing_job = await self._runner.find_by_key(
+                scope, workspace_id, project_id, idempotency_key
+            )
+            if existing_job is not None:
+                return existing_job, manifest
         # Validate GPU availability and quota upfront before queueing background job.
         await self._routing.resolve(workspace_id, reserve_images=count)
         job: Job = await self._runner.submit(
@@ -329,31 +362,51 @@ class VisualService:
 
         endpoint = await self._routing.resolve(ws)
         await ctx.step("Sending picture request to GPU server", 20)
-        res = await self._adapter.submit_generate(
-            endpoint,
-            {
-                "workspace_id": ws,
-                "theme_id": theme_id.value,
-                "task": task.value,
-                "prompt": str(manifest_data.get("prompt") or ""),
-                "negative_prompt": str(manifest_data.get("negative_prompt") or ""),
-                "count": count,
-                "seed": p.get("seed"),
-                "loras": list(manifest_data.get("loras_used") or []),
-                "composition_slots": list(manifest_data.get("composition_slots") or []),
-                "inpaint_region": p.get("inpaint_region"),
-            },
-        )
+        gpu_req: dict[str, Any] = {
+            "workspace_id": ws,
+            "theme_id": theme_id.value,
+            "task": task.value,
+            "prompt": str(manifest_data.get("prompt") or ""),
+            "negative_prompt": str(manifest_data.get("negative_prompt") or ""),
+            "count": count,
+            "loras": list(manifest_data.get("loras_used") or []),
+            "composition_slots": list(manifest_data.get("composition_slots") or []),
+            "inpaint_region": p.get("inpaint_region"),
+        }
+        if p.get("seed") is not None:
+            gpu_req["seed"] = int(p["seed"])
+        res = await self._adapter.submit_generate(endpoint, gpu_req)
         outputs = list(res.get("outputs") or [])
+        gpu_job_id = str(res.get("job_id") or "")
+        if (
+            not outputs
+            and gpu_job_id
+            and str(res.get("status") or "") in ("queued", "running")
+            and hasattr(self._adapter, "job_status")
+        ):
+            for _ in range(1200):
+                if hasattr(ctx, "is_cancelled") and await ctx.is_cancelled():
+                    if hasattr(self._adapter, "cancel"):
+                        await self._adapter.cancel(endpoint, gpu_job_id)
+                    raise CapabilityUnavailableError("Picture generation was cancelled.")
+                status = await self._adapter.job_status(endpoint, gpu_job_id)
+                if status.status == "succeeded":
+                    outputs = list(status.outputs)
+                    break
+                if status.status in ("failed", "cancelled"):
+                    raise CapabilityUnavailableError(
+                        status.error or "Picture generation did not complete."
+                    )
+                await asyncio.sleep(0.25)
         await ctx.step("Stripping hidden metadata and preparing previews", 70)
 
         draft_ids: list[str] = []
         for item in outputs:
-            raw_png: bytes = bytes(item.get("png_bytes") or b"")
+            raw_png = _decode_bytes(item.get("png_bytes"))
             if not raw_png:
                 continue
             # Mandatory strip of ComfyUI tEXt/iTXt/zTXt chunks + isolated processor validation.
-            clean_png = strip_metadata(raw_png, "image/png")
+            clean_png = await asyncio.to_thread(strip_metadata, raw_png, "image/png")
             width = int(item.get("width") or 0)
             height = int(item.get("height") or 0)
             preview_key: str | None = None
@@ -369,9 +422,9 @@ class VisualService:
                         project_id=prj,
                         content_type="image/webp",
                     )
-                    if rend.kind == "preview":
+                    if rend.kind in ("web", "preview"):
                         preview_key = rstat.key
-                    elif rend.kind == "thumb":
+                    elif rend.kind in ("thumbnail", "thumb"):
                         thumb_key = rstat.key
 
             stat = self._objects.put(
@@ -447,39 +500,43 @@ class VisualService:
         draft = await self._store.get_draft(workspace_id, project_id, draft_id)
         if draft is None or not draft.object_key:
             raise NotFoundError("Visual draft not found.")
+        if draft.status is not VisualDraftStatus.READY:
+            raise ConflictError("Only a ready draft can be kept.")
         if self._media is None:
             raise ValidationError("Media service is unavailable.")
         raw = bytes(
             self._objects.open(draft.object_key, workspace_id=workspace_id, project_id=project_id)
         )
-        head = expected_revision
-        if head is None and self._reader is not None and self._journal is not None:
-            branch = await self._journal.working_branch(
-                workspace_id=workspace_id, project_id=project_id
-            )
-            head = await self._reader.get_head(
-                workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-            )
-        if draft.target_kind == "entity":
-            _res, _link, version = await self._media.add_picture(
-                scope,
-                workspace_id,
-                project_id,
-                entity_id=draft.target_id,
-                data=raw,
-                name=name or f"Generated {draft.task.value}",
-                expected_revision=int(head or 0),
-            )
-        else:
-            _res, _link, version = await self._media.add_scene_picture(
-                scope,
-                workspace_id,
-                project_id,
-                scene_id=draft.target_id,
-                data=raw,
-                name=name or f"Generated {draft.task.value}",
-                expected_revision=int(head or 0),
-            )
+        branch_cm = working_in(draft.branch_id) if draft.branch_id else nullcontext()
+        with branch_cm:
+            head = expected_revision
+            if head is None and self._reader is not None and self._journal is not None:
+                branch = await self._journal.working_branch(
+                    workspace_id=workspace_id, project_id=project_id
+                )
+                head = await self._reader.get_head(
+                    workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
+                )
+            if draft.target_kind == "entity":
+                _res, _link, version = await self._media.add_picture(
+                    scope,
+                    workspace_id,
+                    project_id,
+                    entity_id=draft.target_id,
+                    data=raw,
+                    name=name or f"Generated {draft.task.value}",
+                    expected_revision=int(head or 0),
+                )
+            else:
+                _res, _link, version = await self._media.add_scene_picture(
+                    scope,
+                    workspace_id,
+                    project_id,
+                    scene_id=draft.target_id,
+                    data=raw,
+                    name=name or f"Generated {draft.task.value}",
+                    expected_revision=int(head or 0),
+                )
         updated = replace(
             draft,
             status=VisualDraftStatus.KEPT,
@@ -514,7 +571,28 @@ class VisualService:
         draft = await self._store.get_draft(workspace_id, project_id, draft_id)
         if draft is None or not draft.object_key:
             raise NotFoundError("Visual draft not found.")
-        if self._ai is None or not self._ai.capabilities(model=model).sees_images:
+        if self._ai is None:
+            raise CannotSeePictures(
+                "The active assistant model cannot see pictures; switch to a "
+                "vision-capable model to check this draft."
+            )
+        api_key: str | None = None
+        base_url: str | None = None
+        sink: Any = None
+        if self._settings is not None and (
+            self._credentials is not None or self._usage is not None
+        ):
+            _, api_key, base_url, sink = await resolve_provider(
+                settings=self._settings,
+                credentials=self._credentials,
+                usage=self._usage,
+                scope=scope,
+                estimated_tokens=1500,
+                idempotency_key=f"visual-check:{draft.id}",
+                role="vision",
+            )
+        caps = self._ai.capabilities(base_url=base_url, model=model)
+        if not caps.sees_images:
             raise CannotSeePictures(
                 "The active assistant model cannot see pictures; switch to a "
                 "vision-capable model to check this draft."
@@ -534,8 +612,12 @@ class VisualService:
             messages=visual_continuity_check_messages(facts_text, draft.prompt_text),
             response_format=VisualCheckSheet,
             model=model,
+            api_key=api_key,
+            base_url=base_url,
             images=[img],
         )
+        if sink is not None and getattr(resp, "usage", None) is not None:
+            await sink(resp.usage, resp.model, idempotency_key=f"visual-check:{draft.id}")
         findings = [f.model_dump() for f in (getattr(resp.parsed, "findings", ()) or ())]
         updated = replace(draft, manifest={**draft.manifest, "check_findings": findings})
         await self._store.save_draft(updated)
@@ -599,7 +681,10 @@ def register_visual_tools(registry: Any, visual_service: VisualService) -> None:
 
     async def _run(ctx: Any, args: BaseModel) -> ToolCallResult:
         parsed = _GenerateVisualArgs.model_validate(args.model_dump())
-        task = VisualTask(parsed.task)
+        try:
+            task = VisualTask(parsed.task)
+        except ValueError:
+            raise ValidationError(f"Unknown visual task '{parsed.task}'.") from None
         job, manifest = await visual_service.start_generate(
             ctx.scope,
             ctx.scope.workspace_id or "",

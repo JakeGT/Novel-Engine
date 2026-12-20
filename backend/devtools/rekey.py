@@ -183,9 +183,13 @@ async def run(
     try:
         vault = container.credentials
         site = getattr(container, "site_search", None)
-        research_keys = getattr(container, "research_keys", None)
-        gpu_keys = getattr(container, "gpu_keys", None)
-        ai_endpoint_keys = getattr(container, "ai_endpoint_keys", None)
+        research_keys = getattr(container, "research_keys", None) or getattr(
+            container, "research_store", None
+        )
+        gpu_keys = getattr(container, "gpu_keys", None) or getattr(container, "gpu_store", None)
+        ai_endpoint_keys = getattr(container, "ai_endpoint_keys", None) or getattr(
+            container, "ai_routing_store", None
+        )
         envelopes = getattr(container, "object_envelopes", None)
         if command == "status":
             keys = _counts(await vault.key_versions())

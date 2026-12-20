@@ -45,7 +45,7 @@ import {
 import { factSentence } from '../lib/facts'
 import { claimSentence } from '../lib/knowledge'
 import { planKindLabel, plural } from '../lib/words'
-import { entryPath, scopedKey, useCanonWrite, useEntries, useProject } from '../project'
+import { entryPath, scopedKey, useCanonWrite, useEntries, useInvalidateProject, useProject } from '../project'
 
 type Editing = { item?: PlanItem; kind: PlanKind; parentId: string | null }
 
@@ -78,6 +78,7 @@ const addLabel = (kind: PlanKind, under: PlanItem) =>
 export function PlanPage() {
   const { scope, canWrite } = useProject()
   const client = useQueryClient()
+  const invalidate = useInvalidateProject(scope)
   const entries = useEntries(scope)
   const outline = useQuery({
     queryKey: scopedKey(scope, 'plan'),
@@ -373,7 +374,7 @@ export function PlanPage() {
           <CommentsDrawer
             targetKind="plan_item"
             targetId={item.id}
-            onApplied={() => void client.invalidateQueries({ queryKey: scopedKey(scope, 'plan') })}
+            onApplied={() => void invalidate()}
           />
           {about(item)}
           {Object.keys(item.details).length > 0 && (
@@ -711,7 +712,10 @@ export function PlanPage() {
       {tryingSandbox && (
         <WhatIfAgentDialog
           onClose={() => setTryingSandbox(false)}
-          onStarted={(result) => setStartedSandbox(result)}
+          onStarted={(result) => {
+            setStartedSandbox(result)
+            void client.invalidateQueries({ queryKey: scopedKey(scope, 'what-ifs') })
+          }}
         />
       )}
 

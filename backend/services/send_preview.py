@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from backend.domain.ai_routing import custom_endpoint_id, is_custom_provider
 from backend.domain.connector import MY_COMPUTER, MY_COMPUTER_LABEL
 from backend.domain.context_parts import MediaLimits, negotiate
 from backend.domain.errors import DomainError
@@ -344,13 +345,35 @@ class SendPreviewService:
         context_tokens = None
         capabilities = getattr(self._ai, "capabilities", None)
         if capabilities is not None and route.provider != MY_COMPUTER:
+            from backend.domain.providers import request_provider_spec, set_request_provider_spec
+            from backend.services.ai_routing_service import _custom_provider_spec
+
             refresh = getattr(self._ai, "refresh_capabilities", None)
-            base_url = route.base_url if getattr(self._settings, "is_hosted", False) else None
-            # The route's own model: what the workspace chose, not the operator's default.
-            model = route.model or None
-            if refresh is not None:
-                await refresh(base_url=base_url, model=model)
-            context_tokens = capabilities(base_url=base_url, model=model).max_context_tokens
+            is_custom = is_custom_provider(route.provider)
+            base_url = (
+                route.base_url
+                if (getattr(self._settings, "is_hosted", False) or is_custom)
+                else None
+            )
+            prev_spec = request_provider_spec()
+            if is_custom:
+                routing = getattr(self._credentials, "ai_routing", None)
+                ep_id = custom_endpoint_id(route.provider)
+                ep = (
+                    await routing._store.get_endpoint(workspace_id, ep_id)
+                    if routing is not None and ep_id
+                    else None
+                )
+                if ep is not None:
+                    set_request_provider_spec(_custom_provider_spec(ep))
+            try:
+                # The route's own model: what the workspace chose, not the operator's default.
+                model = route.model or None
+                if refresh is not None:
+                    await refresh(base_url=base_url, model=model)
+                context_tokens = capabilities(base_url=base_url, model=model).max_context_tokens
+            finally:
+                set_request_provider_spec(prev_spec)
         return SendPreview(
             provider=route.provider,
             provider_label=route.label,

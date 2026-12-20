@@ -58,7 +58,3 @@ async def check_database_ready(engine: AsyncEngine) -> bool:
         return True
     except Exception:
         return False
-
-
-async def dispose_engine(engine: AsyncEngine) -> None:
-    await engine.dispose()

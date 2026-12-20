@@ -4,6 +4,7 @@ import { api, type AgentRunDetail, type AgentRunEvent, type AgentRunSummary } fr
 import { timeAgo } from '../lib/time'
 import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
+import { ErrorNotice } from './ui'
 
 const STATUS_WORDS: Record<string, string> = {
   queued: 'Waiting to start',
@@ -22,6 +23,10 @@ const OUTCOME_WORDS: Record<string, string> = {
   dropped: 'Dropped',
   kept: 'Kept',
   stopped: 'Stopped',
+}
+
+function isLiveRun(status: string | undefined): boolean {
+  return status === 'queued' || status === 'running'
 }
 
 function StepRow({ step }: { step: AgentRunEvent }) {
@@ -43,10 +48,14 @@ function RunCard({ run }: { run: AgentRunSummary }) {
     queryKey: scopedKey(scope, 'agent-run', run.id),
     queryFn: () => api.getAgentRun(scope, run.id),
     enabled: open,
+    refetchInterval: (query) => {
+      const currentStatus = query.state.data?.status ?? run.status
+      return isLiveRun(currentStatus) ? 2000 : false
+    },
   })
   const data: AgentRunDetail | undefined = detail.data
-  const statusLabel = STATUS_WORDS[run.status] ?? 'Finished'
-  const totalWords = run.prompt_tokens + run.completion_tokens
+  const statusLabel = STATUS_WORDS[data?.status ?? run.status] ?? 'Finished'
+  const totalWords = (data?.prompt_tokens ?? run.prompt_tokens) + (data?.completion_tokens ?? run.completion_tokens)
 
   return (
     <div className="panel stack" style={{ padding: '0.75rem' }}>
@@ -54,24 +63,24 @@ function RunCard({ run }: { run: AgentRunSummary }) {
         <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
           <strong>{statusLabel}</strong>
           <span className="muted small">
-            {plural(run.tool_calls_used, 'step')} · {timeAgo(run.created_at)}
+            {plural(data?.tool_calls_used ?? run.tool_calls_used, 'step')} · {timeAgo(run.created_at)}
           </span>
-          {run.web_touched && <span className="badge">Used web research</span>}
+          {(data?.web_touched ?? run.web_touched) && <span className="badge">Used web research</span>}
         </div>
         <button
           type="button"
-          className="link small"
+          className="link-button small"
           aria-expanded={open}
           onClick={() => setOpen((was) => !was)}
         >
           {open ? 'Hide steps' : 'Show steps'}
         </button>
       </div>
-      {run.summary && <p className="muted small">{run.summary}</p>}
+      {(data?.summary ?? run.summary) && <p className="muted small">{data?.summary ?? run.summary}</p>}
       {open && (
         <div className="stack" style={{ gap: '0.5rem' }}>
           {detail.isPending && <p className="muted small">Loading steps…</p>}
-          {detail.isError && <p className="muted small">Could not load steps right now.</p>}
+          <ErrorNotice error={detail.error} prefix="Could not load steps" />
           {data && data.events.length === 0 && <p className="muted small">No steps were recorded.</p>}
           {data && data.events.length > 0 && (
             <ol className="stack" style={{ gap: '0.25rem', listStyle: 'none', padding: 0, margin: 0 }}>
@@ -83,8 +92,8 @@ function RunCard({ run }: { run: AgentRunSummary }) {
           <details className="more">
             <summary className="small muted">Details</summary>
             <p className="small muted">
-              Rounds: {run.rounds_used} · Tokens: {totalWords.toLocaleString()}
-              {run.error_code ? ` · Code: ${run.error_code}` : ''}
+              Rounds: {data?.rounds_used ?? run.rounds_used} · Tokens: {totalWords.toLocaleString()}
+              {(data?.error_code ?? run.error_code) ? ` · Code: ${data?.error_code ?? run.error_code}` : ''}
             </p>
           </details>
         </div>
@@ -100,13 +109,15 @@ export function AgentTrace({ jobId }: { jobId: string | null }) {
     queryKey: scopedKey(scope, 'agent-runs', jobId),
     queryFn: () => api.listAgentRuns(scope, jobId ?? undefined, 5),
     enabled: Boolean(jobId),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => isLiveRun(item.status)) ? 2000 : false,
   })
   const items = runs.data?.items ?? []
   if (!jobId || items.length === 0) return null
 
   return (
     <section className="stack" aria-label="Steps the assistant took">
-      <h3 className="small muted">Steps the assistant took</h3>
+      <h2 className="small muted">Steps the assistant took</h2>
       {items.map((run) => (
         <RunCard key={run.id} run={run} />
       ))}

@@ -4571,18 +4571,19 @@ class InMemoryObjectStore:
         workspace_id: str,
         project_id: str,
         content_type: str = "application/octet-stream",
+        key: str | None = None,
     ) -> ObjectStat:
         self._counter += 1
-        key = f"obj_{self._counter:04d}"
+        resolved_key = key or f"obj_{self._counter:04d}"
         stat = ObjectStat(
-            key=key,
+            key=resolved_key,
             workspace_id=workspace_id,
             project_id=project_id,
             content_type=content_type,
             byte_length=len(data),
             checksum=hashlib.sha256(data).hexdigest(),
         )
-        self._objects[(workspace_id, project_id, key)] = (data, stat)
+        self._objects[(workspace_id, project_id, resolved_key)] = (data, stat)
         return stat
 
     def open(self, key: str, *, workspace_id: str, project_id: str) -> bytes:

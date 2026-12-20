@@ -74,6 +74,10 @@ type View = 'text' | string
  */
 export function StudioPage() {
   const { planId = '' } = useParams()
+  return <StudioScene key={planId} planId={planId} />
+}
+
+function StudioScene({ planId }: { planId: string }) {
   const { scope, canWrite } = useProject()
   const client = useQueryClient()
   const entries = useEntries(scope)
@@ -189,7 +193,7 @@ export function StudioPage() {
   const running = data?.jobs.find((job) => !isFinished(job))
   // Work found still going when the page opens is followed to its end, like work started
   // here, so its outcome stays on screen after it finishes.
-  if (running && !watching) setWatching(running.id)
+  if (running && running.id !== watching) setWatching(running.id)
   const jobId = watching ?? running?.id ?? null
   const job = useQuery({
     queryKey: scopedKey(scope, 'job', jobId),
@@ -198,6 +202,7 @@ export function StudioPage() {
       // When it finishes, what it made (drafts, notes) is read back with the scene.
       if (isFinished(found)) {
         await client.invalidateQueries({ queryKey: studioKey })
+        void client.invalidateQueries({ queryKey: scopedKey(scope, 'agent-runs', found.id) })
         // A reading or a plan card adds to the review queue.
         if (isReadJob(found) || isPlanJob(found)) void client.invalidateQueries({ queryKey: scopedKey(scope, 'mutations') })
       }
@@ -410,7 +415,7 @@ export function StudioPage() {
               aria-expanded={asking}
               aria-controls="studio-ask"
               disabled={working}
-              onClick={() => setAsking(true)}
+              onClick={() => setAsking((open) => !open)}
             >
               Draft with the assistant
             </Button>

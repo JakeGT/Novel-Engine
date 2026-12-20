@@ -7,6 +7,7 @@ multicast/reserved/unspecified addresses, and IPv4-mapped IPv6 equivalents.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
 from collections.abc import Callable
@@ -120,8 +121,12 @@ async def safe_get_bytes(
 
     Returns ``(final_url, content_type, body_bytes)``.
     """
-    current = validate_outbound_url(
-        url, allow_http=allow_http, allow_private=allow_private, resolver=resolver
+    current = await asyncio.to_thread(
+        validate_outbound_url,
+        url,
+        allow_http=allow_http,
+        allow_private=allow_private,
+        resolver=resolver,
     )
     async with httpx.AsyncClient(
         timeout=timeout,
@@ -135,7 +140,8 @@ async def safe_get_bytes(
                     if not location:
                         raise UnsafeOutboundURLError("Redirect response missing location.")
                     nxt = urljoin(current, location)
-                    current = validate_outbound_url(
+                    current = await asyncio.to_thread(
+                        validate_outbound_url,
                         nxt,
                         allow_http=allow_http,
                         allow_private=allow_private,

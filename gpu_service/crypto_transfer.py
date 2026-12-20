@@ -190,40 +190,53 @@ def workspace_scratch(root: Path, workspace_id: str, job_id: str) -> Iterator[Pa
 
 
 class TenantLoraCache:
-    """SHA-256 keyed LRU disk cache for LoRA weights with tenant eviction."""
+    """Tenant-isolated SHA-256 keyed LRU disk cache for LoRA weights."""
 
     def __init__(self, root: Path, *, max_bytes: int = 8 * 1024 * 1024 * 1024) -> None:
         self._root = root
         self._max_bytes = max(0, max_bytes)
-        self._entries: OrderedDict[str, tuple[str, int, Path]] = OrderedDict()
+        self._entries: OrderedDict[tuple[str, str], tuple[int, Path]] = OrderedDict()
         self._total_bytes = 0
 
+    @staticmethod
+    def _safe_key(sha256: str) -> str:
+        if not sha256 or len(sha256) > 128 or not all(c.isalnum() or c in "-_" for c in sha256):
+            raise TransferCryptoError("invalid LoRA cache key")
+        return sha256
+
     def put(self, workspace_id: str, sha256: str, data: bytes) -> Path:
-        self._root.mkdir(parents=True, exist_ok=True)
-        path = self._root / f"{sha256}.safetensors"
+        safe_hash = self._safe_key(sha256)
+        if len(data) > self._max_bytes:
+            raise TransferCryptoError("LoRA artifact exceeds cache size limit")
+        safe_ws = hashlib.sha256(workspace_id.encode("utf-8")).hexdigest()[:16]
+        tenant_dir = self._root / safe_ws
+        tenant_dir.mkdir(parents=True, exist_ok=True)
+        path = tenant_dir / f"{safe_hash}.safetensors"
         path.write_bytes(data)
-        if sha256 in self._entries:
-            _, prev_len, _ = self._entries.pop(sha256)
+        entry_key = (workspace_id, safe_hash)
+        if entry_key in self._entries:
+            prev_len, _ = self._entries.pop(entry_key)
             self._total_bytes -= prev_len
-        self._entries[sha256] = (workspace_id, len(data), path)
+        self._entries[entry_key] = (len(data), path)
         self._total_bytes += len(data)
         while self._total_bytes > self._max_bytes and self._entries:
-            _, (_, sz, old_path) = self._entries.popitem(last=False)
+            _, (sz, old_path) = self._entries.popitem(last=False)
             self._total_bytes -= sz
             old_path.unlink(missing_ok=True)
         return path
 
     def get(self, workspace_id: str, sha256: str) -> Path | None:
-        item = self._entries.get(sha256)
-        if item is None or item[0] != workspace_id or not item[2].exists():
+        entry_key = (workspace_id, sha256)
+        item = self._entries.get(entry_key)
+        if item is None or not item[1].exists():
             return None
-        self._entries.move_to_end(sha256)
-        return item[2]
+        self._entries.move_to_end(entry_key)
+        return item[1]
 
     def evict_workspace(self, workspace_id: str) -> int:
         removed = 0
-        for key in [k for k, (ws, _, _) in self._entries.items() if ws == workspace_id]:
-            _, sz, path = self._entries.pop(key)
+        for key in [k for k in self._entries if k[0] == workspace_id]:
+            sz, path = self._entries.pop(key)
             self._total_bytes -= sz
             path.unlink(missing_ok=True)
             removed += 1

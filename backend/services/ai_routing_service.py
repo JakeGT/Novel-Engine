@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -148,13 +149,14 @@ class AiRoutingService:
             scope, workspace_id, project_id, Permission.PROJECT_READ
         )
 
-    def _validate_base_url(self, base_url: str) -> str:
+    async def _validate_base_url(self, base_url: str) -> str:
         raw = base_url.strip()
         if not raw or len(raw) > MAX_BASE_URL_LENGTH:
             raise ValidationError("Enter an endpoint URL up to 500 characters.")
         allow_local = not self._settings.is_hosted
         try:
-            cleaned = validate_outbound_url(
+            cleaned = await asyncio.to_thread(
+                validate_outbound_url,
                 raw,
                 allow_http=allow_local,
                 allow_private=allow_local,
@@ -207,7 +209,7 @@ class AiRoutingService:
     ) -> CustomEndpoint:
         await self._require_admin(scope, workspace_id)
         clean_label = self._validate_label(label)
-        clean_url = self._validate_base_url(base_url)
+        clean_url = await self._validate_base_url(base_url)
         clean_mode = self._validate_structured_mode(structured_mode)
         clean_key = (api_key or "").strip() or None
         endpoint_id = f"ep_{uuid7()}"
@@ -249,7 +251,7 @@ class AiRoutingService:
     ) -> CustomEndpoint:
         await self._require_admin(scope, workspace_id)
         clean_label = self._validate_label(label)
-        clean_url = self._validate_base_url(base_url)
+        clean_url = await self._validate_base_url(base_url)
         clean_mode = self._validate_structured_mode(structured_mode)
         clean_key = (api_key or "").strip() or None
         updated: CustomEndpoint | None = await self._store.update_endpoint(
@@ -304,8 +306,9 @@ class AiRoutingService:
         if self._ai is None:
             return []
         endpoint, secret = resolved
+        safe_url = await self._validate_base_url(endpoint.base_url)
         models: list[str] = await self._ai.list_models(
-            api_key=secret or "not-needed", base_url=endpoint.base_url
+            api_key=secret or "not-needed", base_url=safe_url
         )
         return models
 
@@ -326,6 +329,94 @@ class AiRoutingService:
             if provider not in active:
                 raise ValidationError("Connect a key for that provider first.")
 
+    async def _resolve_all_roles(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        *,
+        project_id: str | None = None,
+        project_routes: list[RoleRouteSetting] | None = None,
+        workspace_routes: list[RoleRouteSetting] | None = None,
+    ) -> list[ResolvedRoleRoute]:
+        """Resolve all 5 task roles in one batched pass (eliminates N+1 queries)."""
+        ws_list = (
+            workspace_routes
+            if workspace_routes is not None
+            else await self._store.list_workspace_role_routes(workspace_id)
+        )
+        proj_list = (
+            project_routes
+            if project_routes is not None
+            else (
+                await self._store.list_project_role_routes(workspace_id, project_id)
+                if project_id
+                else []
+            )
+        )
+        by_ws = {item.role: item for item in ws_list}
+        by_proj = {item.role: item for item in proj_list}
+        endpoints = {ep.id: ep.label for ep in await self._store.list_endpoints(workspace_id)}
+        hosted_choice = (
+            await self._credentials.ai_choice(scope, workspace_id)
+            if self._settings.is_hosted and self._credentials is not None
+            else None
+        )
+
+        def label_for(provider: str | None) -> str:
+            if not provider:
+                return ""
+            if provider == MY_COMPUTER:
+                return MY_COMPUTER_LABEL
+            if is_custom_provider(provider):
+                ep_id = custom_endpoint_id(provider)
+                return endpoints.get(ep_id or "", "Custom endpoint")
+            spec = provider_spec(provider)
+            return spec.label if spec is not None else provider
+
+        out: list[ResolvedRoleRoute] = []
+        for role in ModelRole:
+            override = by_proj.get(role) or by_ws.get(role)
+            if override is not None:
+                out.append(
+                    ResolvedRoleRoute(
+                        role=role,
+                        provider=override.provider,
+                        provider_label=label_for(override.provider),
+                        model=override.model,
+                        reasoning_effort=override.reasoning_effort,
+                        source=override.source,
+                    )
+                )
+                continue
+            if self._settings.is_hosted:
+                if hosted_choice is None or not hosted_choice.provider:
+                    out.append(ResolvedRoleRoute(role=role, source="none"))
+                else:
+                    out.append(
+                        ResolvedRoleRoute(
+                            role=role,
+                            provider=hosted_choice.provider,
+                            provider_label=label_for(hosted_choice.provider),
+                            model=hosted_choice.model,
+                            reasoning_effort=ReasoningEffort.DEFAULT,
+                            source="default",
+                        )
+                    )
+                continue
+            env_model = _env_role_model(self._settings, role)
+            env_effort = _env_role_effort(self._settings, role)
+            out.append(
+                ResolvedRoleRoute(
+                    role=role,
+                    provider=self._settings.AI_PROVIDER,
+                    provider_label=label_for(self._settings.AI_PROVIDER),
+                    model=env_model or self._settings.AI_MODEL,
+                    reasoning_effort=env_effort,
+                    source="env" if env_model else "default",
+                )
+            )
+        return out
+
     async def list_workspace_role_routes(
         self, scope: AccessScope, workspace_id: str
     ) -> tuple[list[RoleRouteSetting], list[ResolvedRoleRoute]]:
@@ -333,9 +424,7 @@ class AiRoutingService:
         explicit: list[RoleRouteSetting] = await self._store.list_workspace_role_routes(
             workspace_id
         )
-        resolved = [
-            await self.resolve_role_metadata(scope, workspace_id, role=role) for role in ModelRole
-        ]
+        resolved = await self._resolve_all_roles(scope, workspace_id, workspace_routes=explicit)
         return explicit, resolved
 
     async def set_workspace_role_route(
@@ -398,10 +487,9 @@ class AiRoutingService:
         explicit: list[RoleRouteSetting] = await self._store.list_project_role_routes(
             workspace_id, project_id
         )
-        resolved = [
-            await self.resolve_role_metadata(scope, workspace_id, project_id=project_id, role=role)
-            for role in ModelRole
-        ]
+        resolved = await self._resolve_all_roles(
+            scope, workspace_id, project_id=project_id, project_routes=explicit
+        )
         return explicit, resolved
 
     async def set_project_role_route(
@@ -549,14 +637,19 @@ class AiRoutingService:
                 raise CapabilityUnavailableError(
                     "No provider credential is configured for this workspace."
                 )
+            custom_spec = route.provider if is_custom_provider(route.provider.id) else None
+            base_url = route.provider.base_url
+            if custom_spec is not None:
+                base_url = await self._validate_base_url(base_url)
             return CallRoute(
                 credential_id=route.credential_id,
                 api_key=route.api_key,
                 provider_id=route.provider.id,
                 provider_label=route.provider.label,
-                base_url=route.provider.base_url,
+                base_url=base_url,
                 model=route.model,
                 reasoning_effort=ReasoningEffort.DEFAULT,
+                custom_spec=custom_spec,
                 source="default",
             )
         # Local/self-hosted: check connected computer first, then env role override.
@@ -624,13 +717,14 @@ class AiRoutingService:
                     "The custom endpoint chosen for this role no longer exists."
                 )
             endpoint, secret = resolved
+            safe_url = await self._validate_base_url(endpoint.base_url)
             custom_spec = _custom_provider_spec(endpoint)
             return CallRoute(
                 credential_id=f"endpoint:{endpoint.id}",
                 api_key=secret or "not-needed",
                 provider_id=custom_spec.id,
                 provider_label=endpoint.label,
-                base_url=endpoint.base_url,
+                base_url=safe_url,
                 model=override.model,
                 reasoning_effort=override.reasoning_effort,
                 custom_spec=custom_spec,

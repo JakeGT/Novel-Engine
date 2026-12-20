@@ -419,7 +419,7 @@ async def start_upload(
 async def get_upload(
     project_id: str,
     upload_id: str,
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(get_project_scope),
     media: MediaService = Depends(get_media_service),
 ) -> UploadModel:
     """Where a two-step upload is. Only the person who started it can see it."""

@@ -39,7 +39,6 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from backend.adapters.system import uuid7
 from backend.core.logging import log_event
 from backend.domain.canon.assertions import FactVisibility
 from backend.domain.canon.naming import normalize_name
@@ -1768,10 +1767,6 @@ def _numbered(parts: Sequence[MarkedPart]) -> list[tuple[str, str, str, Region]]
 def _observation_id(job_id: str, version_id: str, index: int) -> str:
     digest = hashlib.sha256(f"{job_id}:{version_id}:{index}".encode()).hexdigest()[:24]
     return f"obs_{digest}"
-
-
-def new_observation_id() -> str:
-    return f"obs_{uuid7()}"
 
 
 __all__ = [

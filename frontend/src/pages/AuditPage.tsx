@@ -111,13 +111,13 @@ export function AuditPage() {
         </p>
       )}
 
-      {finished && <AuditNotices jobId={jobId} />}
+      {finished && <AuditNotices key={`notices:${jobId}`} jobId={jobId} />}
 
-      {finished && <AuditRecord jobId={jobId} refresh={found.job.status} />}
+      {finished && <AuditRecord key={`record:${jobId}`} jobId={jobId} refresh={found.job.status} />}
 
-      {finished && <SubagentAuditDrawer sceneIds={found.scenes.map((scene) => scene.plan_id)} />}
+      {finished && <SubagentAuditDrawer key={`subagent:${jobId}`} sceneIds={found.scenes.map((scene) => scene.plan_id)} />}
 
-      {finished && <Corrections jobId={jobId} />}
+      {finished && <Corrections key={`corrections:${jobId}`} jobId={jobId} />}
 
       <ol className="audit-scenes">
         {found.scenes.map((scene) => (
@@ -125,7 +125,7 @@ export function AuditPage() {
         ))}
       </ol>
 
-      {finished && found.scenes.length > 0 && <Drift jobId={jobId} />}
+      {finished && found.scenes.length > 0 && <Drift key={`drift:${jobId}`} jobId={jobId} />}
 
       {found.unwritten.length > 0 && (
         <section className="stack tight" aria-labelledby="unwritten-heading">

@@ -1290,7 +1290,7 @@ export const api = {
   discardVisualDraft: (scope: Scope, draftId: string) =>
     send<Schemas['VisualDraftModel']>(scope, 'POST', `/visual-drafts/${id(draftId)}/discard`),
   checkVisualDraft: (scope: Scope, draftId: string) =>
-    send<{ findings: { claim: string; severity: string; evidence: string; region?: number[] | null }[] }>(
+    send<Schemas['VisualCheckResponse']>(
       scope,
       'POST',
       `/visual-drafts/${id(draftId)}/check`,
@@ -1299,10 +1299,30 @@ export const api = {
     scope: Scope,
     draftId: string,
     body: { region: [number, number, number, number]; extra_prompt?: string },
-  ) => send<{ job_id: string }>(scope, 'POST', `/visual-drafts/${id(draftId)}/inpaint`, body),
+  ) => send<Schemas['InpaintVisualDraftResponse']>(scope, 'POST', `/visual-drafts/${id(draftId)}/inpaint`, body),
+  visualDraftImageUrl: async (scope: Scope, draftId: string): Promise<string> => {
+    const headers = new Headers(branchHeaders(scope))
+    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
+    const response = await fetch(`${project(scope)}/visual-drafts/${id(draftId)}/image`, {
+      credentials: 'include',
+      headers,
+    })
+    if (!response.ok) throw new ApiError(response.status, 'The draft picture could not be loaded.')
+    return URL.createObjectURL(await response.blob())
+  },
   /** Guided two-gate LoRA datasets and adapter lifecycle (ADR-028). */
   bootstrapLora: (scope: Scope, body: { entity_id: string; count?: number; extra_prompt?: string }) =>
     send<{ job_id: string }>(scope, 'POST', '/loras/bootstrap', body),
+  loraValidationGridUrl: async (scope: Scope, adapterId: string): Promise<string> => {
+    const headers = new Headers(branchHeaders(scope))
+    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
+    const response = await fetch(`${project(scope)}/loras/${id(adapterId)}/validation-grid`, {
+      credentials: 'include',
+      headers,
+    })
+    if (!response.ok) throw new ApiError(response.status, 'The validation grid could not be loaded.')
+    return URL.createObjectURL(await response.blob())
+  },
   listLoraDatasets: (scope: Scope) => get<Schemas['LoraDatasetListModel']>(scope, '/lora-datasets'),
   createLoraDataset: (
     scope: Scope,

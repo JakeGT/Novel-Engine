@@ -224,7 +224,3 @@ class Neo4jMigrationRunner:
                 )
             applied_now.append(migration.id)
         return applied_now
-
-
-def verify_neo4j_schema(driver: Driver) -> MigrationPlan:
-    return Neo4jMigrationRunner(driver).verify()

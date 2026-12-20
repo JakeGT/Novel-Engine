@@ -475,6 +475,16 @@ legend {
   flex: 1 1 16rem;
 }
 
+.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.spread {
+  justify-content: space-between;
+}
+
 .section-gap {
   display: grid;
   gap: 1.25rem;
@@ -1295,52 +1305,6 @@ button.tile strong {
 .entry-grid > li.card {
   border-top: 0;
   padding: 1rem 0;
-}
-
-.entry-card {
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.8rem 0;
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.entry-card:hover .entry-name {
-  color: var(--accent);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-}
-
-.entry-card .entry-text {
-  min-width: 0;
-  display: grid;
-  gap: 0.05rem;
-}
-
-.entry-card .entry-name {
-  font-family: var(--font-display);
-  font-size: 1.3rem;
-  font-weight: 450;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.entry-card .entry-sub {
-  font-family: var(--font-ui);
-  font-size: 0.8rem;
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.entry-card.archived {
-  opacity: 0.72;
 }
 
 .type-picker {

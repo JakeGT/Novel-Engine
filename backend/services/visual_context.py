@@ -15,17 +15,43 @@ from backend.domain.visuals import (
 )
 
 
+def _time_bound(when: Any, *, is_end: bool) -> float | None:
+    if when is None:
+        return None
+    if isinstance(when, (int, float)):
+        return float(when)
+    tick = getattr(when, "tick", None)
+    if isinstance(tick, (int, float)):
+        return float(tick)
+    at = getattr(when, "at", None)
+    if isinstance(at, (int, float)):
+        return float(at)
+    earliest = getattr(when, "earliest", None)
+    latest = getattr(when, "latest", None)
+    chosen = latest if is_end else earliest
+    fallback = earliest if is_end else latest
+    if isinstance(chosen, (int, float)):
+        return float(chosen)
+    if isinstance(fallback, (int, float)):
+        return float(fallback)
+    return None
+
+
 def fact_active_at(fact: Any, story_time: int | None) -> bool:
     """Return True when a fact's validity window includes ``story_time`` (or unbounded)."""
     if story_time is None:
         return True
-    vf = getattr(fact, "valid_from", None)
-    vt = getattr(fact, "valid_to", None)
-    vf_val = getattr(vf, "tick", None) if vf is not None else None
-    vt_val = getattr(vt, "tick", None) if vt is not None else None
-    if isinstance(vf_val, int) and story_time < vf_val:
+    vf = getattr(fact, "starts", None)
+    if vf is None:
+        vf = getattr(fact, "valid_from", None)
+    vt = getattr(fact, "ends", None)
+    if vt is None:
+        vt = getattr(fact, "valid_to", None)
+    vf_val = _time_bound(vf, is_end=False)
+    vt_val = _time_bound(vt, is_end=True)
+    if vf_val is not None and story_time < vf_val:
         return False
-    if isinstance(vt_val, int) and story_time >= vt_val:
+    if vt_val is not None and story_time >= vt_val:
         return False
     return True
 

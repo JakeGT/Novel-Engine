@@ -826,9 +826,13 @@ def _bundle_plan_model(plan: Any) -> ReviewBundlePlanModel:
 def _parse_dimensions(raw: list[str] | None) -> list[Any] | None:
     if not raw:
         return None
+    from backend.domain.errors import ValidationError
     from backend.domain.subagent_bundles import ReviewDimension
 
-    return [ReviewDimension(item) for item in raw]
+    try:
+        return [ReviewDimension(item) for item in raw]
+    except ValueError as error:
+        raise ValidationError(f"Unknown audit dimension: {error}") from None
 
 
 @router.post("/audits/bundles/preview", response_model=ReviewBundlePlanModel)

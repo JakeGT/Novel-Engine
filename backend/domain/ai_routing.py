@@ -148,6 +148,7 @@ class ThinkStreamFilter:
         self._in_think = False
         self._buf = ""
         self._emitted_any = False
+        self._strip_leading_newlines = False
 
     def feed(self, chunk: str) -> str:
         if not chunk:
@@ -155,15 +156,23 @@ class ThinkStreamFilter:
         self._buf += chunk
         out: list[str] = []
         while self._buf:
+            if self._strip_leading_newlines and not self._in_think:
+                stripped = self._buf.lstrip("\r\n")
+                if not stripped:
+                    self._buf = ""
+                    break
+                self._buf = stripped
+                self._strip_leading_newlines = False
             lower = self._buf.lower()
             if self._in_think:
                 end = lower.find(self._CLOSE)
                 if end >= 0:
                     self._buf = self._buf[end + len(self._CLOSE) :]
                     self._in_think = False
-                    # Swallow leading newlines immediately after a closing </think> before prose.
+                    # Swallow leading newlines immediately after </think> before prose,
+                    # even when the newlines arrive in the next streamed chunk.
                     if not self._emitted_any:
-                        self._buf = self._buf.lstrip("\r\n")
+                        self._strip_leading_newlines = True
                     continue
                 # Keep only a suffix that could match the start of "</think>".
                 keep = self._partial_suffix_len(lower, self._CLOSE)

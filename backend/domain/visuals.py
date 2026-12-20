@@ -102,14 +102,6 @@ class VisualStyle:
 
 
 @dataclass(frozen=True)
-class LoraDatasetItem:
-    asset_id: str
-    version_id: str
-    caption: str
-    region_box: tuple[float, float, float, float] | None = None
-
-
-@dataclass(frozen=True)
 class LoraDataset:
     workspace_id: str
     project_id: str
@@ -217,7 +209,6 @@ __all__ = [
     "GpuJobStatus",
     "LoraAdapter",
     "LoraDataset",
-    "LoraDatasetItem",
     "LoraScopeKind",
     "LoraStatus",
     "ThemeId",

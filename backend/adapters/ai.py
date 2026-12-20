@@ -26,6 +26,7 @@ from backend.domain.providers import (
     StructuredMode,
     request_model,
     request_reasoning_effort,
+    request_safety_scope,
     spec_for_base_url,
 )
 from backend.ports import (
@@ -425,19 +426,46 @@ class OpenAIGateway:
     ) -> None:
         if self._safety is None or not getattr(self._safety, "enabled", False):
             return
+        workspace_id, project_id = request_safety_scope()
         parts: list[str] = []
         for message in messages:
             content = message.get("content")
             if isinstance(content, str) and content.strip():
                 parts.append(content)
+            elif isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict):
+                        text_val = block.get("text")
+                        if isinstance(text_val, str) and text_val.strip():
+                            parts.append(text_val)
         if parts:
-            await self._safety.check_text("\n\n".join(parts), surface=SafetySurface.AI_PROMPT.value)
+            await self._safety.check_text(
+                "\n\n".join(parts),
+                surface=SafetySurface.AI_PROMPT.value,
+                workspace_id=workspace_id,
+                project_id=project_id,
+            )
         for image in images:
             await self._safety.check_image(
                 image.data,
                 content_type=image.content_type,
                 surface=SafetySurface.AI_PROMPT.value,
+                workspace_id=workspace_id,
+                project_id=project_id,
             )
+
+    async def _check_output_safety(self, text: str) -> None:
+        if self._safety is None or not getattr(self._safety, "enabled", False):
+            return
+        if not text.strip():
+            return
+        workspace_id, project_id = request_safety_scope()
+        await self._safety.check_text(
+            text,
+            surface=SafetySurface.AI_OUTPUT.value,
+            workspace_id=workspace_id,
+            project_id=project_id,
+        )
 
     def _build_client(self, api_key: str | None, base_url: str | None) -> Any:
         from openai import AsyncOpenAI
@@ -459,7 +487,11 @@ class OpenAIGateway:
                 http_client=http_impl.AsyncClient(transport=transport, timeout=None),
             )
         resolved_base_url = base_url or self._base_url
-        kwargs: dict[str, Any] = {"api_key": api_key or self._api_key or "not-needed"}
+        kwargs: dict[str, Any] = {
+            "api_key": api_key or self._api_key or "not-needed",
+            # Never follow 3xx redirects from custom/provider endpoints (SSRF guard).
+            "http_client": http_impl.AsyncClient(follow_redirects=False),
+        }
         if resolved_base_url:
             kwargs["base_url"] = resolved_base_url
         return AsyncOpenAI(**kwargs)
@@ -621,6 +653,8 @@ class OpenAIGateway:
                             response = await client.beta.chat.completions.parse(**parse_kwargs)
                         else:
                             raise
+                    if not response.choices:
+                        raise AIInvalidOutputError("provider returned no choices")
                     parsed = response.choices[0].message.parsed
                 except BadRequestError:
                     # Refused as asked: commonly a model that cannot enforce a schema.
@@ -659,6 +693,8 @@ class OpenAIGateway:
 
         if parsed is None:
             raise AIInvalidOutputError("provider returned no structured output")
+        if hasattr(parsed, "model_dump_json"):
+            await self._check_output_safety(parsed.model_dump_json())
 
         usage_model = usage_from(getattr(response, "usage", None))
         log_event(
@@ -731,6 +767,7 @@ class OpenAIGateway:
                     streamed=streamed.streamed,
                     usage_reported=streamed.usage is not None,
                 )
+                await self._check_output_safety(streamed.text)
                 return TextResponse(
                     text=streamed.text,
                     model=resolved_model,
@@ -775,6 +812,7 @@ class OpenAIGateway:
         text = strip_thinking((choice.message.content or "") if choice is not None else "")
         if not text.strip():
             raise AIInvalidOutputError("provider returned no text")
+        await self._check_output_safety(text)
         usage_model = usage_from(getattr(response, "usage", None))
         # Sizes and timing only: the text is the author's story.
         log_event(
@@ -803,12 +841,15 @@ class OpenAIGateway:
         images: Sequence[ImageInput] = (),
         *,
         reasoning_effort: str | None = None,
+        max_tokens: int | None = None,
     ) -> tuple[Any, Any]:
         """Ask for JSON of the required shape in words, then validate what comes back."""
         from openai import BadRequestError, UnprocessableEntityError
 
         shaped = with_images(prompted_messages(messages, response_format), images)
         kwargs: dict[str, Any] = {"model": model, "messages": shaped}
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
         if reasoning_effort:
             kwargs["reasoning_effort"] = reasoning_effort
         try:
@@ -819,6 +860,8 @@ class OpenAIGateway:
                 response = await client.chat.completions.create(**kwargs)
             else:
                 raise
+        if not response.choices:
+            raise AIInvalidOutputError("AI response contained no choices")
         text = strip_thinking(response.choices[0].message.content or "").strip()
         start, end = text.find("{"), text.rfind("}")
         if start < 0 or end <= start:
@@ -947,6 +990,7 @@ class OpenAIGateway:
                             )
                         )
                     text = strip_thinking(str(getattr(msg, "content", None) or ""))
+                    await self._check_output_safety(text)
                     usage_model = usage_from(getattr(response, "usage", None))
                     log_event(
                         logger,
@@ -982,12 +1026,15 @@ class OpenAIGateway:
                 _prompted_messages(),
                 _PromptedToolTurn,
                 reasoning_effort=effort,
+                max_tokens=max_tokens,
             )
             usage_model = usage_from(getattr(response, "usage", None))
             calls = tuple(
                 ToolCallRequest(id=f"call_{i + 1}", name=c.name, arguments=dict(c.arguments))
                 for i, c in enumerate(parsed.tool_calls)
             )
+            reply_text = strip_thinking(str(parsed.reply or ""))
+            await self._check_output_safety(reply_text)
             log_event(
                 logger,
                 "ai.generate_tool_turn",
@@ -1000,7 +1047,7 @@ class OpenAIGateway:
                 fallback=used_fallback,
             )
             return ToolTurnResponse(
-                text=strip_thinking(str(parsed.reply or "")),
+                text=reply_text,
                 tool_calls=calls,
                 model=resolved_model,
                 prompt_tokens=usage_model.prompt_tokens,
