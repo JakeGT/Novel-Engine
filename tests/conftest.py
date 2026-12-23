@@ -840,6 +840,56 @@ def _build_fake_container(settings, tmp_path):
     container.studio_service.character_voices = container.character_voice_service
     container.studio_service.beat_sheets = container.beat_sheet_service
     container.archive_service.character_voice_store = container.character_voice_store
+    from backend.adapters.beta_reader_store import InMemoryBetaReaderStore
+    from backend.services.beta_reader_service import BetaReaderService
+    from backend.services.pacing_service import PacingService
+    from backend.services.revision_inbox import RevisionInboxService
+
+    container.revision_inbox_service = RevisionInboxService(
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        comment_store=container.comment_store,
+        tenancy=container.tenancy_service,
+        local_mode=not container.settings.is_hosted,
+    )
+    container.pacing_service = PacingService(
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        comment_store=container.comment_store,
+        scene_summaries=container.scene_summaries,
+        ai=container.ai,
+        settings=container.settings,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        controls=container.assistant_settings,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=container.settings.AI_MODEL,
+        local_mode=not container.settings.is_hosted,
+    )
+    container.beta_reader_store = InMemoryBetaReaderStore()
+    container.beta_reader_service = BetaReaderService(
+        store=container.beta_reader_store,
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        runner=container.job_runner,
+        ai=container.ai,
+        settings=container.settings,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        controls=container.assistant_settings,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=container.settings.AI_MODEL,
+        local_mode=not container.settings.is_hosted,
+    )
+    container.beta_reader_service.register_jobs()
     return container
 
 

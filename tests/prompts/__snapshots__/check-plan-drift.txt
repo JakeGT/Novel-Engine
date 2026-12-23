@@ -1,0 +1,110 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: check-plan-drift
+version: 1
+
+##### case: one scene diverging from plan
+
+=== system ===
+You are a structural developmental editor comparing an author's story plan (each scene's planned summary, goal/obstacle/outcome intent, and thread steps) against what is actually written on the page. Report meaningful drift clearly and neutrally — never rewrite prose and never treat intentional improvements as errors. Suggest whether to update the plan card or adjust the scene.
+
+=== user ===
+Compare each planned scene below against its written reality and return only meaningful plan-vs-prose drift findings (omit scenes that already match their plan cleanly, or note briefly in summary):
+
+Scene 1 (plan_id=pln_1): The quay at dusk
+POV: Mara Voss
+Planned summary: Mara hides the harbor ledger before Tobin arrives.
+Planned intent: Mara Voss wants: Hide the ledger. In the way: Tobin's watch. How it ends: they get it, but with a cost or a new complication.
+Written prose excerpt:
+Mara handed the ledger straight to Tobin without a word.
+
+##### answer shape
+{
+  "$defs": {
+    "PlanDriftFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "missing_goal",
+            "outcome_changed",
+            "thread_step_missed",
+            "summary_diverged",
+            "aligned"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 800,
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "plan_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "scene_number": {
+          "minimum": 1,
+          "title": "Scene Number",
+          "type": "integer"
+        },
+        "scene_title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Scene Title",
+          "type": "string"
+        },
+        "severity": {
+          "default": "warn",
+          "enum": [
+            "info",
+            "warn"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "suggestion": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Suggestion",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene_number",
+        "scene_title",
+        "plan_id",
+        "kind",
+        "message"
+      ],
+      "title": "PlanDriftFinding",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Structured output for ``check-plan-drift/1``.",
+  "properties": {
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/PlanDriftFinding"
+      },
+      "maxItems": 60,
+      "title": "Findings",
+      "type": "array"
+    },
+    "summary": {
+      "maxLength": 1200,
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    }
+  },
+  "required": [
+    "summary"
+  ],
+  "title": "PlanDriftResult",
+  "type": "object"
+}

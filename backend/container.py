@@ -181,10 +181,14 @@ class Container:
     ai_routing_service: Any = None
     content_safety: Any = None
     workspace_purge: Any = None
-    # Human-writer workflows: character voices and scene beat sheets (ADR-031).
+    # Human-writer workflows: character voices, beats, revision inbox, pacing, beta reader (ADR-031).
     character_voice_store: Any = None
     character_voice_service: Any = None
     beat_sheet_service: Any = None
+    revision_inbox_service: Any = None
+    pacing_service: Any = None
+    beta_reader_store: Any = None
+    beta_reader_service: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1184,4 +1188,54 @@ def build_container(settings: Settings | None = None) -> Container:
     container.studio_service.character_voices = container.character_voice_service
     container.studio_service.beat_sheets = container.beat_sheet_service
     container.archive_service.character_voice_store = container.character_voice_store
+    from backend.adapters.beta_reader_store import PostgresBetaReaderStore
+    from backend.services.beta_reader_service import BetaReaderService
+    from backend.services.pacing_service import PacingService
+    from backend.services.revision_inbox import RevisionInboxService
+
+    container.revision_inbox_service = RevisionInboxService(
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        comment_store=container.comment_store,
+        tenancy=container.tenancy_service,
+        local_mode=not resolved.is_hosted,
+    )
+    container.pacing_service = PacingService(
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        comment_store=container.comment_store,
+        scene_summaries=container.scene_summaries,
+        ai=container.ai,
+        settings=resolved,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        controls=container.assistant_settings,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=resolved.AI_MODEL,
+        local_mode=not resolved.is_hosted,
+    )
+    container.beta_reader_store = PostgresBetaReaderStore(database.session_factory)
+    container.beta_reader_service = BetaReaderService(
+        store=container.beta_reader_store,
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        runner=container.job_runner,
+        ai=container.ai,
+        settings=resolved,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        controls=container.assistant_settings,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=resolved.AI_MODEL,
+        local_mode=not resolved.is_hosted,
+    )
+    container.beta_reader_service.register_jobs()
     return container

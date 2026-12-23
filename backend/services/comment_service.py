@@ -19,6 +19,7 @@ from backend.domain.agent_harness import AgentBudget, AgentRunMode
 from backend.domain.branching import working_in
 from backend.domain.comments import (
     CommentAuthorKind,
+    CommentKind,
     CommentReply,
     CommentStatus,
     CommentTargetKind,
@@ -306,6 +307,9 @@ class CommentService:
         end: int | None = None,
         quote: str = "",
         target_field: str = "",
+        comment_kind: CommentKind = CommentKind.NOTE,
+        origin_target_kind: CommentTargetKind | None = None,
+        origin_target_id: str | None = None,
     ) -> InlineComment:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         cleaned_body = body.strip()
@@ -343,6 +347,9 @@ class CommentService:
             author_user_id=scope.actor_user_id,
             body=cleaned_body,
             status=CommentStatus.OPEN,
+            comment_kind=comment_kind,
+            origin_target_kind=origin_target_kind,
+            origin_target_id=origin_target_id.strip() if origin_target_id else None,
         )
         await self._store.save_comment(comment)
         return comment

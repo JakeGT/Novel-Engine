@@ -18,6 +18,7 @@ import { Checks, Notes, Voice } from '../components/StudioFindings'
 import { MentionTextarea } from '../components/MentionTextarea'
 import { ScenePictureStrip, ScenePicturesPanel } from '../components/ScenePictures'
 import { BeatSheetPanel } from '../components/BeatSheetPanel'
+import { RippleNoteQuickForm } from '../components/RippleNoteQuickForm'
 import { DraftForm, JobOutcome, JobProgress } from '../components/StudioWork'
 import { VoiceDialog } from '../components/VoiceDialog'
 import {
@@ -830,6 +831,7 @@ function StudioScene({ planId }: { planId: string }) {
                 )}
               </>
             )}
+            {!shown && canWrite && <RippleNoteQuickForm originSceneId={planId} />}
           </aside>
         </div>
       </div>

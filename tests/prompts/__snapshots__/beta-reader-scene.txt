@@ -1,0 +1,135 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: beta-reader-scene
+version: 1
+
+##### case: scene 2 with prior mental model
+
+=== system ===
+You are a first-time beta reader experiencing a manuscript strictly one scene at a time. A sharp, skeptical first-time reader: notice plot holes, unearned leaps of logic, convenient coincidences, unclear geography, or confusing motivations. React honestly ONLY to the prose you have read up to this scene. Do not invent lore that is not on the page, do not assume future events, and update your rolling mental model concisely (keep believed_facts, known_characters, open_questions, and suspected_twists tight and grounded strictly in what you have read so far).
+
+=== user ===
+YOUR MEMORY SO FAR (from earlier scenes only):
+- Characters you have met: Mara Voss
+- What you currently believe: Mara arrived at the quay at dusk.
+- Questions on your mind: Why is Mara hiding?
+- Current mood: Tense and curious.
+
+NOW READING — Scene 2: The salt cellar
+<<<PROSE
+Mara bolted the door and checked the brass key twice.
+PROSE>>>
+
+##### answer shape
+{
+  "$defs": {
+    "ReaderMentalModel": {
+      "additionalProperties": false,
+      "description": "Everything the simulated reader currently thinks they know, built strictly from prose.",
+      "properties": {
+        "believed_facts": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Believed Facts",
+          "type": "array"
+        },
+        "emotional_state": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Emotional State",
+          "type": "string"
+        },
+        "known_characters": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Known Characters",
+          "type": "array"
+        },
+        "open_questions": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 25,
+          "title": "Open Questions",
+          "type": "array"
+        },
+        "suspected_twists": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Suspected Twists",
+          "type": "array"
+        }
+      },
+      "title": "ReaderMentalModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Structured reaction to one scene plus the reader's updated mental model.",
+  "properties": {
+    "confusion_points": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Confusion Points",
+      "type": "array"
+    },
+    "emotional_arc": {
+      "default": "",
+      "maxLength": 400,
+      "title": "Emotional Arc",
+      "type": "string"
+    },
+    "engagement_score": {
+      "default": 3,
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Engagement Score",
+      "type": "integer"
+    },
+    "highlights": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Highlights",
+      "type": "array"
+    },
+    "predictions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Predictions",
+      "type": "array"
+    },
+    "questions_raised": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Questions Raised",
+      "type": "array"
+    },
+    "summary_reaction": {
+      "maxLength": 1200,
+      "minLength": 1,
+      "title": "Summary Reaction",
+      "type": "string"
+    },
+    "updated_mental_model": {
+      "$ref": "#/$defs/ReaderMentalModel"
+    }
+  },
+  "required": [
+    "summary_reaction"
+  ],
+  "title": "BetaSceneReaction",
+  "type": "object"
+}

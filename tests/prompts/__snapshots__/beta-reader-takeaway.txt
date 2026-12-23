@@ -1,0 +1,115 @@
+# Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
+id: beta-reader-takeaway
+version: 1
+
+##### case: one reveal and one secret
+
+=== system ===
+You are an editorial analyst comparing what an author INTENDED to reveal or conceal across a sequence of scenes against what a spoiler-free beta reader ACTUALLY picked up or guessed while reading scene by scene. Identify: (1) missed_reveals — facts the author intended to show that never made it into the reader's mental model; (2) telegraphed_twists — secrets meant to stay hidden (or revealed later) that the beta reader guessed early; (3) landed_reveals — intended reveals the reader clearly caught; and (4) unintended_confusions.
+
+=== user ===
+AUTHOR'S INTENDED REVEALS (shown/hinted across these scenes):
+- Scene 1 (The quay) [main reveal]: Mara holds the ledger
+
+SECRETS INTENDED TO STAY UNREVEALED IN THESE SCENES:
+- Tobin works for the harbor magistrate
+
+BETA READER'S FINAL MENTAL MODEL:
+- Believed facts: Mara is nervous around Tobin.
+- Suspected twists: Tobin might be spying for the magistrate.
+- Open questions: What is in the satchel?
+
+PREDICTIONS MADE BY SCENE:
+- Scene 2: Tobin is working for the magistrate.
+
+CONFUSION POINTS NOTED:
+- Scene 1: Unclear what Mara was carrying.
+
+##### answer shape
+{
+  "$defs": {
+    "TakeawayItem": {
+      "additionalProperties": false,
+      "properties": {
+        "explanation": {
+          "maxLength": 800,
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "fact_or_reveal": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Fact Or Reveal",
+          "type": "string"
+        },
+        "scene_number": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scene Number"
+        }
+      },
+      "required": [
+        "fact_or_reveal",
+        "explanation"
+      ],
+      "title": "TakeawayItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Post-run comparison of Author's Intended Reveals vs. Simulated Reader's Actual Takeaway.",
+  "properties": {
+    "landed_reveals": {
+      "items": {
+        "$ref": "#/$defs/TakeawayItem"
+      },
+      "maxItems": 25,
+      "title": "Landed Reveals",
+      "type": "array"
+    },
+    "missed_reveals": {
+      "items": {
+        "$ref": "#/$defs/TakeawayItem"
+      },
+      "maxItems": 25,
+      "title": "Missed Reveals",
+      "type": "array"
+    },
+    "overall_verdict": {
+      "maxLength": 1500,
+      "minLength": 1,
+      "title": "Overall Verdict",
+      "type": "string"
+    },
+    "telegraphed_twists": {
+      "items": {
+        "$ref": "#/$defs/TakeawayItem"
+      },
+      "maxItems": 25,
+      "title": "Telegraphed Twists",
+      "type": "array"
+    },
+    "unintended_confusions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Unintended Confusions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "overall_verdict"
+  ],
+  "title": "BetaTakeawayReport",
+  "type": "object"
+}

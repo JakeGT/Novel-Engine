@@ -17,6 +17,7 @@ from backend.domain.character_voice import (
 )
 from backend.domain.comments import (
     CommentAuthorKind,
+    CommentKind,
     CommentReply,
     CommentStatus,
     CommentTargetKind,
@@ -146,6 +147,11 @@ async def export_v5_sections(
                         "body": c.body,
                         "status": c.status.value,
                         "source_finding_id": c.source_finding_id,
+                        "comment_kind": c.comment_kind.value,
+                        "origin_target_kind": (
+                            c.origin_target_kind.value if c.origin_target_kind else None
+                        ),
+                        "origin_target_id": c.origin_target_id,
                         "created_at": c.created_at.isoformat(),
                         "updated_at": c.updated_at.isoformat(),
                         "replies": [
@@ -390,6 +396,13 @@ async def restore_v5_sections(
                 body=raw["body"],
                 status=CommentStatus(raw.get("status", "open")),
                 source_finding_id=raw.get("source_finding_id"),
+                comment_kind=CommentKind(raw.get("comment_kind", "note")),
+                origin_target_kind=(
+                    CommentTargetKind(raw["origin_target_kind"])
+                    if raw.get("origin_target_kind")
+                    else None
+                ),
+                origin_target_id=raw.get("origin_target_id"),
                 created_at=_dt(raw.get("created_at")),
                 updated_at=_dt(raw.get("updated_at")),
             )

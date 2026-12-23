@@ -68,6 +68,9 @@ function NavItem({
 const LATER_PAGES: { id: PageId; label: string; icon: IconName }[] = [
   { id: 'plan', label: 'Story plan', icon: 'layers' },
   { id: 'texts', label: 'Your writing', icon: 'feather' },
+  { id: 'revision', label: 'Edit inbox', icon: 'flag' },
+  { id: 'pacing', label: 'Pacing & outline', icon: 'timeline' },
+  { id: 'betareader', label: 'Beta reader', icon: 'eye' },
   { id: 'rules', label: 'Story rules', icon: 'shield' },
   { id: 'timeline', label: 'Timeline', icon: 'timeline' },
   { id: 'whatifs', label: 'What-ifs', icon: 'branch' },
@@ -77,7 +80,11 @@ const LATER_PAGES: { id: PageId; label: string; icon: IconName }[] = [
 ]
 
 // Where a page lives when its address is not its id.
-const PAGE_PATHS: Partial<Record<PageId, string>> = { whatifs: 'what-ifs' }
+const PAGE_PATHS: Partial<Record<PageId, string>> = {
+  whatifs: 'what-ifs',
+  revision: 'revision-inbox',
+  betareader: 'beta-reader',
+}
 
 export function ProjectLayout() {
   const { projectId = '' } = useParams()
@@ -137,9 +144,11 @@ export function ProjectLayout() {
   // A page the author has opened once stays in their menu.
   useEffect(() => {
     const page = location.pathname.split('/')[3]
-    const pages: PageId[] = ['plan', 'texts', 'rules', 'timeline', 'history', 'customize', 'media']
+    const pages: PageId[] = ['plan', 'texts', 'pacing', 'rules', 'timeline', 'history', 'customize', 'media']
     if ((pages as string[]).includes(page)) rememberVisit(projectId, page as PageId)
     if (page === 'what-ifs') rememberVisit(projectId, 'whatifs')
+    if (page === 'revision-inbox') rememberVisit(projectId, 'revision')
+    if (page === 'beta-reader') rememberVisit(projectId, 'betareader')
   }, [location.pathname, projectId])
 
   // More than the starter setup means the author has made types or kinds of fact of their own.
@@ -404,6 +413,21 @@ export function ProjectLayout() {
             {menu.shown('texts') && (
               <NavItem to={`${base}/texts`} icon="feather">
                 Your writing
+              </NavItem>
+            )}
+            {menu.shown('revision') && (
+              <NavItem to={`${base}/revision-inbox`} icon="flag">
+                Edit inbox
+              </NavItem>
+            )}
+            {menu.shown('pacing') && (
+              <NavItem to={`${base}/pacing`} icon="timeline">
+                Pacing &amp; outline
+              </NavItem>
+            )}
+            {menu.shown('betareader') && (
+              <NavItem to={`${base}/beta-reader`} icon="eye">
+                Beta reader
               </NavItem>
             )}
             {menu.shown('rules') && (

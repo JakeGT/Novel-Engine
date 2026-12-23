@@ -29,6 +29,11 @@ class CommentStatus(StrEnum):
     ORPHANED = "orphaned"
 
 
+class CommentKind(StrEnum):
+    NOTE = "note"
+    RIPPLE = "ripple"
+
+
 class PatchStatus(StrEnum):
     PROPOSED = "proposed"
     ACCEPTED = "accepted"
@@ -59,6 +64,9 @@ class InlineComment:
     author_user_id: str | None = None
     status: CommentStatus = CommentStatus.OPEN
     source_finding_id: str | None = None
+    comment_kind: CommentKind = CommentKind.NOTE
+    origin_target_kind: CommentTargetKind | None = None
+    origin_target_id: str | None = None
     created_at: datetime = field(default_factory=utcnow)
     updated_at: datetime = field(default_factory=utcnow)
 
