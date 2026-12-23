@@ -890,6 +890,16 @@ def _build_fake_container(settings, tmp_path):
         local_mode=not container.settings.is_hosted,
     )
     container.beta_reader_service.register_jobs()
+    from backend.services.manuscript_service import ManuscriptService
+
+    container.manuscript_service = ManuscriptService(
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        tenancy=container.tenancy_service,
+        local_mode=not container.settings.is_hosted,
+    )
     return container
 
 

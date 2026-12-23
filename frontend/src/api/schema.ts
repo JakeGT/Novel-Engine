@@ -3642,6 +3642,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/manuscript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Manuscript */
+        get: operations["get_manuscript_api_v1_projects__project_id__manuscript_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/manuscript/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Manuscript */
+        post: operations["export_manuscript_api_v1_projects__project_id__manuscript_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/merges": {
         parameters: {
             query?: never;
@@ -10658,6 +10692,55 @@ export interface components {
              */
             tag?: string | null;
         };
+        /** ExportManuscriptRequest */
+        ExportManuscriptRequest: {
+            /**
+             * Author Name
+             * @default
+             */
+            author_name: string;
+            /**
+             * Epigraph
+             * @default
+             */
+            epigraph: string;
+            /**
+             * Format
+             * @default markdown
+             * @enum {string}
+             */
+            format: "markdown" | "docx" | "docx_manuscript" | "epub" | "latex";
+            /**
+             * Grouping
+             * @default beats_as_chapters
+             * @enum {string}
+             */
+            grouping: "beats_as_chapters" | "arcs_as_chapters" | "scenes_as_chapters";
+            /**
+             * Latex Class
+             * @default book
+             * @enum {string}
+             */
+            latex_class: "book" | "memoir";
+            /**
+             * Scene Break
+             * @default * * *
+             */
+            scene_break: string;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle: string;
+            /** Title */
+            title?: string | null;
+            /**
+             * Tk Mode
+             * @default keep
+             * @enum {string}
+             */
+            tk_mode: "keep" | "strip" | "refuse_if_present";
+        };
         /** FactKnowledgeModel */
         FactKnowledgeModel: {
             /** Everyone */
@@ -11672,6 +11755,95 @@ export interface components {
          * @enum {string}
          */
         LoraScopeKind: "character" | "item" | "location" | "style";
+        /** ManuscriptChapterModel */
+        ManuscriptChapterModel: {
+            /** Number */
+            number: number;
+            /** Part Title */
+            part_title?: string | null;
+            /** Scenes */
+            scenes?: components["schemas"]["ManuscriptSceneModel"][];
+            /** Title */
+            title: string;
+            /** Words */
+            words: number;
+        };
+        /** ManuscriptResponse */
+        ManuscriptResponse: {
+            /**
+             * Author Name
+             * @default
+             */
+            author_name: string;
+            /** Branch Id */
+            branch_id?: string | null;
+            /** Chapters */
+            chapters?: components["schemas"]["ManuscriptChapterModel"][];
+            /**
+             * Grouping
+             * @enum {string}
+             */
+            grouping: "beats_as_chapters" | "arcs_as_chapters" | "scenes_as_chapters";
+            /** Scene Break */
+            scene_break: string;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle: string;
+            /** Title */
+            title: string;
+            /** Tk Count */
+            tk_count: number;
+            /** Total Scenes */
+            total_scenes: number;
+            /** Total Words */
+            total_words: number;
+            /** Written Scenes */
+            written_scenes: number;
+        };
+        /** ManuscriptSceneModel */
+        ManuscriptSceneModel: {
+            /** Arc Title */
+            arc_title?: string | null;
+            /** Beat Title */
+            beat_title?: string | null;
+            /** Paragraphs */
+            paragraphs?: string[];
+            /** Plain Prose */
+            plain_prose: string;
+            /** Plan Id */
+            plan_id: string;
+            /** Pov Name */
+            pov_name?: string | null;
+            /** Scene Number */
+            scene_number: number;
+            /** Source Id */
+            source_id?: string | null;
+            /** Title */
+            title: string;
+            /** Tk Markers */
+            tk_markers?: components["schemas"]["ManuscriptTkModel"][];
+            /** Version Id */
+            version_id?: string | null;
+            /** Words */
+            words: number;
+        };
+        /** ManuscriptTkModel */
+        ManuscriptTkModel: {
+            /** End */
+            end: number;
+            /** Line Number */
+            line_number: number;
+            /** Note */
+            note: string;
+            /** Raw */
+            raw: string;
+            /** Snippet */
+            snippet: string;
+            /** Start */
+            start: number;
+        };
         /** MembershipModel */
         MembershipModel: {
             /**
@@ -24709,6 +24881,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_manuscript_api_v1_projects__project_id__manuscript_get: {
+        parameters: {
+            query?: {
+                grouping?: "beats_as_chapters" | "arcs_as_chapters" | "scenes_as_chapters";
+                scene_break?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManuscriptResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_manuscript_api_v1_projects__project_id__manuscript_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportManuscriptRequest"];
+            };
+        };
+        responses: {
+            /** @description Compiled manuscript download in Markdown, DOCX, EPUB 3, or LaTeX */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/octet-stream": unknown;
                 };
             };
             /** @description Validation Error */

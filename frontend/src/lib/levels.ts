@@ -6,6 +6,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 export type PageId =
   | 'plan'
   | 'texts'
+  | 'manuscript'
   | 'revision'
   | 'pacing'
   | 'betareader'

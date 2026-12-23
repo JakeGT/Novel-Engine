@@ -5097,3 +5097,120 @@ textarea.mono {
     margin-bottom: 0.35rem;
   }
 }
+
+/* Continuous Manuscript Reader & book print stylesheet (ADR-031, WRT-006) */
+.manuscript-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  gap: 1.75rem;
+  align-items: start;
+}
+
+.manuscript-toc {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+}
+
+.manuscript-paper {
+  max-width: 68ch;
+  margin: 0 auto;
+  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', serif;
+  font-size: 1.08rem;
+  line-height: 1.8;
+}
+
+.manuscript-chapter {
+  padding-top: 1.5rem;
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.manuscript-chapter:first-of-type {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.manuscript-chapter-title {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.manuscript-scene-break {
+  text-align: center;
+  letter-spacing: 0.35em;
+  margin: 1.5rem 0;
+  color: var(--ink-2);
+}
+
+.manuscript-paragraph {
+  margin: 0 0 0.85em 0;
+  text-indent: 1.4em;
+}
+
+.manuscript-paragraph.first {
+  text-indent: 0;
+}
+
+.tk-highlight {
+  background: rgba(234, 179, 8, 0.28);
+  border-radius: 3px;
+  padding: 0 0.2em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+@media (max-width: 56rem) {
+  .manuscript-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .manuscript-toc {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media print {
+  @page {
+    margin: 1in;
+  }
+
+  .sidebar,
+  .topbar,
+  .what-if-band,
+  .manuscript-toc,
+  .no-print {
+    display: none !important;
+  }
+
+  .app,
+  .main,
+  .content,
+  .manuscript-layout {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  .manuscript-paper {
+    max-width: none;
+    font-size: 12pt;
+    line-height: 1.6;
+    color: #000;
+  }
+
+  .manuscript-chapter {
+    border-top: 0;
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .manuscript-chapter:first-of-type {
+    break-before: auto;
+    page-break-before: auto;
+  }
+}

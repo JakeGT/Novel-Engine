@@ -239,6 +239,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     from backend.api.v1.beta_reader import router as beta_reader_router
 
     app.include_router(beta_reader_router, prefix="/api/v1")
+    from backend.api.v1.manuscript import router as manuscript_router
+
+    app.include_router(manuscript_router, prefix="/api/v1")
     # Other assistants, with an access key (QRY-003). JSON-RPC, so not in the OpenAPI document.
     app.include_router(mcp_router)
     app.include_router(health_router)

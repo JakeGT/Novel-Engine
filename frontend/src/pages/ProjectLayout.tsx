@@ -68,6 +68,7 @@ function NavItem({
 const LATER_PAGES: { id: PageId; label: string; icon: IconName }[] = [
   { id: 'plan', label: 'Story plan', icon: 'layers' },
   { id: 'texts', label: 'Your writing', icon: 'feather' },
+  { id: 'manuscript', label: 'Manuscript', icon: 'book' },
   { id: 'revision', label: 'Edit inbox', icon: 'flag' },
   { id: 'pacing', label: 'Pacing & outline', icon: 'timeline' },
   { id: 'betareader', label: 'Beta reader', icon: 'eye' },
@@ -144,7 +145,17 @@ export function ProjectLayout() {
   // A page the author has opened once stays in their menu.
   useEffect(() => {
     const page = location.pathname.split('/')[3]
-    const pages: PageId[] = ['plan', 'texts', 'pacing', 'rules', 'timeline', 'history', 'customize', 'media']
+    const pages: PageId[] = [
+      'plan',
+      'texts',
+      'manuscript',
+      'pacing',
+      'rules',
+      'timeline',
+      'history',
+      'customize',
+      'media',
+    ]
     if ((pages as string[]).includes(page)) rememberVisit(projectId, page as PageId)
     if (page === 'what-ifs') rememberVisit(projectId, 'whatifs')
     if (page === 'revision-inbox') rememberVisit(projectId, 'revision')
@@ -157,6 +168,7 @@ export function ProjectLayout() {
     entries.items.filter((item) => item.lifecycle === 'active').length,
     { customize: (schemas.data?.length ?? 0) > 1, plan: (plan.data?.items.length ?? 0) > 0,
       texts: (texts.data?.items.length ?? 0) > 0,
+      manuscript: (texts.data?.items.length ?? 0) > 0,
       rules: (rules.data?.items.length ?? 0) > 0,
       timeline: (timeline.data?.placed.length ?? 0) + (timeline.data?.spans.length ?? 0) > 0,
       whatifs: (whatIfs.data?.items.length ?? 0) > 0 || Boolean(whatIf),
@@ -413,6 +425,11 @@ export function ProjectLayout() {
             {menu.shown('texts') && (
               <NavItem to={`${base}/texts`} icon="feather">
                 Your writing
+              </NavItem>
+            )}
+            {menu.shown('manuscript') && (
+              <NavItem to={`${base}/manuscript`} icon="book">
+                Manuscript
               </NavItem>
             )}
             {menu.shown('revision') && (

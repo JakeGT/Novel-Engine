@@ -120,8 +120,8 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
 
 ### Slice 3C-1 — Deterministic Manuscript Compiler & Five Export Formats (`WRT-006`)
 
-- [ ] **Dependency:** add `python-docx` via `uv add python-docx` (refreshing `uv.lock`) for DOCX generation; keep Markdown, EPUB 3 (`zipfile`), and LaTeX pure stdlib Python.
-- [ ] **Domain (`backend/domain/manuscript.py`):**
+- [x] **Dependency:** add `python-docx` via `uv add python-docx` (refreshing `uv.lock`) for DOCX generation; keep Markdown, EPUB 3 (`zipfile`), and LaTeX pure stdlib Python.
+- [x] **Domain (`backend/domain/manuscript.py`):**
       - Pure `CompiledManuscript` builder taking reading-order plan items + saved scene texts on the active branch:
         - Strips `@"Name"`, `[[Name]]`, and `@Name` marks cleanly to plain prose.
         - Configurable chapter grouping: `beats_as_chapters` (default when beats exist), `arcs_as_chapters`, or `scenes_as_chapters`.
@@ -132,17 +132,17 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
         - `export_docx(manuscript, preset="clean" | "shunn") -> bytes` (clean reader layout + Standard Manuscript Format: 12pt Times New Roman, double-spaced, 1-inch margins, running `SURNAME / TITLE / page` header, centered `#` breaks)
         - `export_epub(manuscript) -> bytes` (valid EPUB 3 ZIP with `mimetype` uncompressed first, `META-INF/container.xml`, `OEBPS/content.opf`, `OEBPS/nav.xhtml`, chapter XHTML5 files, and clean CSS)
         - `export_latex(manuscript, document_class="book" | "memoir") -> bytes` (full LaTeX escaping of special characters, typographic quotes/dashes, `\frontmatter`/`\mainmatter`, `\part`/`\chapter`, `\scenebreak` macro)
-- [ ] **Service & API (`backend/services/manuscript_service.py`, `backend/api/v1/manuscript.py`):**
+- [x] **Service & API (`backend/services/manuscript_service.py`, `backend/api/v1/manuscript.py`):**
       - `GET /projects/{project_id}/manuscript` — returns structured compiled scenes/chapters, TOC, word counts, and live `[TK]` markers for the active branch.
       - `POST /projects/{project_id}/manuscript/export` — streams the selected format (`markdown`, `docx`, `docx_manuscript`, `epub`, `latex`) with safe `Content-Disposition` filename sanitization and `application/octet-stream` / format MIME headers.
 
 ### Slice 3C-2 — Continuous Manuscript Reader & Export UI (`WRT-006`)
 
-- [ ] **Frontend (`ManuscriptPage.tsx` + `app.css` `@media print` book styles):**
+- [x] **Frontend (`ManuscriptPage.tsx` + `app.css` `@media print` book styles):**
       - Distraction-free serif reading view across all written scenes in reading order with collapsible Part/Chapter/Scene TOC, reading progress & word count, optional `[TK]` highlighting toggle, inline margin comments / Ripple Note creation, and per-scene **"Open in Studio"** / quick-edit controls.
       - Export modal/drawer with format selector (`Markdown`, `DOCX — Clean`, `DOCX — Standard Manuscript`, `EPUB 3`, `LaTeX (.tex)`, `Print / Save PDF`), chapter grouping rule, front matter fields, and live `[TK]` pre-flight warning banner.
       - Progressive disclosure menu entry in `ProjectLayout.tsx` + `lib/levels.ts` (shown automatically once at least 1 scene has saved prose).
-- [ ] **Tests & Gates (Wave 3C):**
+- [x] **Tests & Gates (Wave 3C):**
       - Unit tests verifying mark stripping, all 3 chapter-grouping modes, `[TK]` pre-flight refuse/strip/keep modes, DOCX XML structure (`python-docx` round-trip readback), EPUB 3 ZIP structure (`mimetype` uncompressed first, valid XML in OPF/nav/chapters), and LaTeX special-character escaping (`$ % & _ # { } ~ ^ \`).
       - Contract tests (`GET /manuscript` without CSRF, `POST /manuscript/export` for all 5 formats, What-If branch isolation, workspace/project authz).
       - Frontend Vitest + accessibility tests + bundle check (`ManuscriptPage` lazy-loaded, zero >500 kB chunks).
