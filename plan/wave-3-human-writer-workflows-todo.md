@@ -75,40 +75,40 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
 
 ### Slice 3B-1 — `[TK]` Marker Scanner & Unified Revision Ripple Inbox (`WRT-003`)
 
-- [ ] **Domain (`backend/domain/tk_markers.py`):**
+- [x] **Domain (`backend/domain/tk_markers.py`):**
       - Pure deterministic parser matching `[TK]`, `[TK: note]`, and `[[TK: note]]` with exact `(start, end)` offsets, normalized note text, and surrounding context snippet.
-- [ ] **Migration (`0072_revision_ripples_and_beta`):**
+- [x] **Migration (`0072_revision_ripples_and_beta`):**
       - Extend `inline_comments` with `comment_kind TEXT NOT NULL DEFAULT 'note' CHECK (comment_kind IN ('note', 'ripple'))`, `origin_target_kind TEXT`, and `origin_target_id TEXT`.
       - Add `beta_reader_runs` and `beta_reader_notes` tables; register new tables in `backend/adapters/canon_tables.py` and `backend/seed/tenancy.py`.
-- [ ] **API & Service (`backend/services/revision_inbox.py`, `backend/api/v1/revision_inbox.py`):**
+- [x] **API & Service (`backend/services/revision_inbox.py`, `backend/api/v1/revision_inbox.py`):**
       - `GET /projects/{project_id}/revision-inbox` returning unified reading-order items (`tk_markers`, `ripple_notes`, `open_comments`) with counts and studio jump offsets.
       - Allow creating a `ripple` comment targeting any scene/plan item/entity while tagging `origin_target_kind`/`origin_target_id` from the current scene.
-- [ ] **Frontend (`RevisionInboxPage.tsx` + quick "Drop ripple note" action in `StudioPage.tsx`):**
+- [x] **Frontend (`RevisionInboxPage.tsx` + quick "Drop ripple note" action in `StudioPage.tsx`):**
       - Filterable book-wide Revision Inbox (`All`, `[TK]`, `Ripples`, `Comments`) with jump-to-passage links and resolve toggles.
 
 ### Slice 3B-2 — Deterministic Book Pacing & Reverse-Outline View + Opt-in Plan-vs-Prose Drift (`WRT-004`)
 
-- [ ] **Domain & Service (`backend/domain/pacing.py`, `backend/services/pacing_service.py`):**
+- [x] **Domain & Service (`backend/domain/pacing.py`, `backend/services/pacing_service.py`):**
       - Zero-token aggregation over reading-order scenes: scene/beat/arc word counts, POV distribution & gap warnings (4+ consecutive scenes missing a recurring POV), dialogue share, sentence-length mean, `SceneIntent` outcome sequence, consecutive-quiet/action streak detection, Planned Summary vs. Written Summary side-by-side, `[TK]` count, and open check count.
       - Optional `check-plan-drift/1` (`ModelRole.CHECK`) job comparing written scenes against their planned `SceneIntent` and thread steps (`sets_up`/`advances`/`pays_off`), surfacing drift notes without rewriting prose.
-- [ ] **API (`backend/api/v1/pacing.py`):**
+- [x] **API (`backend/api/v1/pacing.py`):**
       - `GET /projects/{project_id}/pacing` (deterministic, zero-token)
       - `POST /projects/{project_id}/pacing/plan-drift/estimate` & `/plan-drift` (opt-in model job)
-- [ ] **Frontend (`PacingPage.tsx`):**
+- [x] **Frontend (`PacingPage.tsx`):**
       - Visual summary cards (total words, POV balance bars & gap alerts, dialogue/narration split) + interactive Reverse-Outline table comparing Plan vs. Written Reality with direct Studio links and opt-in "Check plan vs. prose drift" trigger.
 
 ### Slice 3B-3 — Spoiler-Free Simulated Beta Reader (`WRT-005`)
 
-- [ ] **Domain & Prompt (`backend/domain/beta_reader.py`, `backend/domain/prompts.py`):**
+- [x] **Domain & Prompt (`backend/domain/beta_reader.py`, `backend/domain/prompts.py`):**
       - Define built-in lenses (`general`, `genre_fan`, `skeptic`, `pacing`) + custom lens text (length-bounded).
       - Define strict `BetaSceneInput` containing **only** stripped plain prose for scene $i$ and the Beta Reader's own rolling `ReaderMentalModel` from scenes $1 \dots i-1$ (never canon facts, secrets, beliefs, rules, plan summaries, or scenes $> i$).
       - Prompts: `beta-reader-scene/1` (per-scene reading-order response + updated rolling mental model, `ModelRole.CHECK`) and `beta-reader-takeaway/1` (post-run Intent vs. Reader Takeaway comparison against `ReaderJourney` reveals & unrevealed secrets, `ModelRole.CHECK`).
-- [ ] **Service & Store (`backend/adapters/beta_reader_store.py`, `backend/services/beta_reader_service.py`, `backend/api/v1/beta_reader.py`):**
+- [x] **Service & Store (`backend/adapters/beta_reader_store.py`, `backend/services/beta_reader_service.py`, `backend/api/v1/beta_reader.py`):**
       - Cost-estimated, spend-confirmed, cancellable background job (capped at 60 written scenes like Deep Audit; partial results preserved on cancel/failure).
       - Endpoints: `POST /projects/{project_id}/beta-reader/estimate`, `POST /projects/{project_id}/beta-reader/runs`, `GET /projects/{project_id}/beta-reader/runs`, `GET /projects/{project_id}/beta-reader/runs/{run_id}` (GETs without CSRF write scope).
-- [ ] **Frontend (`BetaReaderPage.tsx` + launch trigger on `PlanPage.tsx` / `AuditPage.tsx`):**
+- [x] **Frontend (`BetaReaderPage.tsx` + launch trigger on `PlanPage.tsx` / `AuditPage.tsx`):**
       - Scope picker (whole book, arc, beat, or scene range), lens selector, upfront token estimate, live job progress, persisted report view showing **Missed Reveals**, **Telegraphed Twists**, rolling mental-model evolution, and scene-by-scene reaction notes linked to `StudioPage`.
-- [ ] **Tests & Gates (Wave 3B):**
+- [x] **Tests & Gates (Wave 3B):**
       - Explicit **spoiler-blindness unit & contract tests** proving secrets, unshown canon facts, plan notes, and future scenes never appear in any `beta-reader-scene/1` prompt payload.
       - Unit/contract tests for `[TK]` offsets, Ripple Note cross-links, deterministic pacing & POV gap detection, migration `0072` downgrade/upgrade, prompt snapshots, and Vitest + accessibility tests.
 

@@ -642,6 +642,59 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "prompt_text": "Aria standing on the lantern quay at dusk",
         },
     },
+    "check-plan-drift": {
+        "one scene diverging from plan": {
+            "scene_blocks": [
+                "Scene 1 (plan_id=pln_1): The quay at dusk\n"
+                "POV: Mara Voss\n"
+                "Planned summary: Mara hides the harbor ledger before Tobin arrives.\n"
+                "Planned intent: Mara Voss wants: Hide the ledger. In the way: Tobin's watch. "
+                "How it ends: they get it, but with a cost or a new complication.\n"
+                "Written prose excerpt:\nMara handed the ledger straight to Tobin without a word."
+            ],
+        },
+    },
+    "beta-reader-scene": {
+        "scene 2 with prior mental model": {
+            "scene_input": __import__(
+                "backend.domain.beta_reader", fromlist=["BetaSceneInput"]
+            ).BetaSceneInput(
+                scene_number=2,
+                scene_title="The salt cellar",
+                plain_prose="Mara bolted the door and checked the brass key twice.",
+                prior_mental_model=__import__(
+                    "backend.domain.beta_reader", fromlist=["ReaderMentalModel"]
+                ).ReaderMentalModel(
+                    known_characters=["Mara Voss"],
+                    believed_facts=["Mara arrived at the quay at dusk."],
+                    open_questions=["Why is Mara hiding?"],
+                    suspected_twists=[],
+                    emotional_state="Tense and curious.",
+                ),
+            ),
+            "lens": __import__(
+                "backend.domain.beta_reader", fromlist=["BetaLens"]
+            ).BetaLens.SKEPTIC,
+            "custom_lens": "",
+        },
+    },
+    "beta-reader-takeaway": {
+        "one reveal and one secret": {
+            "intended_reveals": ["Scene 1 (The quay) [main reveal]: Mara holds the ledger"],
+            "unrevealed_secrets": ["Tobin works for the harbor magistrate"],
+            "final_mental_model": __import__(
+                "backend.domain.beta_reader", fromlist=["ReaderMentalModel"]
+            ).ReaderMentalModel(
+                known_characters=["Mara Voss", "Tobin"],
+                believed_facts=["Mara is nervous around Tobin."],
+                open_questions=["What is in the satchel?"],
+                suspected_twists=["Tobin might be spying for the magistrate."],
+                emotional_state="Suspicious.",
+            ),
+            "scene_predictions": ["Scene 2: Tobin is working for the magistrate."],
+            "confusion_points": ["Scene 1: Unclear what Mara was carrying."],
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [

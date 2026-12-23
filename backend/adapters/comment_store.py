@@ -10,6 +10,7 @@ from sqlalchemy import text
 from backend.core.database import session_scope
 from backend.domain.comments import (
     CommentAuthorKind,
+    CommentKind,
     CommentReply,
     CommentStatus,
     CommentTargetKind,
@@ -22,7 +23,8 @@ from backend.domain.patches import TextAnchor
 _COMMENT_COLS = (
     "workspace_id, project_id, id, branch_id, target_kind, target_id, target_field, "
     "version_id, anchor_start, anchor_end, quote, prefix, suffix, author_kind, "
-    "author_user_id, body, status, source_finding_id, created_at, updated_at"
+    "author_user_id, body, status, source_finding_id, comment_kind, origin_target_kind, "
+    "origin_target_id, created_at, updated_at"
 )
 _REPLY_COLS = (
     "workspace_id, project_id, id, comment_id, author_kind, author_user_id, body, "
@@ -57,8 +59,11 @@ def _row_comment(r: Any) -> InlineComment:
         body=r[15],
         status=CommentStatus(r[16]),
         source_finding_id=r[17],
-        created_at=r[18],
-        updated_at=r[19],
+        comment_kind=CommentKind(r[18] or "note"),
+        origin_target_kind=CommentTargetKind(r[19]) if r[19] else None,
+        origin_target_id=r[20],
+        created_at=r[21],
+        updated_at=r[22],
     )
 
 
@@ -117,16 +122,19 @@ class PostgresCommentStore:
                         workspace_id, project_id, id, branch_id, target_kind, target_id,
                         target_field, version_id, anchor_start, anchor_end, quote, prefix,
                         suffix, author_kind, author_user_id, body, status, source_finding_id,
-                        created_at, updated_at
+                        comment_kind, origin_target_kind, origin_target_id, created_at, updated_at
                     ) VALUES (
                         :workspace_id, :project_id, :id, :branch_id, :target_kind, :target_id,
                         :target_field, :version_id, :anchor_start, :anchor_end, :quote, :prefix,
                         :suffix, :author_kind, :author_user_id, :body, :status, :source_finding_id,
-                        :created_at, :updated_at
+                        :comment_kind, :origin_target_kind, :origin_target_id, :created_at, :updated_at
                     )
                     ON CONFLICT (workspace_id, project_id, id) DO UPDATE SET
                         body = EXCLUDED.body,
                         status = EXCLUDED.status,
+                        comment_kind = EXCLUDED.comment_kind,
+                        origin_target_kind = EXCLUDED.origin_target_kind,
+                        origin_target_id = EXCLUDED.origin_target_id,
                         updated_at = EXCLUDED.updated_at
                     """
                 ),
@@ -149,6 +157,11 @@ class PostgresCommentStore:
                     "body": comment.body,
                     "status": comment.status.value,
                     "source_finding_id": comment.source_finding_id,
+                    "comment_kind": comment.comment_kind.value,
+                    "origin_target_kind": (
+                        comment.origin_target_kind.value if comment.origin_target_kind else None
+                    ),
+                    "origin_target_id": comment.origin_target_id,
                     "created_at": comment.created_at,
                     "updated_at": comment.updated_at,
                 },

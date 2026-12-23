@@ -12,6 +12,7 @@ from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_container
 from backend.container import Container
 from backend.domain.comments import (
+    CommentKind,
     CommentReply,
     CommentStatus,
     CommentTargetKind,
@@ -70,6 +71,9 @@ class InlineCommentModel(BaseModel):
     body: str
     status: str
     source_finding_id: str | None = None
+    comment_kind: str = "note"
+    origin_target_kind: str | None = None
+    origin_target_id: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -97,6 +101,9 @@ class CreateCommentRequest(BaseModel):
     start: int | None = Field(default=None, ge=0)
     end: int | None = Field(default=None, ge=0)
     quote: str = Field(default="", max_length=4000)
+    comment_kind: CommentKind = CommentKind.NOTE
+    origin_target_kind: CommentTargetKind | None = None
+    origin_target_id: str | None = Field(default=None, max_length=200)
 
 
 class ReplyCommentRequest(BaseModel):
@@ -133,6 +140,9 @@ def _comment_model(c: InlineComment) -> InlineCommentModel:
         body=c.body,
         status=c.status.value,
         source_finding_id=c.source_finding_id,
+        comment_kind=c.comment_kind.value,
+        origin_target_kind=c.origin_target_kind.value if c.origin_target_kind else None,
+        origin_target_id=c.origin_target_id,
         created_at=c.created_at,
         updated_at=c.updated_at,
     )
@@ -236,6 +246,9 @@ async def create_comment(
         start=body.start,
         end=body.end,
         quote=body.quote,
+        comment_kind=body.comment_kind,
+        origin_target_kind=body.origin_target_kind,
+        origin_target_id=body.origin_target_id,
     )
     return _comment_model(comment)
 

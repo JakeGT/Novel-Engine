@@ -164,6 +164,17 @@ export type VoiceAuditionResponse = Schemas['AuditionResponse']
 export type SceneBeat = Schemas['SceneBeatModel']
 export type SceneBeatSheet = Schemas['SceneBeatSheetModel']
 export type PolishVoicesResponse = Schemas['PolishVoicesResponse']
+export type RevisionInbox = Schemas['RevisionInboxResponse']
+export type TkInboxItem = Schemas['TkInboxItemModel']
+export type CommentInboxItem = Schemas['CommentInboxItemModel']
+export type BookPacing = Schemas['BookPacingResponse']
+export type PlanDriftEstimate = Schemas['PlanDriftEstimateResponse']
+export type PlanDriftReport = Schemas['PlanDriftResponse']
+export type BetaLens = Schemas['BetaLens']
+export type BetaReaderEstimate = Schemas['BetaReaderEstimateResponse']
+export type BetaReaderRun = Schemas['BetaReaderRunModel']
+export type BetaReaderNote = Schemas['BetaReaderNoteModel']
+export type BetaReaderDetail = Schemas['BetaReaderDetailResponse']
 export type AgentRunSummary = Schemas['AgentRunModel']
 export type AgentRunEvent = Schemas['AgentRunEventModel']
 export type AgentRunDetail = Schemas['AgentRunDetailModel']
@@ -1312,6 +1323,24 @@ export const api = {
     ),
   polishSceneVoices: (scope: Scope, planId: string) =>
     send<PolishVoicesResponse>(scope, 'POST', `/plan/${id(planId)}/studio/polish-voices`),
+  /** Book-wide Revision Inbox, Pacing & Reverse Outline, and Spoiler-Free Beta Reader (ADR-031). */
+  revisionInbox: (
+    scope: Scope,
+    params: { status?: 'open' | 'resolved' | 'all'; kind?: 'all' | 'tk' | 'ripple' | 'comment' } = {},
+  ) => get<RevisionInbox>(scope, '/revision-inbox', params),
+  bookPacing: (scope: Scope) => get<BookPacing>(scope, '/pacing'),
+  estimatePlanDrift: (scope: Scope, body: { plan_ids?: string[] | null } = {}) =>
+    send<PlanDriftEstimate>(scope, 'POST', '/pacing/plan-drift/estimate', body),
+  runPlanDrift: (scope: Scope, body: { plan_ids?: string[] | null } = {}) =>
+    send<PlanDriftReport>(scope, 'POST', '/pacing/plan-drift', body),
+  estimateBetaReader: (scope: Scope, body: Schemas['BetaReaderRequest']) =>
+    send<BetaReaderEstimate>(scope, 'POST', '/beta-reader/estimate', body),
+  startBetaReaderRun: (scope: Scope, body: Schemas['BetaReaderRequest']) =>
+    send<Schemas['BetaReaderStartResponse']>(scope, 'POST', '/beta-reader/runs', body),
+  listBetaReaderRuns: (scope: Scope, limit = 30) =>
+    get<Schemas['BetaReaderRunListResponse']>(scope, '/beta-reader/runs', { limit }),
+  getBetaReaderRun: (scope: Scope, runId: string) =>
+    get<BetaReaderDetail>(scope, `/beta-reader/runs/${id(runId)}`),
   /** Canon-grounded visual drafts and workspace GPU settings (ADR-028). */
   getWorkspaceGpuEndpoint: (workspaceId: string) =>
     request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {
@@ -1472,8 +1501,11 @@ export const api = {
       target_id: targetId,
       include_findings: includeFindings,
     }),
-  createComment: (scope: Scope, body: Schemas['CreateCommentRequest']) =>
-    send<InlineComment>(scope, 'POST', '/comments', body),
+  createComment: (
+    scope: Scope,
+    body: Omit<Schemas['CreateCommentRequest'], 'comment_kind' | 'quote' | 'target_field'> &
+      Partial<Pick<Schemas['CreateCommentRequest'], 'comment_kind' | 'quote' | 'target_field'>>,
+  ) => send<InlineComment>(scope, 'POST', '/comments', body),
   replyComment: (scope: Scope, commentId: string, body: string) =>
     send<CommentReply>(scope, 'POST', `/comments/${id(commentId)}/reply`, { body }),
   askComment: (scope: Scope, commentId: string, mode: 'reply' | 'patch' | 'story_change', confirmedTokens?: number) =>

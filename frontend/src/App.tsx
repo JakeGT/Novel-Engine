@@ -11,6 +11,7 @@ import { ProjectLayout } from './pages/ProjectLayout'
 
 const AssistantPage = lazy(() => import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })))
 const AuditPage = lazy(() => import('./pages/AuditPage').then((m) => ({ default: m.AuditPage })))
+const BetaReaderPage = lazy(() => import('./pages/BetaReaderPage').then((m) => ({ default: m.BetaReaderPage })))
 const BiblePage = lazy(() => import('./pages/BiblePage').then((m) => ({ default: m.BiblePage })))
 const CustomizePage = lazy(() => import('./pages/CustomizePage').then((m) => ({ default: m.CustomizePage })))
 const EntryPage = lazy(() => import('./pages/EntryPage').then((m) => ({ default: m.EntryPage })))
@@ -20,6 +21,7 @@ const KeptPage = lazy(() => import('./pages/KeptPage').then((m) => ({ default: m
 const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })))
 const NamesPage = lazy(() => import('./pages/NamesPage').then((m) => ({ default: m.NamesPage })))
 const Overview = lazy(() => import('./pages/Overview').then((m) => ({ default: m.Overview })))
+const PacingPage = lazy(() => import('./pages/PacingPage').then((m) => ({ default: m.PacingPage })))
 const PeoplePage = lazy(() => import('./pages/PeoplePage').then((m) => ({ default: m.PeoplePage })))
 const PicturePage = lazy(() => import('./pages/PicturePage').then((m) => ({ default: m.PicturePage })))
 const PlanPage = lazy(() => import('./pages/PlanPage').then((m) => ({ default: m.PlanPage })))
@@ -27,6 +29,9 @@ const PremisePage = lazy(() => import('./pages/PremisePage').then((m) => ({ defa
 const ReaderGuidePage = lazy(() => import('./pages/ReaderGuidePage').then((m) => ({ default: m.ReaderGuidePage })))
 const ReviewDetail = lazy(() => import('./pages/ReviewDetail').then((m) => ({ default: m.ReviewDetail })))
 const ReviewQueue = lazy(() => import('./pages/ReviewQueue').then((m) => ({ default: m.ReviewQueue })))
+const RevisionInboxPage = lazy(() =>
+  import('./pages/RevisionInboxPage').then((m) => ({ default: m.RevisionInboxPage })),
+)
 const RulesPage = lazy(() => import('./pages/RulesPage').then((m) => ({ default: m.RulesPage })))
 const SitePage = lazy(() => import('./pages/SitePage').then((m) => ({ default: m.SitePage })))
 const StoryViewsPage = lazy(() => import('./pages/StoryViewsPage').then((m) => ({ default: m.StoryViewsPage })))
@@ -73,6 +78,9 @@ export default function App() {
                 <Route path="premise" element={<PremisePage />} />
                 <Route path="plan/:planId/write" element={<StudioPage />} />
                 <Route path="plan/:planId/guide" element={<ReaderGuidePage />} />
+                <Route path="revision-inbox" element={<RevisionInboxPage />} />
+                <Route path="pacing" element={<PacingPage />} />
+                <Route path="beta-reader" element={<BetaReaderPage />} />
                 <Route path="audits/:jobId" element={<AuditPage />} />
                 <Route path="rules" element={<RulesPage />} />
                 <Route path="timeline" element={<TimelinePage />} />

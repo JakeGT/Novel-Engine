@@ -30,6 +30,9 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     "project_research_settings",
     # Per-project AI role overrides (ADR-029).
     "project_ai_role_routes",
+    # Simulated Beta Reader runs and scene-by-scene notes (ADR-031, WRT-005).
+    "beta_reader_notes",
+    "beta_reader_runs",
     # Per-character voice profiles, speech samples, and scene beat sheets (ADR-031).
     "scene_beat_sheets",
     "character_voice_samples",

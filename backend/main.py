@@ -230,6 +230,15 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     from backend.api.v1.character_voices import router as character_voices_router
 
     app.include_router(character_voices_router, prefix="/api/v1")
+    from backend.api.v1.revision_inbox import router as revision_inbox_router
+
+    app.include_router(revision_inbox_router, prefix="/api/v1")
+    from backend.api.v1.pacing import router as pacing_router
+
+    app.include_router(pacing_router, prefix="/api/v1")
+    from backend.api.v1.beta_reader import router as beta_reader_router
+
+    app.include_router(beta_reader_router, prefix="/api/v1")
     # Other assistants, with an access key (QRY-003). JSON-RPC, so not in the OpenAPI document.
     app.include_router(mcp_router)
     app.include_router(health_router)
