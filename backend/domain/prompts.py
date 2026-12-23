@@ -541,6 +541,22 @@ _SPECS = (
         role=ModelRole.CHECK,
     ),
     PromptSpec(
+        "world-research-dossier",
+        1,
+        "Synthesizes open geographic/encyclopedic data, web excerpts, and manual excerpts into a cited World Dossier with Parallelism Dial adaptation (ADR-032, WLD-001).",
+        "backend.domain.world_research:world_research_dossier_messages",
+        "backend.domain.world_research:SynthesizedWorldDossier",
+        role=ModelRole.AGENT,
+    ),
+    PromptSpec(
+        "world-research-anachronism",
+        1,
+        "Checks a real-world grounded scene for geography, travel-time, or historical anachronisms against a saved World Dossier (ADR-032, WLD-001).",
+        "backend.domain.world_research:world_research_anachronism_messages",
+        "backend.domain.world_research:AnachronismCheckReport",
+        role=ModelRole.CHECK,
+    ),
+    PromptSpec(
         "reply-as-json",
         1,
         "Added to any shaped request for a model that cannot be held to a shape itself.",

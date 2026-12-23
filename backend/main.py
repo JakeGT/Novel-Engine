@@ -242,6 +242,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     from backend.api.v1.manuscript import router as manuscript_router
 
     app.include_router(manuscript_router, prefix="/api/v1")
+    from backend.api.v1.world_research import router as world_research_router
+
+    app.include_router(world_research_router, prefix="/api/v1")
     # Other assistants, with an access key (QRY-003). JSON-RPC, so not in the OpenAPI document.
     app.include_router(mcp_router)
     app.include_router(health_router)

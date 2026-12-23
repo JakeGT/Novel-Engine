@@ -1,6 +1,6 @@
 # ADR-032: Real-World Research & Parallel Worldbuilding
 
-- **Status:** Accepted (planned — not yet implemented)
+- **Status:** Implemented (2026-12-23, Wave 3D; tested against deterministic fakes — live Nominatim/Overpass/Wikipedia/BYOK rehearsal deferred)
 - **Date:** 2026-12-23
 - **Backlog:** `WLD-001`
 - **Builds on:** ADR-014 (review gate), ADR-017 (assistant-first experience), ADR-020 (story time & `HowLong` distances), ADR-026 (Archive v5/v6), ADR-027 (opt-in web research & `VIA_WEB` provenance), ADR-028 (visual styles & image drafts), ADR-029 (five-role model routing), ADR-031 (Wave 3 roadmap)

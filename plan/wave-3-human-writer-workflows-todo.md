@@ -155,28 +155,28 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
 
 ### Slice 3D-1 — Open-Data & Multi-Source Research Adapters + Effort Slider (`WLD-001`)
 
-- [ ] **Domain (`backend/domain/world_research.py`):**
+- [x] **Domain (`backend/domain/world_research.py`):**
       - Define `ParallelismMode` (`real_world`, `fictional_parallel`, `loose_inspiration`), `ResearchEffort` (`quick`, `standard`, `deep`), `SourceReliabilityTier` (`gazetteer`, `historical`, `local_lore`), `WorldDossier`, `DossierPlace`, `DossierFaction`, `DossierEvent`, `DossierDistance`, `DossierCultureNote`, `DossierCitation`, and `WorldParallelMapping` (`canon_entity_id`, `real_world_name`, `real_world_kind`, `osm_id`, `wikidata_id`, `lat`, `lon`, `norm_x`, `norm_y`, `adaptation_notes`).
       - Pure coordinate normalization (`normalize_coordinates` with optional deterministic rotation/jitter for `fictional_parallel`) and haversine/travel-time estimator (`estimate_travel_duration` for walking, coach, rail, car) seeding `HowLong` canon assertions.
       - Pure privacy guard verifying drill-down queries translate fictional entity names back to `real_world_name` while stripping canon secrets and passing `validate_research_query`.
-- [ ] **Adapters (`backend/adapters/world_open_data.py`):**
+- [x] **Adapters (`backend/adapters/world_open_data.py`):**
       - Hermetic-fakeable `WorldOpenDataPort` implementing SSRF-guarded, byte-capped, polite-UA adapters for **Wikipedia / Wikidata** (city/district history, civic institutions, landmarks) and **OpenStreetMap Nominatim / Overpass** (neighborhood topology, rivers, landmarks, coordinates).
       - Effort-tier orchestration: `quick` (open data only), `standard` (+ BYOK web search over heritage archives, local news, blogs & indexed public forums), `deep` (+ multi-hop neighborhood/era drill-down + public forum/subreddit local-flavor distillation), plus manual pasted/uploaded excerpt intake for login-walled sources (e.g., Facebook groups).
-- [ ] **Migration (`0073_world_research_dossiers`):**
+- [x] **Migration (`0073_world_research_dossiers`):**
       - Add `world_research_dossiers` and `world_parallel_mappings` tables (scoped by `workspace_id`, `project_id`, `branch_id`).
       - Register both tables in `backend/adapters/canon_tables.py` and `backend/seed/tenancy.py`, and extend **Archive Format v6** to export/restore both tables cleanly.
 
 ### Slice 3D-2 — Guided Dossier Builder, `VIA_WEB` Seed, Mapping Ledger & Visual Tie-In (`WLD-001`)
 
-- [ ] **Prompts (`backend/domain/prompts.py` + snapshots):**
+- [x] **Prompts (`backend/domain/prompts.py` + snapshots):**
       - Register `world-research-dossier/1` (`ModelRole.AGENT`/`ModelRole.EXTRACT`) for structured dossier synthesis & genre/era parallelization, and `world-research-anachronism/1` (`ModelRole.CHECK`) for optional `real_world` geography/anachronism checks.
-- [ ] **Service & API (`backend/services/world_research_service.py`, `backend/api/v1/world_research.py`):**
+- [x] **Service & API (`backend/services/world_research_service.py`, `backend/api/v1/world_research.py`):**
       - Cost-estimated, spend-confirmed, cancellable background job running `quick`/`standard`/`deep` world research for initial bootstrap OR drill-down on an existing mapped fictional entity.
       - Endpoints: `POST /projects/{project_id}/world-research/estimate`, `POST /projects/{project_id}/world-research/dossiers` (start job), `GET /projects/{project_id}/world-research/dossiers`, `GET` / `PATCH` / `DELETE /projects/{project_id}/world-research/dossiers/{dossier_id}` (edit Real↔Fictional mappings, prune items, attach manual excerpts), `POST /projects/{project_id}/world-research/dossiers/{dossier_id}/seed-review` (emits batched `VIA_WEB` review proposal + `ResearchNote`s + `world_parallel_mappings`), `POST /projects/{project_id}/world-research/dossiers/{dossier_id}/seed-visuals` (creates `VisualStyle` cues & canon-grounded image draft prompts), and `GET /projects/{project_id}/world-research/parallel-map`.
       - Enforce strict drafting leak guard: `ContextService` excludes `world_parallel_mappings` in `fictional_parallel` and `loose_inspiration` modes.
-- [ ] **Frontend (`WorldResearchPage.tsx` + schematic SVG district/route map):**
+- [x] **Frontend (`WorldResearchPage.tsx` + schematic SVG district/route map):**
       - Guided Parallel World Builder UI with anchor search, era/genre brief, Parallelism Dial, 3-tier Effort Slider, manual excerpt paste drawer, cited Dossier editor (grouped by reliability tier), interactive vector schematic map of districts & `HowLong` routes, **"Send to Review"**, and **"Seed Visual References"**.
-- [ ] **Tests & Gates (Wave 3D):**
+- [x] **Tests & Gates (Wave 3D):**
       - Unit, contract, migration `0073`, Archive v6 round-trip, prompt snapshot, and Vitest + accessibility tests, including explicit privacy/leak tests proving real-world names stay out of `fictional_parallel` drafting context, drill-down queries never leak canon secrets, and `VIA_WEB` proposals never auto-commit under delegation.
 
 **Wave 3D Acceptance:** Authors can research a real place (such as Exeter or Bristol) with a 3-tier Effort Slider across open data, web/public forums, and pasted excerpts, curate a cited World Dossier with a Parallelism Dial, inspect a schematic district/route map, seed `VisualStyle` references, and send a `VIA_WEB` review-gated world batch to canon backed by a leak-proof Real↔Fictional Mapping Ledger.

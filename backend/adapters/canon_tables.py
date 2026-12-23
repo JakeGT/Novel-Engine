@@ -25,6 +25,9 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     "inline_patches",
     "comment_replies",
     "inline_comments",
+    # Real-world research dossiers and parallel worldbuilding mappings (ADR-032, WLD-001).
+    "world_parallel_mappings",
+    "world_research_dossiers",
     # Opt-in web research settings and cited notes (ADR-027).
     "research_notes",
     "project_research_settings",

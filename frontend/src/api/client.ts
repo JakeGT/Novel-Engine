@@ -1379,6 +1379,65 @@ export const api = {
       filename: match?.[1] ?? 'manuscript',
     }
   },
+  /** Real-world research & parallel worldbuilding (ADR-032, WLD-001). */
+  getProjectResearchEnabled: (scope: Scope) =>
+    get<Schemas['ProjectResearchToggleModel']>(scope, '/research/settings'),
+  setProjectResearchEnabled: (scope: Scope, enabled: boolean) =>
+    send<Schemas['ProjectResearchToggleModel']>(scope, 'PUT', '/research/settings', { enabled }),
+  estimateWorldResearch: (scope: Scope, body: Partial<Schemas['EstimateDossierRequest']>) =>
+    send<Schemas['EstimateDossierModel']>(scope, 'POST', '/world-research/estimate', body),
+  startWorldDossier: (scope: Scope, body: Partial<Schemas['StartDossierRequest']>) =>
+    send<Schemas['StartDossierResponse']>(scope, 'POST', '/world-research/dossiers', body),
+  listWorldDossiers: (scope: Scope, limit = 50) =>
+    get<Schemas['WorldDossierListModel']>(scope, '/world-research/dossiers', { limit }),
+  getWorldDossier: (scope: Scope, dossierId: string) =>
+    get<Schemas['WorldDossierModel']>(scope, `/world-research/dossiers/${id(dossierId)}`),
+  updateWorldDossier: (
+    scope: Scope,
+    dossierId: string,
+    body: Partial<Schemas['UpdateDossierRequest']>,
+  ) => send<Schemas['WorldDossierModel']>(scope, 'PATCH', `/world-research/dossiers/${id(dossierId)}`, body),
+  deleteWorldDossier: (scope: Scope, dossierId: string) =>
+    send<void>(scope, 'DELETE', `/world-research/dossiers/${id(dossierId)}`),
+  seedWorldDossierToReview: (
+    scope: Scope,
+    dossierId: string,
+    body: { include_events?: boolean; include_distances?: boolean } = {},
+  ) =>
+    send<Schemas['SeedReviewResponse']>(
+      scope,
+      'POST',
+      `/world-research/dossiers/${id(dossierId)}/seed-review`,
+      body,
+    ),
+  seedWorldDossierVisuals: (
+    scope: Scope,
+    dossierId: string,
+    body: { theme_id?: Schemas['ThemeId'] | null } = {},
+  ) =>
+    send<Schemas['SeedVisualsResponse']>(
+      scope,
+      'POST',
+      `/world-research/dossiers/${id(dossierId)}/seed-visuals`,
+      body,
+    ),
+  checkWorldAnachronisms: (
+    scope: Scope,
+    dossierId: string,
+    body: { plan_id?: string | null; text?: string | null },
+  ) =>
+    send<Schemas['AnachronismReportModel']>(
+      scope,
+      'POST',
+      `/world-research/dossiers/${id(dossierId)}/check-anachronisms`,
+      body,
+    ),
+  listParallelMap: (scope: Scope, dossierId?: string) =>
+    get<Schemas['ParallelMapListModel']>(
+      scope,
+      '/world-research/parallel-map',
+      dossierId ? { dossier_id: dossierId } : undefined,
+    ),
   /** Canon-grounded visual drafts and workspace GPU settings (ADR-028). */
   getWorkspaceGpuEndpoint: (workspaceId: string) =>
     request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {

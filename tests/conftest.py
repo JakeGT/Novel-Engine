@@ -900,6 +900,36 @@ def _build_fake_container(settings, tmp_path):
         tenancy=container.tenancy_service,
         local_mode=not container.settings.is_hosted,
     )
+    from backend.adapters.world_open_data import FakeWorldOpenDataAdapter
+    from backend.adapters.world_research_store import InMemoryWorldResearchStore
+    from backend.services.world_research_service import WorldResearchService
+
+    container.world_open_data = FakeWorldOpenDataAdapter()
+    container.world_research_store = InMemoryWorldResearchStore()
+    container.world_research_service = WorldResearchService(
+        store=container.world_research_store,
+        open_data=container.world_open_data,
+        research=container.research_service,
+        reader=container.canon_repository,
+        journal=container.journal,
+        mutations=container.mutation_service,
+        runner=container.job_runner,
+        ai=container.ai,
+        story_time=container.story_time_service,
+        visuals=container.visual_service,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        settings=container.settings,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        controls=container.assistant_settings,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=container.settings.AI_MODEL,
+        local_mode=not container.settings.is_hosted,
+    )
+    container.world_research_service.register_jobs()
+    container.archive_service.world_research_store = container.world_research_store
     return container
 
 
