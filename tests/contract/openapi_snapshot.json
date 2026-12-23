@@ -10156,6 +10156,90 @@
         "title": "Exceptions",
         "type": "object"
       },
+      "ExportManuscriptRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "author_name": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Author Name",
+            "type": "string"
+          },
+          "epigraph": {
+            "default": "",
+            "maxLength": 800,
+            "title": "Epigraph",
+            "type": "string"
+          },
+          "format": {
+            "default": "markdown",
+            "enum": [
+              "markdown",
+              "docx",
+              "docx_manuscript",
+              "epub",
+              "latex"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "grouping": {
+            "default": "beats_as_chapters",
+            "enum": [
+              "beats_as_chapters",
+              "arcs_as_chapters",
+              "scenes_as_chapters"
+            ],
+            "title": "Grouping",
+            "type": "string"
+          },
+          "latex_class": {
+            "default": "book",
+            "enum": [
+              "book",
+              "memoir"
+            ],
+            "title": "Latex Class",
+            "type": "string"
+          },
+          "scene_break": {
+            "default": "* * *",
+            "maxLength": 12,
+            "title": "Scene Break",
+            "type": "string"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "tk_mode": {
+            "default": "keep",
+            "enum": [
+              "keep",
+              "strip",
+              "refuse_if_present"
+            ],
+            "title": "Tk Mode",
+            "type": "string"
+          }
+        },
+        "title": "ExportManuscriptRequest",
+        "type": "object"
+      },
       "FactKnowledgeModel": {
         "properties": {
           "everyone": {
@@ -13024,6 +13108,263 @@
         ],
         "title": "LoraScopeKind",
         "type": "string"
+      },
+      "ManuscriptChapterModel": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "part_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Title"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/ManuscriptSceneModel"
+            },
+            "title": "Scenes",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "words"
+        ],
+        "title": "ManuscriptChapterModel",
+        "type": "object"
+      },
+      "ManuscriptResponse": {
+        "properties": {
+          "author_name": {
+            "default": "",
+            "title": "Author Name",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ManuscriptChapterModel"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "grouping": {
+            "enum": [
+              "beats_as_chapters",
+              "arcs_as_chapters",
+              "scenes_as_chapters"
+            ],
+            "title": "Grouping",
+            "type": "string"
+          },
+          "scene_break": {
+            "title": "Scene Break",
+            "type": "string"
+          },
+          "subtitle": {
+            "default": "",
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tk_count": {
+            "title": "Tk Count",
+            "type": "integer"
+          },
+          "total_scenes": {
+            "title": "Total Scenes",
+            "type": "integer"
+          },
+          "total_words": {
+            "title": "Total Words",
+            "type": "integer"
+          },
+          "written_scenes": {
+            "title": "Written Scenes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "grouping",
+          "scene_break",
+          "total_scenes",
+          "written_scenes",
+          "total_words",
+          "tk_count"
+        ],
+        "title": "ManuscriptResponse",
+        "type": "object"
+      },
+      "ManuscriptSceneModel": {
+        "properties": {
+          "arc_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arc Title"
+          },
+          "beat_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beat Title"
+          },
+          "paragraphs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paragraphs",
+            "type": "array"
+          },
+          "plain_prose": {
+            "title": "Plain Prose",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "pov_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Name"
+          },
+          "scene_number": {
+            "title": "Scene Number",
+            "type": "integer"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tk_markers": {
+            "items": {
+              "$ref": "#/components/schemas/ManuscriptTkModel"
+            },
+            "title": "Tk Markers",
+            "type": "array"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          },
+          "words": {
+            "title": "Words",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_id",
+          "scene_number",
+          "title",
+          "plain_prose",
+          "words"
+        ],
+        "title": "ManuscriptSceneModel",
+        "type": "object"
+      },
+      "ManuscriptTkModel": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "line_number": {
+            "title": "Line Number",
+            "type": "integer"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "raw": {
+            "title": "Raw",
+            "type": "string"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "line_number",
+          "raw",
+          "note",
+          "snippet"
+        ],
+        "title": "ManuscriptTkModel",
+        "type": "object"
       },
       "MembershipModel": {
         "properties": {
@@ -41077,6 +41418,125 @@
         "summary": "Get Lora Validation Grid",
         "tags": [
           "loras"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/manuscript": {
+      "get": {
+        "operationId": "get_manuscript_api_v1_projects__project_id__manuscript_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grouping",
+            "required": false,
+            "schema": {
+              "default": "beats_as_chapters",
+              "enum": [
+                "beats_as_chapters",
+                "arcs_as_chapters",
+                "scenes_as_chapters"
+              ],
+              "title": "Grouping",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scene_break",
+            "required": false,
+            "schema": {
+              "default": "* * *",
+              "maxLength": 12,
+              "title": "Scene Break",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManuscriptResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Manuscript",
+        "tags": [
+          "manuscript"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/manuscript/export": {
+      "post": {
+        "operationId": "export_manuscript_api_v1_projects__project_id__manuscript_export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportManuscriptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/octet-stream": {}
+            },
+            "description": "Compiled manuscript download in Markdown, DOCX, EPUB 3, or LaTeX"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Manuscript",
+        "tags": [
+          "manuscript"
         ]
       }
     },

@@ -23,6 +23,7 @@ dependencies = [
   "psycopg[binary]>=3.1",
   "pydantic>=2.6.0",
   "pydantic-settings>=2.1.0",
+  "python-docx>=1.2.0",
   "python-dotenv>=1.0.0",
   "sentry-sdk[fastapi]>=2.0",
   "sqlalchemy[asyncio]>=2.0",

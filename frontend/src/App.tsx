@@ -18,6 +18,9 @@ const EntryPage = lazy(() => import('./pages/EntryPage').then((m) => ({ default:
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })))
 const InvitePage = lazy(() => import('./pages/InvitePage').then((m) => ({ default: m.InvitePage })))
 const KeptPage = lazy(() => import('./pages/KeptPage').then((m) => ({ default: m.KeptPage })))
+const ManuscriptPage = lazy(() =>
+  import('./pages/ManuscriptPage').then((m) => ({ default: m.ManuscriptPage })),
+)
 const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })))
 const NamesPage = lazy(() => import('./pages/NamesPage').then((m) => ({ default: m.NamesPage })))
 const Overview = lazy(() => import('./pages/Overview').then((m) => ({ default: m.Overview })))
@@ -81,6 +84,7 @@ export default function App() {
                 <Route path="revision-inbox" element={<RevisionInboxPage />} />
                 <Route path="pacing" element={<PacingPage />} />
                 <Route path="beta-reader" element={<BetaReaderPage />} />
+                <Route path="manuscript" element={<ManuscriptPage />} />
                 <Route path="audits/:jobId" element={<AuditPage />} />
                 <Route path="rules" element={<RulesPage />} />
                 <Route path="timeline" element={<TimelinePage />} />

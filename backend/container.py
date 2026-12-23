@@ -189,6 +189,7 @@ class Container:
     pacing_service: Any = None
     beta_reader_store: Any = None
     beta_reader_service: Any = None
+    manuscript_service: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1238,4 +1239,14 @@ def build_container(settings: Settings | None = None) -> Container:
         local_mode=not resolved.is_hosted,
     )
     container.beta_reader_service.register_jobs()
+    from backend.services.manuscript_service import ManuscriptService
+
+    container.manuscript_service = ManuscriptService(
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        tenancy=container.tenancy_service,
+        local_mode=not resolved.is_hosted,
+    )
     return container

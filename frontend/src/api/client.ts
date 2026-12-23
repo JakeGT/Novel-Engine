@@ -175,6 +175,8 @@ export type BetaReaderEstimate = Schemas['BetaReaderEstimateResponse']
 export type BetaReaderRun = Schemas['BetaReaderRunModel']
 export type BetaReaderNote = Schemas['BetaReaderNoteModel']
 export type BetaReaderDetail = Schemas['BetaReaderDetailResponse']
+export type ManuscriptData = Schemas['ManuscriptResponse']
+export type ManuscriptExportRequest = Schemas['ExportManuscriptRequest']
 export type AgentRunSummary = Schemas['AgentRunModel']
 export type AgentRunEvent = Schemas['AgentRunEventModel']
 export type AgentRunDetail = Schemas['AgentRunDetailModel']
@@ -1341,6 +1343,42 @@ export const api = {
     get<Schemas['BetaReaderRunListResponse']>(scope, '/beta-reader/runs', { limit }),
   getBetaReaderRun: (scope: Scope, runId: string) =>
     get<BetaReaderDetail>(scope, `/beta-reader/runs/${id(runId)}`),
+  /** Continuous Manuscript Reader & multi-format book export (ADR-031, WRT-006). */
+  manuscript: (
+    scope: Scope,
+    params: { grouping?: 'beats_as_chapters' | 'arcs_as_chapters' | 'scenes_as_chapters'; scene_break?: string } = {},
+  ) => get<ManuscriptData>(scope, '/manuscript', params),
+  exportManuscript: async (
+    scope: Scope,
+    body: Partial<ManuscriptExportRequest> & { format: ManuscriptExportRequest['format'] },
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const headers = new Headers({ 'Content-Type': 'application/json', ...branchHeaders(scope) })
+    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
+    const csrf = readCookie(CSRF_COOKIE)
+    if (csrf) headers.set('X-CSRF-Token', csrf)
+    const response = await fetch(`${project(scope)}/manuscript/export`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) {
+      let detail = 'Could not export the manuscript.'
+      try {
+        const parsed = (await response.json()) as { detail?: string }
+        if (parsed.detail) detail = parsed.detail
+      } catch {
+        // non-JSON error body
+      }
+      throw new ApiError(response.status, detail)
+    }
+    const disp = response.headers.get('Content-Disposition') ?? ''
+    const match = disp.match(/filename="([^"]+)"/)
+    return {
+      blob: await response.blob(),
+      filename: match?.[1] ?? 'manuscript',
+    }
+  },
   /** Canon-grounded visual drafts and workspace GPU settings (ADR-028). */
   getWorkspaceGpuEndpoint: (workspaceId: string) =>
     request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {
