@@ -187,6 +187,14 @@ def test_scene_compose_slots_vision_check_and_inpaint(
     ).json()["items"]
     assert listed[0]["manifest"]["check_findings"][0]["claim"] == "Missing cloak clasp"
 
+    fake_container.ai.queue(VisualCheckSheet(findings=[]))
+    assert (
+        auth_client.post(f"/api/v1/projects/{prj}/visual-drafts/{draft_id}/check").status_code
+        == 200
+    )
+    keys = [record.idempotency_key for record in fake_container.usage.records]
+    assert len(set(keys)) == 2
+
     # Out-of-bounds region is rejected with 400 validation_error.
     bad_region = auth_client.post(
         f"/api/v1/projects/{prj}/visual-drafts/{draft_id}/inpaint",

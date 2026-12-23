@@ -522,10 +522,9 @@ export function WorldResearchPage() {
         {dossiersQuery.isLoading ? (
           <Loading>Loading world dossiers…</Loading>
         ) : dossiers.length === 0 ? (
-          <EmptyState
-            title="No world dossiers yet"
-            body="Search a real city or region above to gather districts, travel times, history, and atmosphere."
-          />
+          <EmptyState title="No world dossiers yet">
+            Search a real city or region above to gather districts, travel times, history, and atmosphere.
+          </EmptyState>
         ) : (
           <>
             <div className="row" role="group" aria-label="Choose a dossier" style={{ gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>

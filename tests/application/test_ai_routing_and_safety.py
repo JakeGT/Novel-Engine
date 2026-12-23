@@ -407,3 +407,143 @@ async def test_http_moderation_allows_consensual_adult_fiction_and_blocks_hard_r
     assert (
         await noop.check_text("anything", surface=SafetySurface.AI_PROMPT.value)
     ).allowed is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"results": []}, {"results": [{}]}, {"results": [{"categories": {"sexual": "false"}}]}],
+)
+async def test_malformed_moderation_result_uses_configured_failure_mode(payload):
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+    closed = HttpModerationContentSafety(base_url="https://guard.test", transport=transport)
+    with pytest.raises(CapabilityUnavailableError):
+        await closed.check_text("story", surface="ai_prompt")
+    opened = HttpModerationContentSafety(
+        base_url="https://guard.test", transport=transport, media_fail_mode="open"
+    )
+    verdict = await opened.check_image(b"image", content_type="image/png", surface="media_upload")
+    assert verdict.reason == "fail_open"
+
+
+@pytest.mark.asyncio
+async def test_local_preview_reflects_configured_server_and_connected_computer():
+    from backend.domain.connector import MY_COMPUTER
+
+    settings = Settings(
+        AUTH_MODE="local",
+        AI_PROVIDER="openai",
+        AI_BASE_URL="http://127.0.0.1:8081/v1",
+        AI_MODEL_DRAFT="writer",
+    )
+    creds = _FakeCredentials()
+    routing = AiRoutingService(
+        InMemoryAiRoutingStore(), settings=settings, tenancy=_FakeTenancy(), credentials=creds
+    )
+    creds.attach_ai_routing(routing)
+    previews = SendPreviewService(settings=settings, credentials=creds)
+    scope = _local_scope()
+    route = await previews.route(scope, "local-workspace", role="draft")
+    assert route.base_url == settings.AI_BASE_URL
+    assert route.model == "writer"
+    creds.default_provider = MY_COMPUTER
+    creds.default_model = "my-device"
+    device = await previews.route(scope, "local-workspace", role="draft")
+    assert device.provider == MY_COMPUTER and device.model == "my-device"
+    _, resolved = await routing.list_workspace_role_routes(scope, "local-workspace")
+    assert all(item.provider == MY_COMPUTER for item in resolved)
+
+
+@pytest.mark.asyncio
+async def test_custom_route_on_server_url_uses_its_own_flags_and_restores_spec():
+    from backend.adapters.ai import OpenAIGateway
+
+    url = "http://127.0.0.1:8081/v1"
+    settings = Settings(AUTH_MODE="local", AI_BASE_URL=url)
+    creds = _FakeCredentials()
+    routing = AiRoutingService(
+        InMemoryAiRoutingStore(), settings=settings, tenancy=_FakeTenancy(), credentials=creds
+    )
+    creds.attach_ai_routing(routing)
+    scope = _local_scope()
+    ep = await routing.create_endpoint(
+        scope,
+        "local-workspace",
+        label="shared",
+        base_url=url,
+        supports_images=False,
+        supports_streaming=False,
+    )
+    await routing.set_workspace_role_route(
+        scope, "local-workspace", role=ModelRole.VISION, provider=ep.provider_id, model="custom"
+    )
+    gateway = OpenAIGateway(
+        api_key="", default_model="default", base_url=url, image_input=True, streaming=True
+    )
+    previews = SendPreviewService(settings=settings, credentials=creds, ai=gateway)
+    route = await previews.route(scope, "local-workspace", role="vision")
+    before = request_provider_spec()
+    caps = await previews.route_capabilities(route)
+    assert not caps.supports_streaming and not caps.sees_images
+    assert caps.provider == ep.provider_id
+    assert request_provider_spec() is before
+    assert gateway.capabilities().sees_images
+
+
+@pytest.mark.asyncio
+async def test_confirmation_tracks_custom_endpoint_path_even_on_same_host(monkeypatch):
+    from backend.adapters.ai import OpenAIGateway
+    from backend.domain.context_parts import ContextChoice, ImagePart
+    from backend.domain.usage_controls import NeedsConfirmation
+    from backend.services.send_preview import agreed_sending, ask_again_before_sending
+
+    monkeypatch.setattr("backend.core.ssrf._default_resolver", lambda host, port: ["93.184.216.34"])
+    settings = _hosted_settings()
+    creds = _FakeCredentials(active_providers={"openrouter": "sk-or-key"})
+    routing = AiRoutingService(
+        InMemoryAiRoutingStore(), settings=settings, tenancy=_FakeTenancy(), credentials=creds
+    )
+    creds.attach_ai_routing(routing)
+    scope = _hosted_scope(project_id="proj_main")
+    endpoint = await routing.create_endpoint(
+        scope, "ws_1", label="Gateway", supports_images=True, base_url="https://gateway.example/one"
+    )
+    await routing.set_workspace_role_route(
+        scope, "ws_1", role=ModelRole.DRAFT, provider=endpoint.provider_id, model="custom"
+    )
+    gateway = OpenAIGateway(api_key="", default_model="default", image_input=True)
+    service = SendPreviewService(settings=settings, credentials=creds, ai=gateway)
+    image = ImagePart(
+        key="picture",
+        asset_id="a",
+        version_id="v",
+        content_type="image/png",
+        byte_length=100,
+        checksum="c",
+        label="Portrait",
+        choice=ContextChoice.SEND,
+    )
+
+    async def preview():
+        return await service.preview(
+            scope, "ws_1", words=100, estimated_tokens=150, media=[image], role="draft"
+        )
+
+    first = await preview()
+    assert first.asks_first
+    payload = {"confirmed_sending": agreed_sending(first)}
+    ask_again_before_sending(payload, first, doing="Drafting")
+    await routing.update_endpoint(
+        scope,
+        "ws_1",
+        endpoint.id,
+        label="Gateway",
+        supports_images=True,
+        base_url="https://gateway.example/two",
+    )
+    second = await preview()
+    assert first.destination == second.destination == "gateway.example"
+    assert first.route_digest != second.route_digest
+    assert first.digest != second.digest
+    with pytest.raises(NeedsConfirmation):
+        ask_again_before_sending(payload, second, doing="Drafting")

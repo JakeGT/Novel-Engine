@@ -4,7 +4,7 @@ Each pass (``backend.domain.check_passes``) is one model call with its own promp
 in ``backend/domain/prompts.py``. A note is kept only when it quotes the scene exactly;
 it is stored against the exact version or draft checked, with the pass that found it.
 The scene check in the studio and the deep audit (CON-011) both run passes through
-``PassRunner``, so spending is handled the same way: the provider is resolved once with
+``PassRunner``, so spending is handled the same way: the first route is resolved with
 the whole estimate, limits are checked again before every later call, and each call's
 usage is recorded once under its own key.
 """
@@ -36,7 +36,7 @@ from backend.domain.check_passes import (
 )
 from backend.domain.media_observations import Region
 from backend.domain.prompting import fence
-from backend.domain.prompts import prompt_version
+from backend.domain.prompts import prompt_role, prompt_version
 from backend.domain.sources import find_quote
 from backend.domain.studio import AssistantFinding, PictureAnchor
 from backend.services.job_runner import JobContext
@@ -55,6 +55,10 @@ PASS_PROMPTS: dict[CheckPass, str] = {
     CheckPass.WORLD: "check-world",
     CheckPass.REPETITION: "check-repetition",
 }
+
+
+def pass_role(check: CheckPass) -> str:
+    return prompt_role(PASS_PROMPTS[check]).value
 
 
 class CheckNote(BaseModel):
@@ -970,6 +974,8 @@ class CheckOutcome:
 
 
 Sink = Callable[..., Awaitable[Any]]
+PassProvider = tuple[str | None, str | None, Sink]
+ResolvePass = Callable[[CheckPass, int], Awaitable[PassProvider]]
 
 # A note found by one group of a pass sent in groups carries the group's number (from 1)
 # at the end of its id, so a run taken over knows which groups were finished.
@@ -1148,7 +1154,7 @@ class PassRunner:
         pov: str | None,
         target_kind: str,
         target_id: str,
-        provider: tuple[str | None, str | None, Sink],
+        provider: PassProvider | ResolvePass,
         call_key: Callable[[CheckPass], str],
         remaining_tokens: Callable[[int], int],
         progress: tuple[int, int] = (40, 95),
@@ -1172,8 +1178,17 @@ class PassRunner:
         """
         outcome = CheckOutcome()
         count = len(materials)
+        current_role = None
+        active = None if callable(provider) else provider
         for index, material in enumerate(materials):
             began = time.perf_counter()
+            role = pass_role(material.check)
+            if callable(provider) and role != current_role and material.has_material:
+                active = await provider(material.check, remaining_tokens(index))
+                current_role = role
+            if active is None:
+                outcome.passes.append(PassOutcome(material.check))
+                continue
             await self._one(
                 ctx,
                 outcome,
@@ -1184,7 +1199,7 @@ class PassRunner:
                 pov=pov,
                 target_kind=target_kind,
                 target_id=target_id,
-                provider=provider,
+                provider=active,
                 call_key=call_key,
                 remaining_tokens=remaining_tokens,
                 progress=progress,

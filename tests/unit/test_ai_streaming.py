@@ -519,3 +519,46 @@ async def test_a_connection_broken_part_way_through_is_said_plainly(broken):
     with pytest.raises(AIProviderError) as raised:
         await _collect(gateway, [])
     assert "connection reset" not in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blocked", [True, False])
+async def test_moderated_stream_sends_ticks_until_the_whole_answer_is_checked(blocked):
+    from backend.adapters.content_safety import HttpModerationContentSafety
+    from backend.domain.content_safety import ContentSafetyBlockedError
+
+    gateway = _gateway(
+        _Server(_sse(_chunk("First "), _chunk("second."), _chunk("", finish="stop")))
+    )
+    pieces = []
+    checked = []
+
+    def moderate(request):
+        assert not any(pieces)
+        text = json.loads(request.content)["input"]
+        checked.append(text)
+        return httpx.Response(
+            200,
+            json={"results": [{"categories": {"illicit/violent": blocked and text != "write"}}]},
+        )
+
+    async def receive(piece):
+        pieces.append(piece)
+
+    gateway.attach_safety(
+        HttpModerationContentSafety(
+            base_url="https://guard.test", transport=httpx.MockTransport(moderate)
+        )
+    )
+    call = gateway.generate_text(
+        messages=[{"role": "user", "content": "write"}], max_tokens=50, on_text=receive
+    )
+    if blocked:
+        with pytest.raises(ContentSafetyBlockedError):
+            await call
+        assert not any(pieces)
+    else:
+        assert (await call).text == "First second."
+        assert [piece for piece in pieces if piece] == ["First second."]
+    assert "" in pieces
+    assert checked == ["write", "First second."]

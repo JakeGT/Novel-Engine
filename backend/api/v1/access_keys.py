@@ -15,7 +15,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.api.auth import get_workspace_scope, require_workspace_scope
 from backend.api.dependencies import get_container
 from backend.container import Container
-from backend.domain.access_keys import DEFAULT_LIFETIME_DAYS, MAX_LIFETIME_DAYS
+from backend.domain.access_keys import (
+    DEFAULT_LIFETIME_DAYS,
+    MAX_LIFETIME_DAYS,
+    AccessKeyScope,
+)
 from backend.domain.identity import AccessScope
 from backend.services.access_key_service import AccessKeyService, ListedKey
 
@@ -34,6 +38,7 @@ class AccessKeyModel(BaseModel):
     # Null: every story its holder can read in this workspace.
     project_id: str | None
     may_suggest: bool
+    scopes: list[AccessKeyScope] = Field(default_factory=lambda: [AccessKeyScope.READ_ONLY])
     # active, expired or revoked.
     status: str
     # holder, owner, access_lost or account_closed.
@@ -54,7 +59,8 @@ class CreateAccessKeyRequest(BaseModel):
     # Leave out for every story you can read in this workspace.
     project_id: str | None = Field(default=None, max_length=200)
     may_suggest: bool = False
-    expires_in_days: int = Field(default=DEFAULT_LIFETIME_DAYS, ge=1, le=MAX_LIFETIME_DAYS)
+    scopes: list[AccessKeyScope] | None = None
+    expires_in_days: int | None = Field(default=None, ge=1, le=MAX_LIFETIME_DAYS)
 
 
 class CreatedAccessKeyModel(BaseModel):
@@ -78,6 +84,7 @@ def _model(listed: ListedKey) -> AccessKeyModel:
         hint=key.hint,
         project_id=key.project_id,
         may_suggest=key.may_suggest,
+        scopes=list(key.scopes),
         status=key.status().value,
         revoked_reason=key.revoked_reason.value if key.revoked_reason else None,
         created_at=key.created_at,
@@ -105,13 +112,19 @@ async def create_access_key(
     service: AccessKeyService = Depends(get_access_keys),
 ) -> CreatedAccessKeyModel:
     assert scope.workspace_id is not None
+    effective_days = (
+        body.expires_in_days
+        if body.expires_in_days is not None
+        else (None if body.scopes else DEFAULT_LIFETIME_DAYS)
+    )
     key, raw = await service.create(
         scope,
         scope.workspace_id,
         name=body.name,
         project_id=body.project_id,
         may_suggest=body.may_suggest,
-        lifetime_days=body.expires_in_days,
+        scopes=body.scopes,
+        lifetime_days=effective_days,
     )
     return CreatedAccessKeyModel(
         access_key=_model(ListedKey(key=key, mine=True, holder_name=None)), key=raw

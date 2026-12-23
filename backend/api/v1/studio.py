@@ -310,12 +310,16 @@ class SendingModel(BaseModel):
     reasoning_effort: str = "default"
 
 
-class EstimateModel(BaseModel):
+class _EstimateTotals(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
     context_words: int
     sending: SendingModel | None = None
+
+
+class EstimateModel(_EstimateTotals):
+    beat_plan_sending: SendingModel | None = None
 
 
 class PassEstimateModel(BaseModel):
@@ -329,7 +333,7 @@ class PassEstimateModel(BaseModel):
     total_tokens: int
 
 
-class CheckEstimateModel(EstimateModel):
+class CheckEstimateModel(_EstimateTotals):
     # Each pass asked about, in the order they run.
     passes: list[PassEstimateModel] = Field(default_factory=list)
 
@@ -644,9 +648,14 @@ async def estimate(
         words=body.words,
         beat_plan=body.beat_plan,
         mode=body.mode,
+        target_beat_ids=body.target_beat_ids,
         polish_voices=body.polish_voices,
+        verify_and_repair=body.verify_and_repair,
     )
     return EstimateModel(
+        beat_plan_sending=SendingModel(**found.beat_plan_sending.as_dict())
+        if found.beat_plan_sending
+        else None,
         prompt_tokens=found.prompt_tokens,
         completion_tokens=found.completion_tokens,
         total_tokens=found.total,

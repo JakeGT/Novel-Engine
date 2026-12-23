@@ -562,3 +562,74 @@ def test_an_audit_with_pictures_asks_first_and_goes_once_agreed(auth_client, fak
     (job,) = _run(fake_container)
     assert job.status.value == "succeeded", job.error_message
     assert len(fake_container.ai.calls[-1]["images"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_picture_preview_and_description_follow_role_overrides(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.domain.ai_routing import ResolvedRoleRoute
+    from backend.services.studio_service import Estimate, StudioService
+
+    pictures, previews = _chosen_route()
+
+    async def choice(*args):
+        return SimpleNamespace(provider="openrouter", model="deepseek/deepseek-chat")
+
+    async def resolve(scope, workspace_id, *, role, project_id):
+        assert project_id == "p"
+        return ResolvedRoleRoute(
+            role=role,
+            provider="openrouter",
+            source="project",
+            model="openai/gpt-4o" if role in ("draft", "vision") else "deepseek/deepseek-chat",
+        )
+
+    monkeypatch.setattr(pictures._credentials, "ai_choice", choice)
+    monkeypatch.setattr(
+        pictures._credentials,
+        "ai_routing",
+        SimpleNamespace(resolve_role_metadata=resolve),
+        raising=False,
+    )
+    scope = SimpleNamespace(project_id="p")
+    studio = SimpleNamespace(previews=previews, _context=SimpleNamespace(pictures=pictures))
+    estimate = Estimate(
+        prompt_tokens=40, completion_tokens=10, context_words=30, pictures=(_send_part(),)
+    )
+    for role in ("draft", "check"):
+        preview = await StudioService.sending(studio, scope, "w", estimate, role=role)
+        assert preview.model == "openai/gpt-4o"
+        assert preview.asks_first
+        assert preview.picture_versions == ["ver_a"]
+    assert (await pictures.route_limits(scope, "w")).sees_images
+
+
+@pytest.mark.parametrize("audit", [False, True])
+def test_mixed_checks_agree_to_and_use_the_vision_route(
+    auth_client, fake_container, monkeypatch, audit
+):
+    from backend.services.scene_checks import PictureNotes
+    from tests.contract.test_picture_context import _confirmed
+
+    w, scene, _, _ = _written_scene_with_picture_to_send(auth_client, fake_container)
+    monkeypatch.setattr(fake_container.settings, "AI_MODEL_CHECK", "text-checker")
+    monkeypatch.setattr(fake_container.settings, "AI_MODEL_VISION", "picture-checker")
+    url = f"{w['base']}/plan/{scene['id']}/studio/reviews"
+    body = {"passes": ["clarity", "pictures"]}
+    if audit:
+        url = f"{w['base']}/audits"
+        body["plan_id"] = scene["id"]
+    question = auth_client.post(url, json=body)
+    assert question.status_code == 409
+    assert question.json()["sending"]["model"] == "picture-checker"
+    assert _confirmed(auth_client, url, body).status_code == 202
+    fake_container.ai.queue(_no_notes())
+    fake_container.ai.queue(PictureNotes(notes=[]))
+    (job,) = _run(fake_container)
+    assert job.status.value == "succeeded", job.error_message
+    assert [c["route_model"] for c in fake_container.ai.calls] == [
+        "text-checker",
+        "picture-checker",
+    ]
+    assert len(fake_container.ai.calls[-1]["images"]) == 1

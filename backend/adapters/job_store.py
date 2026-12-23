@@ -191,6 +191,22 @@ class PostgresJobStore:
             ).scalar_one()
         return int(count)
 
+    async def list_for_project(
+        self, *, workspace_id: str, project_id: str, branch_id: str | None, limit: int
+    ) -> list[Job]:
+        async with session_scope(self._session_factory) as db:
+            rows = (
+                await db.execute(
+                    text(
+                        f"SELECT {_COLUMNS} FROM jobs WHERE workspace_id = :w AND project_id = :p "
+                        "AND payload->>'branch_id' IS NOT DISTINCT FROM :b "
+                        "ORDER BY created_at DESC, id DESC LIMIT :limit"
+                    ),
+                    {"w": workspace_id, "p": project_id, "b": branch_id, "limit": limit},
+                )
+            ).all()
+        return [_job(row) for row in rows]
+
     async def recent(
         self,
         *,

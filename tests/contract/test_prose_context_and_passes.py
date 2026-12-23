@@ -126,7 +126,17 @@ def test_beat_plan_prepass_and_repetition_check_pass_over_http(auth_client, fake
         f"{w['base']}/plan/{s2['id']}/studio/estimate",
         json={"variants": 1, "words": 400, "beat_plan": True},
     ).json()
-    assert est_plan["total_tokens"] > est_base["total_tokens"]
+    extra = est_plan["total_tokens"] - est_base["total_tokens"]
+    assert extra > 0
+    estimates = [
+        auth_client.post(
+            f"{w['base']}/plan/{s2['id']}/studio/estimate",
+            json={"variants": 2, "words": 400, "beat_plan": plan},
+        ).json()["total_tokens"]
+        for plan in [False, True]
+    ]
+    # Both writers read the guide, but only one planning call is needed.
+    assert extra < estimates[1] - estimates[0] < 2 * extra
 
     # Queue the structured BeatPlan first, then the drafted prose.
     fake_container.ai.queue(
@@ -191,3 +201,17 @@ def test_beat_plan_prepass_and_repetition_check_pass_over_http(auth_client, fake
     assert notes[0]["check_pass"] == "repetition"
     assert prose[notes[0]["start"] : notes[0]["end"]] == "The fog came down over the quay again."
     assert "Echoes" in notes[0]["message"]
+
+
+@pytest.mark.parametrize("first_has_pov", [True, False])
+def test_switching_to_or_from_an_unassigned_pov_is_a_cut(
+    auth_client, fake_container, first_has_pov
+):
+    w = _world(auth_client, fake_container)
+    unassigned = {"refs": [{"entity_id": w["harbor"], "role": "place"}]}
+    first = _scene(auth_client, w, "A", **({} if first_has_pov else unassigned))
+    second = _scene(auth_client, w, "B", **(unassigned if first_has_pov else {}))
+    assert _save(auth_client, w, first, "early " * 300 + "late " * 250, None).status_code == 200
+    before = _items(_context(auth_client, w, second))[f"before:{first['id']}"]
+    assert "early" not in before["text"]
+    assert before["text"].count("late") == 250

@@ -123,6 +123,14 @@ def test_verify_and_repair_draft_exposes_redacted_agent_trace(
     import asyncio
 
     ids = _seed_story(fake_container)
+    estimate = auth_client.post(
+        f"/api/v1/projects/{ids['prj']}/plan/{ids['scene']}/studio/estimate",
+        json={"verify_and_repair": True, "beat_plan": True},
+    ).json()
+    assert estimate["sending"]["role"] == "agent"
+    assert estimate["sending"]["pictures"] == []
+    assert estimate["beat_plan_sending"]["role"] == "check"
+    assert estimate["beat_plan_sending"]["pictures"] == []
     fake_container.ai.queue(ToolTurnResponse(text="Too short."))
     fake_container.ai.queue(
         ToolTurnResponse(

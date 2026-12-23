@@ -244,6 +244,33 @@ describe('StudioPage', () => {
     expect(window.localStorage.getItem('novel-engine.studio.prj_1.main.pln_s')).toBeNull()
   })
 
+  it('updates the destination when the agent or beat planner will read the scene', async () => {
+    const preview = (model: string) => ({ model, provider_label: 'Test provider', where: 'company', pictures: [] })
+    mockApi({
+      ...base,
+      'GET /plan/pln_s/studio': studio(),
+      'POST /plan/pln_s/studio/estimate': (call: RecordedCall) => {
+        const body = call.body as { beat_plan?: boolean; verify_and_repair?: boolean }
+        return {
+          context_words: 100,
+          total_tokens: 500,
+          sending: preview(body.verify_and_repair ? 'agent-model' : 'draft-model'),
+          beat_plan_sending: body.beat_plan ? preview('planner-model') : null,
+        }
+      },
+    })
+    const user = userEvent.setup()
+    renderInProject(<StudioPage />, route)
+    await user.click(await screen.findByRole('button', { name: 'Draft with the assistant' }))
+    expect(await screen.findByText(/draft-model/)).toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: /Double-check and fix/ }))
+    expect(await screen.findByText(/agent-model/)).toBeInTheDocument()
+    expect(screen.queryByText(/draft-model/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: /Plan beats/ }))
+    expect(await screen.findByText(/planner-model/)).toHaveTextContent('for beat planning')
+    expect(screen.getByText(/agent-model/)).toBeInTheDocument()
+  })
+
   it('shows what a draft will read and cost before sending, then its progress, with a way to stop', async () => {
     const api = mockApi({
       ...base,

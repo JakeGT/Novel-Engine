@@ -392,7 +392,7 @@ class CommentService:
     ) -> InlineComment:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         comment = await self._store.get_comment(workspace_id, project_id, comment_id)
-        if comment is None:
+        if comment is None or comment.branch_id != await self._branch_id(workspace_id, project_id):
             raise NotFoundError("That comment was not found.")
         updated = replace(comment, status=status, updated_at=utcnow())
         await self._store.save_comment(updated)

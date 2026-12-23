@@ -10,6 +10,8 @@ text never is.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -21,6 +23,7 @@ from backend.core.logging import log_event
 from backend.domain.branching import working_in
 from backend.domain.errors import (
     CapabilityUnavailableError,
+    ConflictError,
     DomainError,
     NotFoundError,
     RateLimitedError,
@@ -152,6 +155,11 @@ _FAILURES: list[tuple[type[BaseException], str, str]] = [
 ]
 
 
+def request_fingerprint(**inputs: Any) -> str:
+    """Bind retries to submitted options without copying private excerpts into the job."""
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
 @dataclass
 class JobSubmission:
     kind: str
@@ -252,6 +260,22 @@ class JobRunner:
             idempotency_key=idempotency_key,
         )
         return existing  # type: ignore[no-any-return]
+
+    async def matching_job(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        idempotency_key: str,
+        *,
+        kind: str,
+        fingerprint: str,
+    ) -> Job | None:
+        """Look up a retry before creating the report or dossier its job will fill."""
+        job = await self.find_by_key(scope, workspace_id, project_id, idempotency_key)
+        if job and (job.kind != kind or job.payload.get("request_fingerprint") != fingerprint):
+            raise ConflictError("This request key is already in use for different work.")
+        return job
 
     async def submit(
         self, scope: AccessScope, workspace_id: str, project_id: str, submission: JobSubmission

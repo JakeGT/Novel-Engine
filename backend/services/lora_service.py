@@ -14,14 +14,13 @@ from pydantic import BaseModel, Field
 
 from backend.adapters.system import uuid7
 from backend.domain.errors import (
-    CapabilityUnavailableError,
     ConflictError,
     NotFoundError,
     ValidationError,
 )
 from backend.domain.identity import AccessScope, utcnow
 from backend.domain.image_metadata import strip_metadata
-from backend.domain.jobs import Job
+from backend.domain.jobs import Job, LeaseLost
 from backend.domain.prompts import prompt_version
 from backend.domain.tenancy import Permission
 from backend.domain.visuals import (
@@ -31,6 +30,7 @@ from backend.domain.visuals import (
     LoraStatus,
     VisualTask,
 )
+from backend.services.gpu_jobs import check_gpu_retry, gpu_outputs
 from backend.services.job_runner import JobContext, JobSubmission
 from backend.services.provider_route import resolve_provider
 
@@ -237,6 +237,7 @@ class LoraService:
         api_key: str | None = None
         base_url: str | None = None
         sink: Any = None
+        usage_key = f"lora-caption:{uuid7()}"
         if self._settings is not None and (
             self._credentials is not None or self._usage is not None
         ):
@@ -246,7 +247,7 @@ class LoraService:
                 usage=self._usage,
                 scope=scope,
                 estimated_tokens=max(400, len(ds.items) * 80),
-                idempotency_key=f"lora-caption:{ds.id}:{len(ds.items)}",
+                idempotency_key=usage_key,
                 role="extract",
             )
         resp = await self._ai.generate_structured(
@@ -257,9 +258,7 @@ class LoraService:
             base_url=base_url,
         )
         if sink is not None and getattr(resp, "usage", None) is not None:
-            await sink(
-                resp.usage, resp.model, idempotency_key=f"lora-caption:{ds.id}:{len(ds.items)}"
-            )
+            await sink(resp.usage, resp.model, idempotency_key=usage_key)
         raw_caps = list(getattr(resp.parsed, "captions", ()) or ())
         new_items: list[dict[str, Any]] = []
         for idx, item in enumerate(ds.items):
@@ -330,17 +329,29 @@ class LoraService:
         idempotency_key: str = "",
     ) -> tuple[Job, LoraAdapter]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        request = {
+            "dataset_id": dataset_id,
+            "steps": steps,
+            "name": name.strip(),
+            "default_strength": default_strength,
+            "requested_checkpoint": (base_checkpoint or "").strip(),
+        }
+
+        async def previous_adapter(job: Job) -> LoraAdapter:
+            check_gpu_retry(job, LORA_TRAIN_JOB, request)
+            previous: LoraAdapter | None = await self._store.get_adapter(
+                workspace_id, project_id, job.payload["adapter_id"]
+            )
+            if previous is None:
+                raise ConflictError("The model for this earlier training request no longer exists.")
+            return previous
+
         if idempotency_key and hasattr(self._runner, "find_by_key"):
             existing_job = await self._runner.find_by_key(
                 scope, workspace_id, project_id, idempotency_key
             )
             if existing_job is not None:
-                existing_adapter_id = str(existing_job.payload.get("adapter_id") or "")
-                existing_adapter = await self._store.get_adapter(
-                    workspace_id, project_id, existing_adapter_id
-                )
-                if existing_adapter is not None:
-                    return existing_job, existing_adapter
+                return existing_job, await previous_adapter(existing_job)
         ds = await self._store.get_dataset(workspace_id, project_id, dataset_id)
         if ds is None:
             raise NotFoundError("Dataset not found.")
@@ -381,15 +392,18 @@ class LoraService:
             JobSubmission(
                 kind=LORA_TRAIN_JOB,
                 payload={
+                    **request,
                     "adapter_id": adapter_id,
-                    "dataset_id": ds.id,
                     "trigger_word": ds.trigger_word,
                     "base_checkpoint": checkpoint,
-                    "steps": steps,
                 },
                 idempotency_key=idempotency_key,
             ),
         )
+        if job.payload.get("adapter_id") != adapter_id:
+            # Another submission won the same key while this one was being prepared.
+            await self._store.save_adapter(replace(lora, status=LoraStatus.FAILED))
+            return job, await previous_adapter(job)
         return job, lora
 
     async def run_train_job(self, ctx: JobContext) -> dict[str, Any]:
@@ -414,28 +428,9 @@ class LoraService:
                     "steps": int(p.get("steps") or 800),
                 },
             )
-            outputs = list(res.get("outputs") or [])
-            gpu_job_id = str(res.get("job_id") or "")
-            if (
-                not outputs
-                and gpu_job_id
-                and str(res.get("status") or "") in ("queued", "running")
-                and hasattr(self._adapter, "job_status")
-            ):
-                for _ in range(3600):
-                    if hasattr(ctx, "is_cancelled") and await ctx.is_cancelled():
-                        if hasattr(self._adapter, "cancel"):
-                            await self._adapter.cancel(endpoint, gpu_job_id)
-                        raise CapabilityUnavailableError("LoRA training was cancelled.")
-                    status = await self._adapter.job_status(endpoint, gpu_job_id)
-                    if status.status == "succeeded":
-                        outputs = list(status.outputs)
-                        break
-                    if status.status in ("failed", "cancelled"):
-                        raise CapabilityUnavailableError(
-                            status.error or "LoRA training did not complete."
-                        )
-                    await asyncio.sleep(0.25)
+            outputs = await gpu_outputs(
+                ctx, self._adapter, endpoint, res, timeout=900, stage="Training LoRA", progress=30
+            )
             if not outputs:
                 raise ValidationError("Training returned no model weights.")
             out = outputs[0]
@@ -465,6 +460,8 @@ class LoraService:
                     clean_grid, workspace_id=ws, project_id=prj, content_type="image/png"
                 )
                 grid_key = g_stat.key
+        except LeaseLost:
+            raise
         except Exception:
             await self._store.save_adapter(replace(adapter, status=LoraStatus.FAILED))
             raise

@@ -32,6 +32,7 @@ from backend.api.v1.canon_assertions import _belief_model, _fact_model
 from backend.api.v1.canon_entities import CanonEntityModel
 from backend.api.v1.plan import OpenItemModel
 from backend.api.v1.plan import _model as plan_item_model
+from backend.domain.access_keys import AccessKeyScope
 from backend.domain.branching import working_in
 from backend.domain.canon.assertions import Belief, Fact
 from backend.domain.drafting import word_count
@@ -53,6 +54,7 @@ class ToolCall:
     caller: MachineCaller
     arguments: BaseModel
     correlation_id: str = ""
+    progress: Callable[[float, float | None, str], Awaitable[None]] | None = None
 
 
 class _Args(BaseModel):
@@ -447,6 +449,8 @@ class Tool:
     arguments: type[BaseModel]
     run: Callable[[ToolCall], Awaitable[dict[str, Any]]]
     writes: bool = False
+    scope: AccessKeyScope = AccessKeyScope.READ_ONLY
+    streams_progress: bool = False
 
     def definition(self) -> dict[str, Any]:
         schema = self.arguments.model_json_schema()
@@ -459,9 +463,10 @@ class Tool:
             "annotations": {
                 "title": self.title,
                 "readOnlyHint": not self.writes,
-                "destructiveHint": False,
+                "destructiveHint": self.scope is AccessKeyScope.COMMIT_CANON,
                 "idempotentHint": not self.writes,
-                "openWorldHint": False,
+                "openWorldHint": self.name
+                in ("web_research_search", "web_research_fetch", "run_world_research_dossier"),
             },
         }
 
@@ -536,22 +541,31 @@ SUGGEST_TOOL = Tool(
     SuggestArgs,
     suggest_changes,
     writes=True,
+    scope=AccessKeyScope.SUGGEST_CANON,
 )
 
-ALL_TOOLS: dict[str, Tool] = {tool.name: tool for tool in (*READ_TOOLS, SUGGEST_TOOL)}
+
+def _build_all_tools() -> tuple[Tool, ...]:
+    from backend.api.mcp_tools_extended import build_extended_tools
+
+    extended: tuple[Tool, ...] = build_extended_tools(Tool, _story, _line)
+    ordered = (*READ_TOOLS, SUGGEST_TOOL, *extended)
+    return ordered
+
+
+ORDERED_TOOLS: tuple[Tool, ...] = _build_all_tools()
+ALL_TOOLS: dict[str, Tool] = {tool.name: tool for tool in ORDERED_TOOLS}
 
 
 def tools_for(caller: MachineCaller) -> list[Tool]:
-    """The tools this caller may use, in a fixed order: suggesting only when allowed."""
-    tools = list(READ_TOOLS)
-    if caller.can_suggest:
-        tools.append(SUGGEST_TOOL)
-    return tools
+    """The tools this caller may use, in a fixed order, filtered by live scope and role."""
+    return [tool for tool in ORDERED_TOOLS if caller.has_scope(tool.scope)]
 
 
 __all__ = [
     "ALL_TOOLS",
     "MAX_SUGGESTED_CHANGES",
+    "ORDERED_TOOLS",
     "READ_TOOLS",
     "SUGGEST_TOOL",
     "Tool",

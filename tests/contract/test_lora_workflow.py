@@ -98,6 +98,18 @@ def test_lora_two_gate_workflow_and_story_time_auto_selection(
     assert captioned.status_code == 200, captioned.text
     assert trigger in captioned.json()["items"][0]["caption"]
 
+    # Each new generation is a separate provider call even for the same frame count.
+    fake_container.ai.queue(LoraCaptionSheet(captions=[f"{trigger}, second caption"]))
+    assert (
+        auth_client.post(
+            f"/api/v1/projects/{prj}/lora-datasets/{ds_id}/caption",
+            json={"subject_name": "Aria", "notes": "Focus on clothing"},
+        ).status_code
+        == 200
+    )
+    keys = [record.idempotency_key for record in fake_container.usage.records]
+    assert len(set(keys)) == 2
+
     # Gate 1: lock dataset.
     locked = auth_client.post(f"/api/v1/projects/{prj}/lora-datasets/{ds_id}/lock")
     assert locked.status_code == 200, locked.text
@@ -140,3 +152,48 @@ def test_lora_two_gate_workflow_and_story_time_auto_selection(
     ).json()
     assert [a["id"] for a in after["loras_used"]] == [adapter_id]
     assert trigger in after["prompt"]
+
+
+def test_training_retry_key_cannot_reuse_a_different_job(auth_client, fake_container):
+    _, prj, entity_id = _seed_aria(fake_container)
+    asyncio.run(
+        fake_container.gpu_routing.save_site_setup(
+            base_url="https://gpu.example.org",
+            enabled=True,
+            daily_image_quota=1,
+            daily_lora_quota=1,
+        )
+    )
+    base = f"/api/v1/projects/{prj}"
+    dataset = auth_client.post(
+        f"{base}/lora-datasets",
+        json={
+            "entity_id": entity_id,
+            "scope_kind": "character",
+            "name": "Aria",
+            "items": [{"asset_id": "ast_1", "version_id": "ver_1", "caption": "Aria"}],
+        },
+    ).json()["id"]
+    assert auth_client.post(f"{base}/lora-datasets/{dataset}/lock").status_code == 200
+    url = f"{base}/loras/train"
+    image = {"target_kind": "entity", "target_id": entity_id, "idempotency_key": "image"}
+    assert auth_client.post(f"{base}/visual-drafts", json=image).status_code == 202
+    request = {"dataset_id": dataset, "name": "Aria", "steps": 200, "idempotency_key": "train"}
+    assert auth_client.post(url, json={**request, "idempotency_key": "image"}).status_code == 409
+    first = auth_client.post(url, json=request)
+    assert first.status_code == 202, first.text
+    assert auth_client.post(url, json=request).json() == first.json()
+    for edit in (
+        {"dataset_id": "other"},
+        {"steps": 300},
+        {"default_strength": 0.7},
+        {"name": "Other"},
+    ):
+        assert auth_client.post(url, json={**request, **edit}).status_code == 409
+    assert (
+        auth_client.post(
+            f"{base}/visual-drafts", json={**image, "idempotency_key": "train"}
+        ).status_code
+        == 409
+    )
+    assert len(auth_client.get(f"{base}/loras").json()["items"]) == 1

@@ -72,7 +72,10 @@ export function DraftForm({
       choices.words,
       Boolean(choices.beat_plan),
       mode,
+      choices.target_beat_ids,
+      beatSheetQuery.dataUpdatedAt,
       Boolean(choices.polish_voices),
+      Boolean(choices.verify_and_repair),
     ),
     queryFn: () =>
       api.draftEstimate(scope, planId, {
@@ -81,7 +84,9 @@ export function DraftForm({
         direction: '',
         ...(choices.beat_plan ? { beat_plan: true } : {}),
         ...(mode === 'continue' ? { mode: 'continue' } : {}),
+        ...(choices.target_beat_ids?.length ? { target_beat_ids: choices.target_beat_ids } : {}),
         ...(choices.polish_voices ? { polish_voices: true } : {}),
+        ...(choices.verify_and_repair ? { verify_and_repair: true } : {}),
       }),
     staleTime: 60_000,
   })
@@ -234,6 +239,9 @@ export function DraftForm({
             {many ? ` across ${choices.variants} drafts` : ''}. About {number(found.total_tokens)} tokens in all (the measure AI
             providers charge by).
           </p>
+        )}
+        {found?.beat_plan_sending && (
+          <SendPreview sending={found.beat_plan_sending} compact task="Beat planning" />
         )}
         {found?.sending && <SendPreview sending={found.sending} compact />}
         {estimate.error ? <span className="muted">It could not work out the cost just now.</span> : null}

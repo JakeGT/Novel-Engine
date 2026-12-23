@@ -214,7 +214,7 @@ async def test_revision_inbox_ripples_tk_and_archive_roundtrip(auth_client, fake
     assert restored.origin_target_id == w["scene2"]["id"]
 
 
-def test_book_pacing_and_opt_in_plan_drift_check(auth_client, fake_container) -> None:
+def test_book_pacing_and_opt_in_plan_drift_check(auth_client, fake_container, monkeypatch) -> None:
     w = _seed_two_scenes(auth_client, fake_container)
     base = w["base"]
 
@@ -230,8 +230,10 @@ def test_book_pacing_and_opt_in_plan_drift_check(auth_client, fake_container) ->
     assert pacing["scenes"][0]["planned_summary"] == "PLAN_ONLY_SECRET_SUMMARY_DO_NOT_LEAK_S1"
     assert pacing["scenes"][1]["outcome"] == "no_and"
 
+    monkeypatch.setattr(fake_container.settings, "AI_MODEL_CHECK", "role-checker")
     est = auth_client.post(f"{base}/pacing/plan-drift/estimate", json={})
     assert est.status_code == 200, est.text
+    assert est.json()["sending"]["model"] == "role-checker"
     assert est.json()["scenes_included"] == 2
 
     fake_container.ai.queue(
@@ -261,16 +263,18 @@ def test_book_pacing_and_opt_in_plan_drift_check(auth_client, fake_container) ->
 
 @pytest.mark.asyncio
 async def test_simulated_beta_reader_is_architecturally_spoiler_free(
-    auth_client, fake_container
+    auth_client, fake_container, monkeypatch
 ) -> None:
     w = _seed_two_scenes(auth_client, fake_container)
     base = w["base"]
 
+    monkeypatch.setattr(fake_container.settings, "AI_MODEL_CHECK", "role-checker")
     est = auth_client.post(
         f"{base}/beta-reader/estimate",
         json={"scope_kind": "whole", "lens": "skeptic"},
     )
     assert est.status_code == 200, est.text
+    assert est.json()["sending"]["model"] == "role-checker"
     assert est.json()["written_scenes"] == 2
 
     # Queue Scene 1 reaction, Scene 2 reaction, and post-run Takeaway report.
@@ -375,3 +379,20 @@ async def test_simulated_beta_reader_is_architecturally_spoiler_free(
     assert len(detail["notes"]) == 2
     assert detail["notes"][0]["engagement_score"] == 4
     assert len(detail["run"]["takeaway_report"]["missed_reveals"]) == 1
+    alt = auth_client.post(f"{base}/what-ifs", json={"name": "New ending"}).json()["id"]
+    headers = {"X-Story-Branch": alt}
+    assert auth_client.get(f"{base}/beta-reader/runs/{run_id}", headers=headers).status_code == 404
+
+
+def test_retrying_a_beta_run_reuses_its_report_and_checks_the_lens(auth_client, fake_container):
+    base = _seed_two_scenes(auth_client, fake_container)["base"]
+    url = f"{base}/beta-reader/runs"
+    headers = {"Idempotency-Key": "beta-request"}
+    body = {"scope_kind": "whole", "lens": "skeptic"}
+    first = auth_client.post(url, json=body, headers=headers)
+    assert first.status_code == 202, first.text
+    assert auth_client.post(url, json=body, headers=headers).json() == first.json()
+    assert (
+        auth_client.post(url, json={**body, "lens": "general"}, headers=headers).status_code == 409
+    )
+    assert len(auth_client.get(url).json()["items"]) == 1

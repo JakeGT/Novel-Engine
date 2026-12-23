@@ -193,3 +193,19 @@ def test_export_markdown_docx_shunn_epub_and_latex_produce_valid_outputs() -> No
         safe_export_filename("The Lantern Ledger", "docx_manuscript")
         == "the-lantern-ledger-manuscript.docx"
     )
+
+
+def test_stripping_a_placeholder_only_scene_leaves_no_blank_chapter():
+    from dataclasses import replace
+
+    scenes = _sample_scenes()[:2]
+    scenes[0] = replace(scenes[0], raw_content="[TK: write later]")
+    result = compile_manuscript(
+        scenes,
+        front_matter=FrontMatter(title="Test"),
+        grouping="scenes_as_chapters",
+        tk_mode="strip",
+    )
+    assert result.tk_count == 1
+    assert result.written_scenes == len(result.chapters) == 1
+    assert result.chapters[0].scenes[0].plan_id == scenes[1].plan_id

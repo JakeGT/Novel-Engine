@@ -177,3 +177,10 @@ def test_beat_plan_and_draft_messages_v5_integrate_three_zone_guidance() -> None
     assert "Background reference" in draft_msgs[0]["content"]
     assert "never a checklist" in draft_msgs[0]["content"]
     assert formatted in draft_msgs[1]["content"]
+
+
+def test_tail_keeps_first_full_paragraph_when_window_already_aligned() -> None:
+    text = "outside\r\n\r\n  first second\n\nthird fourth fifth sixth"
+    snippet, offset = _tail(text, 6)
+    assert snippet == "… first second\n\nthird fourth fifth sixth"
+    assert offset == text.index("first")

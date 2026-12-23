@@ -6,20 +6,41 @@ nothing a tool read or was asked is stored.
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import text
 
 from backend.core.database import session_scope
-from backend.domain.access_keys import AccessKey, AccessKeyUse, RevokedBecause
+from backend.domain.access_keys import (
+    AccessKey,
+    AccessKeyUse,
+    RevokedBecause,
+    normalize_scopes,
+)
 
 # A key's last-used time is written at most this often, so a busy assistant does
 # not turn every read into a write.
 _TOUCH_SECONDS = 60
 
 
+def _decode_scopes(raw: Any, may_suggest: bool) -> Any:
+    if raw is None:
+        return normalize_scopes(None, may_suggest=may_suggest)
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    if isinstance(raw, list):
+        return normalize_scopes(raw, may_suggest=may_suggest)
+    return normalize_scopes(None, may_suggest=may_suggest)
+
+
 def _key(row: Any) -> AccessKey:
+    raw_scopes = getattr(row, "scopes", None)
+    scopes = _decode_scopes(raw_scopes, bool(row.may_suggest))
     return AccessKey(
         id=row.id,
         workspace_id=row.workspace_id,
@@ -28,6 +49,7 @@ def _key(row: Any) -> AccessKey:
         name=row.name,
         hint=row.hint,
         may_suggest=row.may_suggest,
+        scopes=scopes,
         token_hash=row.token_hash,
         created_at=row.created_at,
         expires_at=row.expires_at,
@@ -47,10 +69,10 @@ class PostgresAccessKeyStore:
                 text(
                     """
                     INSERT INTO access_keys (
-                        id, workspace_id, user_id, project_id, name, hint, may_suggest,
+                        id, workspace_id, user_id, project_id, name, hint, may_suggest, scopes,
                         token_hash, created_at, expires_at
                     ) VALUES (
-                        :id, :ws, :user, :project, :name, :hint, :suggest,
+                        :id, :ws, :user, :project, :name, :hint, :suggest, CAST(:scopes AS jsonb),
                         :hash, :created, :expires
                     )
                     """
@@ -63,6 +85,7 @@ class PostgresAccessKeyStore:
                     "name": key.name,
                     "hint": key.hint,
                     "suggest": key.may_suggest,
+                    "scopes": json.dumps([s.value for s in key.scopes]),
                     "hash": key.token_hash,
                     "created": key.created_at,
                     "expires": key.expires_at,

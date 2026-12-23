@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -14,10 +15,11 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from gpu_service.comfy_client import ComfyClient
 from gpu_service.config import GpuServiceSettings
+from gpu_service.crypto_transfer import encrypt_stream
 from gpu_service.queue import GpuQueuedJob, VramJobQueue
 from gpu_service.trainer import LoraTrainer
 from gpu_service.workflows import WorkflowParams, build_workflow, catalog_summary
@@ -68,6 +70,8 @@ def _is_safe_callback_url(url: str, *, allow_private: bool = False) -> bool:
 
 
 class GenerateRequest(BaseModel):
+    project_id: str = ""
+    output_key_b64: SecretStr | None = None
     workspace_id: str = "default"
     theme_id: str = "realism"
     task: str = "portrait"
@@ -149,6 +153,14 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
             body.callback_url, allow_private=cfg.stand_in_mode
         ):
             raise HTTPException(status_code=422, detail="Unsafe callback URL.")
+        key = None
+        if body.output_key_b64 is not None:
+            try:
+                key = base64.b64decode(body.output_key_b64.get_secret_value(), validate=True)
+            except ValueError:
+                key = b""
+            if len(key) != 32 or not body.project_id:
+                raise HTTPException(status_code=422, detail="Invalid picture transfer settings.")
         resolved_seed = body.seed if body.seed is not None else 42
         if body.custom_workflow is not None:
             if not cfg.allow_custom_workflows:
@@ -176,11 +188,14 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
                     denoise=body.denoise,
                 )
                 workflow = build_workflow(params)
+                # Catalog metadata is not an executable ComfyUI node.
+                workflow.pop("meta", None)
+                workflow["4"]["inputs"]["batch_size"] = body.count
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         async def _work(_job: GpuQueuedJob, report: Any) -> list[dict[str, Any]]:
-            return await comfy.execute_workflow(
+            outputs = await comfy.execute_workflow(
                 workflow,
                 count=body.count,
                 width=body.width,
@@ -188,6 +203,19 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
                 seed=resolved_seed,
                 report=report,
             )
+            # Never retain plaintext pictures in status history or webhook payloads.
+            for index, output in enumerate(outputs):
+                png = output.pop("png_bytes")
+                if key is not None:
+                    frames = encrypt_stream(
+                        [png],
+                        dek=key,
+                        workspace_id=body.workspace_id,
+                        project_id=body.project_id,
+                        object_key=f"{_job.job_id}/{index}.png",
+                    )
+                    output["png_nvle1"] = base64.b64encode(b"".join(frames)).decode("ascii")
+            return outputs
 
         async def _done(job: GpuQueuedJob) -> None:
             await _send_callback(body.callback_url, job)

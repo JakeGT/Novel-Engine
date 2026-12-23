@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from backend.adapters.system import uuid7
 from backend.core.logging import log_event
 from backend.domain.acquisition import held_at
+from backend.domain.ai_routing import ModelRole
 from backend.domain.canon.assertions import FactVisibility
 from backend.domain.canon.phrasing import phrase
 from backend.domain.canon.plans import PlanItem, PlanKind
@@ -99,7 +100,7 @@ from backend.ports import AIError, AIInvalidOutputError, AIUsage
 from backend.services.job_runner import JobContext, JobSubmission
 from backend.services.knowledge_timing import StoryOrder, scene_signals, where_learned
 from backend.services.provider_route import resolve_provider
-from backend.services.scene_checks import PassRunner
+from backend.services.scene_checks import PassRunner, pass_role
 from backend.services.send_preview import (
     agreed_sending,
     ask_again_before_sending,
@@ -244,6 +245,7 @@ class Estimate:
     # be shown first (CTX-013); and that preview, once worked out.
     pictures: tuple[Any, ...] = ()
     sending: Any = None
+    beat_plan_sending: Any = None
 
     @property
     def total(self) -> int:
@@ -270,6 +272,14 @@ class CheckPlan:
             passes=self.estimates,
             pictures=tuple(part for material in self.materials for part in material.pictures),
         )
+
+
+def _beat_estimate(context_words: int) -> Estimate:
+    return Estimate(
+        prompt_tokens=math.ceil((context_words + BEAT_PLAN_INSTRUCTION_WORDS) * TOKENS_PER_WORD),
+        completion_tokens=BEAT_PLAN_ANSWER_TOKENS,
+        context_words=context_words,
+    )
 
 
 def _passes(values: Any) -> tuple[CheckPass, ...]:
@@ -1118,7 +1128,9 @@ class StudioService:
         words: int,
         beat_plan: bool = False,
         mode: str = "whole",
+        target_beat_ids: list[str] | None = None,
         polish_voices: bool = False,
+        verify_and_repair: bool = False,
     ) -> Estimate:
         """Roughly what drafting would read and write, before anything is sent."""
         context = await self._context.for_scene(scope, workspace_id, project_id, plan_id)
@@ -1127,21 +1139,43 @@ class StudioService:
         reads = context.manifest.words + INSTRUCTION_WORDS + len(voice.split()) + extra_words
         prompt_tokens = math.ceil(reads * TOKENS_PER_WORD) * variants
         completion_tokens = math.ceil(words * TOKENS_PER_WORD) * variants
-        if beat_plan and mode == "whole":
-            plan_reads = context.manifest.words + BEAT_PLAN_INSTRUCTION_WORDS
-            prompt_tokens += math.ceil(plan_reads * TOKENS_PER_WORD)
-            completion_tokens += BEAT_PLAN_ANSWER_TOKENS
         if polish_voices:
             polish_reads = words + 350
             prompt_tokens += math.ceil(polish_reads * TOKENS_PER_WORD) * variants
             completion_tokens += math.ceil(words * TOKENS_PER_WORD) * variants
+        using_agent = verify_and_repair and self.agent_runtime is not None
+        planning = None
+        sheet = (
+            await self.beat_sheets.get_sheet(scope, workspace_id, project_id, plan_id)
+            if self.beat_sheets is not None
+            else None
+        )
+        if sheet is not None and sheet.beats:
+            from backend.domain.character_voice import format_beat_sheet_for_prompt
+
+            guide = format_beat_sheet_for_prompt(
+                sheet,
+                target_beat_ids=target_beat_ids or None,
+                only_planned=mode == "continue" and not target_beat_ids,
+            )
+            prompt_tokens += math.ceil(len(guide.split()) * TOKENS_PER_WORD) * variants
+        elif beat_plan and mode == "whole":
+            plan = _beat_estimate(context.manifest.words)
+            planning = await self.sending(scope, workspace_id, plan, role="check")
+            # Each variant also reads the guide the planner writes.
+            prompt_tokens += plan.prompt_tokens + plan.completion_tokens * variants
+            completion_tokens += plan.completion_tokens
         found = Estimate(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             context_words=context.manifest.words,
-            pictures=tuple(item.media for item in context.manifest.items if item.media),
+            pictures=()
+            if using_agent
+            else tuple(item.media for item in context.manifest.items if item.media),
+            beat_plan_sending=planning,
         )
-        return replace(found, sending=await self.sending(scope, workspace_id, found, role="draft"))
+        role = "agent" if using_agent else "draft"
+        return replace(found, sending=await self.sending(scope, workspace_id, found, role=role))
 
     async def sending(
         self,
@@ -1157,20 +1191,16 @@ class StudioService:
         servers, so the author is asked rather than the pictures simply sent."""
         if self.previews is None:
             return None
-        pictures = getattr(self._context, "pictures", None)
+        # In a mixed review only the vision pass can send pictures.
+        if role == "check" and estimate.pictures:
+            role = "vision"
         try:
-            limits = (
-                await pictures.route_limits(scope, workspace_id)
-                if pictures is not None and estimate.pictures
-                else MediaLimits()
-            )
             return await self.previews.preview(
                 scope,
                 workspace_id,
                 words=estimate.context_words,
                 estimated_tokens=estimate.total,
                 media=list(estimate.pictures),
-                limits=limits,
                 role=role,
             )
         except DomainError as error:
@@ -1272,7 +1302,9 @@ class StudioService:
                 words=words,
                 beat_plan=beat_plan,
                 mode=mode,
+                target_beat_ids=target_beat_ids,
                 polish_voices=polish_voices,
+                verify_and_repair=verify_and_repair,
             )
             doing = "Writing these drafts" if variants > 1 else "Writing this draft"
             try:
@@ -1712,7 +1744,7 @@ class StudioService:
         if ai_routing is not None:
             try:
                 await ai_routing.ensure_aup_accepted(scope)
-                call_route = await ai_routing.resolve_for_call(scope)
+                call_route = await ai_routing.resolve_for_call(scope, role=ModelRole.CHECK)
             except (CapabilityUnavailableError, DomainError, AIError):
                 return False
             if call_route is not None:
@@ -1737,6 +1769,27 @@ class StudioService:
                 return False
         available = getattr(self._ai, "is_available", None)
         return bool(available()) if callable(available) else True
+
+    async def list_jobs(
+        self, scope: AccessScope, workspace_id: str, project_id: str, *, limit: int
+    ) -> list[Job]:
+        await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
+        return list(
+            await self._jobs.list_for_project(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                branch_id=await self._draft_branch(workspace_id, project_id),
+                limit=limit,
+            )
+        )
+
+    async def job_in_branch(
+        self, scope: AccessScope, workspace_id: str, project_id: str, job_id: str
+    ) -> Job:
+        job = await self.job(scope, workspace_id, project_id, job_id)
+        if job.payload.get("branch_id") != await self._draft_branch(workspace_id, project_id):
+            raise NotFoundError("That piece of work was not found.")
+        return job
 
     async def job(self, scope: AccessScope, workspace_id: str, project_id: str, job_id: str) -> Job:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
@@ -1808,7 +1861,8 @@ class StudioService:
             # usage the stopped worker already recorded.
             return f"{job.id}:{job.attempts}:{number}"
 
-        if "confirmed_sending" in payload:
+        using_agent = bool(payload.get("verify_and_repair") and self.agent_runtime is not None)
+        if "confirmed_sending" in payload and not using_agent:
             # The pictures and route agreed to when it was asked for, checked again now.
             now = Estimate(
                 prompt_tokens=per_draft * len(to_make),
@@ -1839,8 +1893,7 @@ class StudioService:
             )
         elif payload.get("beat_plan") and draft_mode == "whole":
             await ctx.step("Planning beats and detail focus", 8)
-            plan_reads = context.manifest.words + BEAT_PLAN_INSTRUCTION_WORDS
-            plan_estimate = math.ceil(plan_reads * TOKENS_PER_WORD) + BEAT_PLAN_ANSWER_TOKENS
+            plan_estimate = _beat_estimate(context.manifest.words).total
             plan_key = f"{job.id}:{job.attempts}:beat-plan"
             plan_api_key, plan_base_url, plan_sink = await self._provider(
                 scope,
@@ -1910,15 +1963,18 @@ class StudioService:
             )
 
         messages = _build_draft_msgs()
-        api_key, base_url, sink = await self._provider(
-            scope,
-            estimated_tokens=per_draft * len(to_make),
-            idempotency_key=call_key(to_make[0]),
-            role="draft",
-        )
+        reads += len(beat_plan_text.split()) + len(continuation_anchor.split())
+        per_draft = math.ceil(reads * TOKENS_PER_WORD) + math.ceil(words * TOKENS_PER_WORD)
+        api_key = base_url = sink = None
+        if not using_agent:
+            api_key, base_url, sink = await self._provider(
+                scope,
+                estimated_tokens=per_draft * len(to_make),
+                idempotency_key=call_key(to_make[0]),
+                role="draft",
+            )
         # The scene's pictures, each sent as itself or described as this route allows,
         # and kept with the context exactly as they went (CTX-013).
-        using_agent = bool(payload.get("verify_and_repair") and self.agent_runtime is not None)
         images: list[Any] = []
         delivery = None
         pictures = getattr(self._context, "pictures", None)
@@ -1946,7 +2002,7 @@ class StudioService:
         for index, number in enumerate(to_make):
             stage = f"Writing draft {number} of {variants}" if variants > 1 else "Writing the draft"
             await ctx.step(stage, 10 + int(85 * (number - 1) / variants))
-            if index and self._usage is not None:
+            if (index or using_agent) and self._usage is not None:
                 # Checked again before each draft: the allowance may have run out meanwhile.
                 await self._usage.ensure_within_limits(
                     workspace_id=workspace_id,
@@ -2061,7 +2117,7 @@ class StudioService:
                 if writer is not None and agent_run_id is None:
                     await writer.flush()
             except BaseException:
-                if writer is not None and writer.written:
+                if writer is not None and writer.written and sink is not None:
                     # Stopped or failed part way through a stream (the author's stop, an
                     # error or a dropped connection, a job lost to another worker, the
                     # server shutting down): the provider charged for what it wrote and
@@ -2091,7 +2147,7 @@ class StudioService:
                         completion_tokens=math.ceil(len(response.text.split()) * TOKENS_PER_WORD),
                     ),
                 )
-            if agent_run_id is None:
+            if sink is not None:
                 await sink(response.usage, response.model, idempotency_key=call_key(number))
             await ctx.used(
                 response.usage.prompt_tokens,
@@ -2283,15 +2339,16 @@ class StudioService:
             # usage the stopped worker already recorded.
             return f"{job.id}:{job.attempts}:review:{check.value}"
 
-        check_role = (
-            "vision" if chosen and all(item == CheckPass.PICTURES for item in chosen) else "check"
-        )
-        provider = await self._provider(
-            scope,
-            estimated_tokens=plan.estimate().total,
-            idempotency_key=call_key(chosen[0]),
-            role=check_role,
-        )
+        async def provider_for(
+            check: CheckPass, remaining: int
+        ) -> tuple[str | None, str | None, Any]:
+            return await self._provider(
+                scope,
+                estimated_tokens=remaining,
+                idempotency_key=call_key(check),
+                role=pass_role(check),
+            )
+
         outcome = await self.pass_runner().run(
             ctx,
             materials=plan.materials,
@@ -2299,7 +2356,7 @@ class StudioService:
             pov=plan.point_of_view,
             target_kind=target_kind,
             target_id=target_id,
-            provider=provider,
+            provider=provider_for,
             call_key=call_key,
             remaining_tokens=lambda index: sum(item.total for item in plan.estimates[index:]),
             progress=(30, 95),

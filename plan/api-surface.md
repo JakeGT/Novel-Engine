@@ -68,6 +68,9 @@
 - `/api/v1/workspaces` and `/workspaces/{id}/members|projects|invitations|ownership`,
   `/api/v1/invitations/accept`: invite-only tenancy (Phase 1). The member list includes a display
   name for every member and the email address for callers who can invite.
+- `PUT /api/v1/ai/endpoints/{id}` requires a new `api_key` or `clear_api_key: true` when
+  changing the URL of an endpoint with a saved key. Otherwise it returns 400 and leaves the
+  endpoint unchanged. A change of port or path also invalidates earlier send confirmations.
 - `/api/v1/credentials` (+ `DELETE /{id}`, `/{id}/rotate`, `/{id}/revoke`): envelope-encrypted
   provider keys (OpenRouter and six other providers); plaintext is never returned. When a key is
   created or rotated the provider is asked whether it accepts it; a clear "no" is answered 400 and
@@ -109,17 +112,30 @@ poll for work), `/requests/{id}/answer` and `GET /connector/version` are for the
 on an author's computer, authenticated by its own credential (`nvldev_`), never a session. They
 relay only listing models and chat completions. See `plan/runbooks/local-connector.md`.
 
-## MCP endpoint (QRY-003, ADR-024)
+## Beta reading and world research
 
-`POST /mcp`: Streamable HTTP, one JSON-RPC message per request, one JSON answer, authenticated only
-by `Authorization: Bearer <access key>` (401 with `WWW-Authenticate: Bearer` otherwise; 429 with
-`Retry-After` when busy; 403 for a browser page from another address). MCP 2026-07-28 (stateless,
-`_meta` protocol version, `server/discover`, header checks -32020, unsupported version -32022) and
-2025-11-25/2025-06-18/2025-03-26 (`initialize`, no session id). `GET`/`DELETE` are 405. Not in the
-OpenAPI document. Tools: `list_stories`, `search_entries`, `read_entry` (`as_known_by` keeps to one
-character's knowledge), `list_plan`, `read_scene`, `timeline` (`at`), `record_history`,
-`open_reviews`; with a key that may suggest, `suggest_changes` (one proposal, origin `machine`,
-always reviewed). Every tool takes `story` (narrows a workspace key) and `what_if`.
+Under `/api/v1/projects/{project_id}`, start work with `POST /beta-reader/runs` or
+`POST /world-research/dossiers`. Retry a submission with the same `Idempotency-Key` and
+options to retrieve the existing job and record. Reusing the key for different work returns
+409. List records with `GET` on the collection or append `/{id}` to read one. Both reads use
+the selected branch. Opening a record from another branch returns 404.
+
+## MCP endpoint (QRY-003, MCP-001, ADR-024 and ADR-033)
+
+Send one JSON-RPC request per `POST /mcp` with `Authorization: Bearer <access key>`.
+Each request checks the key and current membership. The endpoint returns 401 for a missing
+or invalid key, 403 for a disallowed browser origin and 429 with `Retry-After` when busy.
+MCP 2026-07-28 uses `server/discover` and protocol metadata. The 2025-11-25, 2025-06-18
+and 2025-03-26 versions support `initialize` and optional sessions.
+
+Use `tools/list` to discover the tools allowed by the key. For example, a key with
+`research_and_jobs` can start a draft with `draft_scene`. Use the returned `job_id`
+with `get_job_status` on the same story and what-if. Only an owner key with
+`commit_canon` may review and commit proposals. A batch of operation decisions in
+`review_proposal` is recorded together or rejected in full.
+
+See [Connected assistants](runbooks/connected-assistants.md) for session headers,
+server-sent events, resources, prompts and permission scopes. MCP sits outside OpenAPI.
 
 ## Health and operations
 
@@ -152,6 +168,10 @@ Under `/projects/{project_id}`:
 
 - Any project request may carry `X-Story-Branch: <what-if id>` to work in that what-if; it must
   belong to the project (404 otherwise). Without it, everything is the main story.
+- `/visual-drafts` lists and creates drafts on the selected branch. Accessing a draft from
+  another branch returns 404, including image reads, keep, discard, check and inpaint.
+  `POST /visual-drafts` and `POST /loras/train` return 409 if an existing `idempotency_key`
+  for this actor and project refers to different work.
 - `/what-ifs` (list, start), `/what-ifs/{id}`, `/what-ifs/{id}/set-aside`,
   `/what-ifs/{id}/compare`, `/what-ifs/{id}/bring-back` (makes a proposal on the main story).
 - `/timeline`, `/timeline/moment?at=`, `PUT /timeline/unit`.
@@ -232,14 +252,20 @@ Under `/projects/{project_id}`:
   kept, and recent work.
 - `PUT /plan/{id}/studio/text`: save the author's words as a new version; `base_version_id` must be
   the current one or it is `409` and nothing is lost. In a what-if, the first save copies the text.
-- `POST /plan/{id}/studio/estimate`: about how many tokens drafting would read and write. Calls no
-  model.
+- `POST /plan/{id}/studio/estimate` estimates tokens without calling a model. Use the same
+  options as the draft request. For example, `{"variants":2,"words":800,"beat_plan":true}`
+  counts one planning call and two drafts that each read its guide. The optional
+  `beat_plan_sending` field identifies the planning model. The `sending` field identifies
+  the writer, which is the agent for `verify_and_repair` when available. The planner
+  and agent read text only.
 - `POST /plan/{id}/studio/drafts` (`202`, optional `Idempotency-Key`): ask for 1–3 drafts of
   150–3,000 words, with an optional direction. Returns a job. Checks the allowance first (`429
   usage_limit`). Changes no text.
 - `POST /plan/{id}/studio/reviews` (`202`): a check with the assistant of the current text or one
-  draft, with `passes` (any of `viewpoint`, `continuity`, `plan`, `voice`, `clarity`, `pictures`; every pass when
-  left out; an empty list is `400`). One model call per pass. Returns a job whose result counts
+  draft. Omitting `passes` selects `viewpoint`, `continuity`, `plan`, `voice`, `clarity` and
+  `pictures`. The author can also request `motivation`, `physical`, `world` and `repetition`.
+  An empty list returns `400`. Only the pictures pass uses the vision model, including in
+  a mixed review or audit. Other passes use the check model. Returns a job whose result counts
   notes per pass. Every note quotes the text; one that does not is dropped. Notes carry
   `check_pass` (null for a note from the earlier all-in-one check) (CON-008).
 - `GET /plan/{id}/studio/check-estimate` (optional `passes`, `draft_id`): what a check would use,

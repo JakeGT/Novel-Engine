@@ -748,6 +748,7 @@ class CharacterVoiceService:
                     workspace_id,
                     words=words,
                     estimated_tokens=prompt_tokens + AUDITION_ANSWER_TOKENS,
+                    media=[],
                     role="draft",
                 )
             except Exception:  # noqa: BLE001
@@ -770,6 +771,7 @@ class CharacterVoiceService:
         situation: str = "",
         partner_entity_id: str | None = None,
         confirmed_tokens: int | None = None,
+        count: int = 8,
     ) -> AuditionOutcome:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         if len(situation) > MAX_AUDITION_SITUATION_CHARS:
@@ -839,7 +841,7 @@ class CharacterVoiceService:
         branch_id = await self._branch_id(workspace_id, project_id)
         now = utcnow()
         saved: list[CharacterVoiceSample] = []
-        for cand in res.parsed.candidates[:8]:
+        for cand in res.parsed.candidates[: min(8, count)]:
             line_text = cand.line.strip().strip('“”"').strip()
             if not line_text:
                 continue
@@ -955,6 +957,7 @@ class CharacterVoiceService:
                     workspace_id,
                     words=words,
                     estimated_tokens=prompt_tokens + POLISH_PATCHES_ANSWER_TOKENS,
+                    media=[],
                     role="draft",
                 )
             except Exception:  # noqa: BLE001

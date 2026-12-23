@@ -21,8 +21,13 @@ from backend.domain.ai_routing import (
     ReasoningEffort,
     RoleRouteSetting,
 )
-from backend.domain.errors import CapabilityUnavailableError
+from backend.domain.errors import CapabilityUnavailableError, ValidationError
 from backend.domain.identity import utcnow
+
+
+def _check_key_destination(old_url: str, new_url: str, has_key: bool) -> None:
+    if has_key and old_url != new_url:
+        raise ValidationError("Replace or clear the saved API key when changing the endpoint URL.")
 
 
 def _hint(secret: str) -> str:
@@ -196,11 +201,22 @@ class PostgresAiRoutingStore:
         api_key: str | None = None,
         clear_api_key: bool = False,
     ) -> CustomEndpoint | None:
-        existing = await self.get_endpoint(workspace_id, endpoint_id)
-        if existing is None:
-            return None
         now = utcnow()
         async with session_scope(self._factory) as db:
+            # Check the key we will actually retain, even during concurrent edits.
+            if not clear_api_key and not api_key:
+                current = (
+                    await db.execute(
+                        text(
+                            "SELECT base_url, sealed_dek FROM workspace_ai_endpoints "
+                            "WHERE workspace_id = :ws AND id = :id FOR UPDATE"
+                        ),
+                        {"ws": workspace_id, "id": endpoint_id},
+                    )
+                ).fetchone()
+                if current is None:
+                    return None
+                _check_key_destination(current.base_url, base_url, bool(current.sealed_dek))
             if clear_api_key:
                 await db.execute(
                     text(
@@ -810,6 +826,8 @@ class InMemoryAiRoutingStore:
         if pair is None:
             return None
         existing, existing_secret = pair
+        if not clear_api_key and not api_key:
+            _check_key_destination(existing.base_url, base_url, bool(existing_secret))
         secret = "" if clear_api_key else (api_key if api_key else existing_secret)
         updated = existing.model_copy(
             update={

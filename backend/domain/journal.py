@@ -160,6 +160,8 @@ class ReviewDecision(BaseModel):
     decision: str
     actor_user_id: str | None = None
     note: str | None = None
+    machine_approved: bool = False
+    approved_by_key_id: str | None = None
     created_at: datetime
 
 

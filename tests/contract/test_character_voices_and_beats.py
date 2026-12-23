@@ -109,6 +109,7 @@ def test_character_voice_crud_harvest_audition_secret_guard_and_zone_c_context(
         json={"situation": "Arguing at the customs gate", "partner_entity_id": tobin},
     )
     assert est.status_code == 200 and est.json()["total_tokens"] > 0
+    assert est.json()["sending"] is not None
     audition = auth_client.post(
         f"{base}/entities/{mara}/voice/audition",
         json={"situation": "Arguing at the customs gate", "partner_entity_id": tobin},
@@ -145,7 +146,7 @@ def test_character_voice_crud_harvest_audition_secret_guard_and_zone_c_context(
 
 
 def test_beat_sheet_continue_drafting_dual_dialogue_polish_and_archive_v6(
-    auth_client: Any, fake_container: Any
+    auth_client: Any, fake_container: Any, monkeypatch
 ) -> None:
     w = _world(auth_client, fake_container)
     base = w["base"]
@@ -178,6 +179,11 @@ def test_beat_sheet_continue_drafting_dual_dialogue_polish_and_archive_v6(
             keep_silent=["childhood history"],
         )
     )
+    monkeypatch.setattr(fake_container.settings, "AI_MODEL_CHECK", "role-checker")
+    preview = auth_client.post(
+        f"{base}/plan/{scene['id']}/studio/beat-sheet/estimate", json={"words": 600}
+    )
+    assert preview.json()["sending"]["model"] == "role-checker"
     gen = auth_client.post(
         f"{base}/plan/{scene['id']}/studio/beat-sheet/generate",
         json={"words": 600, "direction": "Keep the pace tight.", "save": True},
@@ -188,6 +194,17 @@ def test_beat_sheet_continue_drafting_dual_dialogue_polish_and_archive_v6(
     assert sheet["beats"][0]["speaker_registers"] == {"Mara": "under_pressure"}
     beat1_id = sheet["beats"][0]["id"]
     beat2_id = sheet["beats"][1]["id"]
+
+    # A persisted guide supersedes a requested planning call, including in the estimate.
+    endpoint = f"{base}/plan/{scene['id']}/studio/estimate"
+    estimate = auth_client.post(
+        endpoint, json={"words": 300, "variants": 1, "beat_plan": True}
+    ).json()
+    one_beat = auth_client.post(
+        endpoint, json={"words": 300, "variants": 1, "target_beat_ids": [beat1_id]}
+    ).json()
+    assert estimate["beat_plan_sending"] is None
+    assert estimate["prompt_tokens"] > one_beat["prompt_tokens"]
 
     # Continue mode refuses an empty scene cleanly.
     bad_cont = auth_client.post(

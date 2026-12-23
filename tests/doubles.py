@@ -2019,6 +2019,8 @@ class InMemoryCanonJournal:
         note: str | None = None,
         transition_to: MutationStatus | None = None,
         correlation_id: str = "",
+        machine_approved: bool = False,
+        approved_by_key_id: str | None = None,
     ) -> ReviewDecision:
         if transition_to is not None and self._require(mutation_id).status is not transition_to:
             self.apply_transition(
@@ -2034,6 +2036,8 @@ class InMemoryCanonJournal:
             decision=decision,
             actor_user_id=actor_user_id,
             note=note,
+            machine_approved=machine_approved,
+            approved_by_key_id=approved_by_key_id,
             created_at=self._now(),
         )
         self.decisions.append(record)
@@ -5773,6 +5777,16 @@ class InMemoryJobStore:
             and not job.status.finished
             and job.kind not in UNCOUNTED_KINDS
         )
+
+    async def list_for_project(self, *, workspace_id, project_id, branch_id, limit):
+        found = [
+            job
+            for job in self.jobs.values()
+            if job.workspace_id == workspace_id
+            and job.project_id == project_id
+            and job.payload.get("branch_id") == branch_id
+        ]
+        return sorted(found, key=lambda job: (job.created_at, job.id), reverse=True)[:limit]
 
     async def recent(self, *, workspace_id, project_id, kind, plan_id, limit=10, branch_id="any"):
         found = [
