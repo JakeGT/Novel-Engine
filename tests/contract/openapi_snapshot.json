@@ -1333,6 +1333,57 @@
         "title": "AmendFactRequest",
         "type": "object"
       },
+      "AnachronismIssue": {
+        "properties": {
+          "category": {
+            "default": "geography",
+            "title": "Category",
+            "type": "string"
+          },
+          "dossier_reference": {
+            "default": "",
+            "title": "Dossier Reference",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
+          "severity": {
+            "default": "note",
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "explanation"
+        ],
+        "title": "AnachronismIssue",
+        "type": "object"
+      },
+      "AnachronismReportModel": {
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/AnachronismIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "title": "AnachronismReportModel",
+        "type": "object"
+      },
       "AnchorModel": {
         "properties": {
           "end": {
@@ -5060,6 +5111,37 @@
         "title": "Check",
         "type": "object"
       },
+      "CheckAnachronismsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 25000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "CheckAnachronismsRequest",
+        "type": "object"
+      },
       "CheckEstimateModel": {
         "properties": {
           "completion_tokens": {
@@ -8785,6 +8867,494 @@
         "title": "DismissalModel",
         "type": "object"
       },
+      "DossierCitation": {
+        "properties": {
+          "excerpt": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "provider": {
+            "default": "open_data",
+            "maxLength": 80,
+            "title": "Provider",
+            "type": "string"
+          },
+          "reliability_tier": {
+            "$ref": "#/components/schemas/SourceReliabilityTier",
+            "default": "historical"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "DossierCitation",
+        "type": "object"
+      },
+      "DossierCultureNote": {
+        "properties": {
+          "category": {
+            "default": "atmosphere",
+            "maxLength": 60,
+            "title": "Category",
+            "type": "string"
+          },
+          "content": {
+            "default": "",
+            "maxLength": 1600,
+            "title": "Content",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "reliability_tier": {
+            "$ref": "#/components/schemas/SourceReliabilityTier",
+            "default": "local_lore"
+          },
+          "selected": {
+            "default": true,
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Source Urls",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "title": "DossierCultureNote",
+        "type": "object"
+      },
+      "DossierDistance": {
+        "properties": {
+          "distance_km": {
+            "maximum": 50000.0,
+            "minimum": 0.0,
+            "title": "Distance Km",
+            "type": "number"
+          },
+          "estimated_minutes": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Estimated Minutes",
+            "type": "number"
+          },
+          "from_key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "From Key",
+            "type": "string"
+          },
+          "mode": {
+            "default": "walking",
+            "maxLength": 30,
+            "title": "Mode",
+            "type": "string"
+          },
+          "reliability_tier": {
+            "$ref": "#/components/schemas/SourceReliabilityTier",
+            "default": "gazetteer"
+          },
+          "selected": {
+            "default": true,
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "story_amount": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Story Amount",
+            "type": "number"
+          },
+          "story_unit": {
+            "default": "hour",
+            "maxLength": 40,
+            "title": "Story Unit",
+            "type": "string"
+          },
+          "to_key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "To Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_key",
+          "to_key",
+          "distance_km",
+          "estimated_minutes",
+          "story_amount"
+        ],
+        "title": "DossierDistance",
+        "type": "object"
+      },
+      "DossierEvent": {
+        "properties": {
+          "era_label": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Era Label",
+            "type": "string"
+          },
+          "fictional_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Fictional Name",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "place_keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Place Keys",
+            "type": "array"
+          },
+          "real_world_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Real World Name",
+            "type": "string"
+          },
+          "reliability_tier": {
+            "$ref": "#/components/schemas/SourceReliabilityTier",
+            "default": "historical"
+          },
+          "selected": {
+            "default": true,
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Source Urls",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "real_world_name",
+          "fictional_name"
+        ],
+        "title": "DossierEvent",
+        "type": "object"
+      },
+      "DossierFaction": {
+        "properties": {
+          "adaptation_notes": {
+            "default": "",
+            "maxLength": 800,
+            "title": "Adaptation Notes",
+            "type": "string"
+          },
+          "canon_entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Entity Id"
+          },
+          "fictional_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Fictional Name",
+            "type": "string"
+          },
+          "home_place_key": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Place Key"
+          },
+          "key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "default": "institution",
+            "maxLength": 60,
+            "title": "Kind",
+            "type": "string"
+          },
+          "real_world_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Real World Name",
+            "type": "string"
+          },
+          "reliability_tier": {
+            "$ref": "#/components/schemas/SourceReliabilityTier",
+            "default": "historical"
+          },
+          "selected": {
+            "default": true,
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Source Urls",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "Summary",
+            "type": "string"
+          },
+          "wikidata_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Id"
+          }
+        },
+        "required": [
+          "key",
+          "real_world_name",
+          "fictional_name"
+        ],
+        "title": "DossierFaction",
+        "type": "object"
+      },
+      "DossierPlace": {
+        "properties": {
+          "adaptation_notes": {
+            "default": "",
+            "maxLength": 800,
+            "title": "Adaptation Notes",
+            "type": "string"
+          },
+          "architecture": {
+            "default": "",
+            "maxLength": 800,
+            "title": "Architecture",
+            "type": "string"
+          },
+          "atmosphere": {
+            "default": "",
+            "maxLength": 800,
+            "title": "Atmosphere",
+            "type": "string"
+          },
+          "canon_entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Entity Id"
+          },
+          "entity_type": {
+            "default": "Location",
+            "maxLength": 60,
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "fictional_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Fictional Name",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "default": "district",
+            "maxLength": 60,
+            "title": "Kind",
+            "type": "string"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "norm_x": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Norm X"
+          },
+          "norm_y": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Norm Y"
+          },
+          "osm_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Osm Id"
+          },
+          "real_world_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Real World Name",
+            "type": "string"
+          },
+          "reliability_tier": {
+            "$ref": "#/components/schemas/SourceReliabilityTier",
+            "default": "gazetteer"
+          },
+          "selected": {
+            "default": true,
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Source Urls",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 1200,
+            "title": "Summary",
+            "type": "string"
+          },
+          "wikidata_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Id"
+          }
+        },
+        "required": [
+          "key",
+          "real_world_name",
+          "fictional_name"
+        ],
+        "title": "DossierPlace",
+        "type": "object"
+      },
       "DraftIntent": {
         "description": "What a drafted scene is for (STY-003), only where the author's own words say it.\nUntrusted: each part is kept only when its words are found in what the author said.",
         "properties": {
@@ -9558,6 +10128,118 @@
           "allowed"
         ],
         "title": "EnumObject",
+        "type": "object"
+      },
+      "EstimateDossierModel": {
+        "properties": {
+          "anchor_query": {
+            "title": "Anchor Query",
+            "type": "string"
+          },
+          "byok_search_active": {
+            "title": "Byok Search Active",
+            "type": "boolean"
+          },
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "open_data_calls": {
+            "title": "Open Data Calls",
+            "type": "integer"
+          },
+          "page_fetches": {
+            "title": "Page Fetches",
+            "type": "integer"
+          },
+          "parallelism_mode": {
+            "title": "Parallelism Mode",
+            "type": "string"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "web_search_queries": {
+            "title": "Web Search Queries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anchor_query",
+          "parallelism_mode",
+          "effort",
+          "open_data_calls",
+          "web_search_queries",
+          "page_fetches",
+          "byok_search_active",
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens"
+        ],
+        "title": "EstimateDossierModel",
+        "type": "object"
+      },
+      "EstimateDossierRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_query": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Anchor Query",
+            "type": "string"
+          },
+          "drill_down_entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drill Down Entity Id"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/ResearchEffort",
+            "default": "quick"
+          },
+          "focus": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Focus",
+            "type": "string"
+          },
+          "manual_excerpts": {
+            "items": {
+              "$ref": "#/components/schemas/ManualExcerptInput"
+            },
+            "maxItems": 12,
+            "title": "Manual Excerpts",
+            "type": "array"
+          },
+          "parallelism_mode": {
+            "$ref": "#/components/schemas/ParallelismMode",
+            "default": "fictional_parallel"
+          }
+        },
+        "title": "EstimateDossierRequest",
         "type": "object"
       },
       "EventClaim": {
@@ -13109,6 +13791,70 @@
         "title": "LoraScopeKind",
         "type": "string"
       },
+      "ManualExcerpt": {
+        "properties": {
+          "content": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "source_label": {
+            "default": "author excerpt",
+            "maxLength": 120,
+            "title": "Source Label",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "content"
+        ],
+        "title": "ManualExcerpt",
+        "type": "object"
+      },
+      "ManualExcerptInput": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "source_label": {
+            "default": "author excerpt",
+            "maxLength": 120,
+            "title": "Source Label",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "title": "ManualExcerptInput",
+        "type": "object"
+      },
       "ManuscriptChapterModel": {
         "properties": {
           "number": {
@@ -15566,6 +16312,152 @@
         ],
         "title": "PairModel",
         "type": "object"
+      },
+      "ParallelMapListModel": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ParallelMappingModel"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ParallelMapListModel",
+        "type": "object"
+      },
+      "ParallelMappingModel": {
+        "properties": {
+          "adaptation_notes": {
+            "default": "",
+            "title": "Adaptation Notes",
+            "type": "string"
+          },
+          "canon_entity_id": {
+            "title": "Canon Entity Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dossier_id": {
+            "title": "Dossier Id",
+            "type": "string"
+          },
+          "fictional_name": {
+            "title": "Fictional Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "norm_x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Norm X"
+          },
+          "norm_y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Norm Y"
+          },
+          "osm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Osm Id"
+          },
+          "real_world_kind": {
+            "title": "Real World Kind",
+            "type": "string"
+          },
+          "real_world_name": {
+            "title": "Real World Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "wikidata_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wikidata Id"
+          }
+        },
+        "required": [
+          "id",
+          "dossier_id",
+          "canon_entity_id",
+          "fictional_name",
+          "real_world_name",
+          "real_world_kind",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ParallelMappingModel",
+        "type": "object"
+      },
+      "ParallelismMode": {
+        "enum": [
+          "real_world",
+          "fictional_parallel",
+          "loose_inspiration"
+        ],
+        "title": "ParallelismMode",
+        "type": "string"
       },
       "PartPacingModel": {
         "properties": {
@@ -18771,6 +19663,15 @@
         ],
         "title": "ReplyCommentRequest",
         "type": "object"
+      },
+      "ResearchEffort": {
+        "enum": [
+          "quick",
+          "standard",
+          "deep"
+        ],
+        "title": "ResearchEffort",
+        "type": "string"
       },
       "ResearchHitModel": {
         "properties": {
@@ -22853,6 +23754,131 @@
         "title": "SectionModel",
         "type": "object"
       },
+      "SeedReviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "include_distances": {
+            "default": true,
+            "title": "Include Distances",
+            "type": "boolean"
+          },
+          "include_events": {
+            "default": true,
+            "title": "Include Events",
+            "type": "boolean"
+          }
+        },
+        "title": "SeedReviewRequest",
+        "type": "object"
+      },
+      "SeedReviewResponse": {
+        "properties": {
+          "dossier_id": {
+            "title": "Dossier Id",
+            "type": "string"
+          },
+          "mappings_saved": {
+            "title": "Mappings Saved",
+            "type": "integer"
+          },
+          "notes_saved": {
+            "title": "Notes Saved",
+            "type": "integer"
+          },
+          "operations_count": {
+            "title": "Operations Count",
+            "type": "integer"
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "suggested_travel_times": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Suggested Travel Times",
+            "type": "array"
+          },
+          "travel_times_applied": {
+            "title": "Travel Times Applied",
+            "type": "integer"
+          },
+          "via": {
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dossier_id",
+          "proposal_id",
+          "via",
+          "status",
+          "operations_count",
+          "notes_saved",
+          "mappings_saved",
+          "travel_times_applied"
+        ],
+        "title": "SeedReviewResponse",
+        "type": "object"
+      },
+      "SeedVisualsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "theme_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThemeId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SeedVisualsRequest",
+        "type": "object"
+      },
+      "SeedVisualsResponse": {
+        "properties": {
+          "base_checkpoint": {
+            "title": "Base Checkpoint",
+            "type": "string"
+          },
+          "dossier_id": {
+            "title": "Dossier Id",
+            "type": "string"
+          },
+          "negative_guidance": {
+            "title": "Negative Guidance",
+            "type": "string"
+          },
+          "prompt_seeds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Prompt Seeds",
+            "type": "array"
+          },
+          "theme_id": {
+            "title": "Theme Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dossier_id",
+          "theme_id",
+          "base_checkpoint",
+          "negative_guidance"
+        ],
+        "title": "SeedVisualsResponse",
+        "type": "object"
+      },
       "SegmentListModel": {
         "properties": {
           "items": {
@@ -23722,6 +24748,15 @@
         "title": "SourceKind",
         "type": "string"
       },
+      "SourceReliabilityTier": {
+        "enum": [
+          "gazetteer",
+          "historical",
+          "local_lore"
+        ],
+        "title": "SourceReliabilityTier",
+        "type": "string"
+      },
       "SpannedFactModel": {
         "properties": {
           "ends": {
@@ -23870,6 +24905,94 @@
           "ms"
         ],
         "title": "StageModel",
+        "type": "object"
+      },
+      "StartDossierRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_query": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Anchor Query",
+            "type": "string"
+          },
+          "confirmed_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Tokens"
+          },
+          "drill_down_entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drill Down Entity Id"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/ResearchEffort",
+            "default": "quick"
+          },
+          "era_genre_brief": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Era Genre Brief",
+            "type": "string"
+          },
+          "focus": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Focus",
+            "type": "string"
+          },
+          "manual_excerpts": {
+            "items": {
+              "$ref": "#/components/schemas/ManualExcerptInput"
+            },
+            "maxItems": 12,
+            "title": "Manual Excerpts",
+            "type": "array"
+          },
+          "parallelism_mode": {
+            "$ref": "#/components/schemas/ParallelismMode",
+            "default": "fictional_parallel"
+          },
+          "travel_mode": {
+            "default": "walking",
+            "maxLength": 30,
+            "title": "Travel Mode",
+            "type": "string"
+          }
+        },
+        "title": "StartDossierRequest",
+        "type": "object"
+      },
+      "StartDossierResponse": {
+        "properties": {
+          "dossier": {
+            "$ref": "#/components/schemas/WorldDossierModel"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dossier",
+          "job_id"
+        ],
+        "title": "StartDossierResponse",
         "type": "object"
       },
       "StartSubagentAuditRequest": {
@@ -25518,6 +26641,53 @@
         "title": "UpdateCustomEndpointRequest",
         "type": "object"
       },
+      "UpdateDossierRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "add_manual_excerpts": {
+            "items": {
+              "$ref": "#/components/schemas/ManualExcerptInput"
+            },
+            "maxItems": 12,
+            "title": "Add Manual Excerpts",
+            "type": "array"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldDossierContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "era_genre_brief": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Era Genre Brief"
+          },
+          "parallelism_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParallelismMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "UpdateDossierRequest",
+        "type": "object"
+      },
       "UpdateEntityOp": {
         "additionalProperties": false,
         "properties": {
@@ -26888,6 +28058,44 @@
         "title": "VisualContextPreviewRequest",
         "type": "object"
       },
+      "VisualCues": {
+        "properties": {
+          "architecture": {
+            "default": "",
+            "maxLength": 800,
+            "title": "Architecture",
+            "type": "string"
+          },
+          "avoid_cues": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Avoid Cues",
+            "type": "string"
+          },
+          "climate_and_light": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Climate And Light",
+            "type": "string"
+          },
+          "palette_and_materials": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Palette And Materials",
+            "type": "string"
+          },
+          "prompt_seeds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Prompt Seeds",
+            "type": "array"
+          }
+        },
+        "title": "VisualCues",
+        "type": "object"
+      },
       "VisualDraftListModel": {
         "properties": {
           "items": {
@@ -28205,6 +29413,210 @@
           "updated_at"
         ],
         "title": "WorkspaceResearchSettingsModel",
+        "type": "object"
+      },
+      "WorldDossierContent": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/DossierCitation"
+            },
+            "maxItems": 60,
+            "title": "Citations",
+            "type": "array"
+          },
+          "culture_notes": {
+            "items": {
+              "$ref": "#/components/schemas/DossierCultureNote"
+            },
+            "maxItems": 40,
+            "title": "Culture Notes",
+            "type": "array"
+          },
+          "distances": {
+            "items": {
+              "$ref": "#/components/schemas/DossierDistance"
+            },
+            "maxItems": 60,
+            "title": "Distances",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DossierEvent"
+            },
+            "maxItems": 25,
+            "title": "Events",
+            "type": "array"
+          },
+          "factions": {
+            "items": {
+              "$ref": "#/components/schemas/DossierFaction"
+            },
+            "maxItems": 25,
+            "title": "Factions",
+            "type": "array"
+          },
+          "manual_excerpts": {
+            "items": {
+              "$ref": "#/components/schemas/ManualExcerpt"
+            },
+            "maxItems": 12,
+            "title": "Manual Excerpts",
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Notices",
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/DossierPlace"
+            },
+            "maxItems": 40,
+            "title": "Places",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 2400,
+            "title": "Summary",
+            "type": "string"
+          },
+          "visual_cues": {
+            "$ref": "#/components/schemas/VisualCues"
+          }
+        },
+        "title": "WorldDossierContent",
+        "type": "object"
+      },
+      "WorldDossierListModel": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorldDossierModel"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "WorldDossierListModel",
+        "type": "object"
+      },
+      "WorldDossierModel": {
+        "properties": {
+          "anchor_query": {
+            "title": "Anchor Query",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "content": {
+            "$ref": "#/components/schemas/WorldDossierContent"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "drill_down_entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drill Down Entity Id"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "era_genre_brief": {
+            "title": "Era Genre Brief",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "parallelism_mode": {
+            "title": "Parallelism Mode",
+            "type": "string"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "anchor_query",
+          "era_genre_brief",
+          "parallelism_mode",
+          "effort",
+          "status",
+          "content",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "WorldDossierModel",
         "type": "object"
       },
       "WriteSummaryRequest": {
@@ -52145,6 +53557,565 @@
         "summary": "Changed Audit Estimate",
         "tags": [
           "audits"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/world-research/dossiers": {
+      "get": {
+        "operationId": "list_world_dossiers_api_v1_projects__project_id__world_research_dossiers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldDossierListModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List World Dossiers",
+        "tags": [
+          "world-research"
+        ]
+      },
+      "post": {
+        "operationId": "start_world_dossier_api_v1_projects__project_id__world_research_dossiers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartDossierRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartDossierResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start World Dossier",
+        "tags": [
+          "world-research"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}": {
+      "delete": {
+        "operationId": "delete_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dossier_id",
+            "required": true,
+            "schema": {
+              "title": "Dossier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete World Dossier",
+        "tags": [
+          "world-research"
+        ]
+      },
+      "get": {
+        "operationId": "get_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dossier_id",
+            "required": true,
+            "schema": {
+              "title": "Dossier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldDossierModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get World Dossier",
+        "tags": [
+          "world-research"
+        ]
+      },
+      "patch": {
+        "operationId": "update_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dossier_id",
+            "required": true,
+            "schema": {
+              "title": "Dossier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDossierRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldDossierModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update World Dossier",
+        "tags": [
+          "world-research"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}/check-anachronisms": {
+      "post": {
+        "operationId": "check_world_anachronisms_api_v1_projects__project_id__world_research_dossiers__dossier_id__check_anachronisms_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dossier_id",
+            "required": true,
+            "schema": {
+              "title": "Dossier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckAnachronismsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnachronismReportModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check World Anachronisms",
+        "tags": [
+          "world-research"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}/seed-review": {
+      "post": {
+        "operationId": "seed_world_dossier_to_review_api_v1_projects__project_id__world_research_dossiers__dossier_id__seed_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dossier_id",
+            "required": true,
+            "schema": {
+              "title": "Dossier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeedReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedReviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Seed World Dossier To Review",
+        "tags": [
+          "world-research"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}/seed-visuals": {
+      "post": {
+        "operationId": "seed_world_dossier_visuals_api_v1_projects__project_id__world_research_dossiers__dossier_id__seed_visuals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dossier_id",
+            "required": true,
+            "schema": {
+              "title": "Dossier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeedVisualsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedVisualsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Seed World Dossier Visuals",
+        "tags": [
+          "world-research"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/world-research/estimate": {
+      "post": {
+        "operationId": "estimate_world_research_api_v1_projects__project_id__world_research_estimate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateDossierRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateDossierModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate World Research",
+        "tags": [
+          "world-research"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/world-research/parallel-map": {
+      "get": {
+        "operationId": "list_parallel_map_api_v1_projects__project_id__world_research_parallel_map_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dossier_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dossier Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParallelMapListModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Parallel Map",
+        "tags": [
+          "world-research"
         ]
       }
     },

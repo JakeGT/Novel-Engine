@@ -37,6 +37,14 @@ from backend.domain.visuals import (
     ThemeId,
     VisualStyle,
 )
+from backend.domain.world_research import (
+    DossierStatus,
+    ParallelismMode,
+    ResearchEffort,
+    WorldDossierContent,
+    WorldParallelMapping,
+    WorldResearchDossier,
+)
 
 
 def _dt(value: str | None) -> datetime:
@@ -108,6 +116,7 @@ async def export_v5_sections(
     research_store: Any = None,
     gpu_store: Any = None,
     character_voice_store: Any = None,
+    world_research_store: Any = None,
     adapters: list[LoraAdapter] | None = None,
     omitted_loras: list[str] = (),  # type: ignore[assignment]
     max_entries: int = 50_000,
@@ -334,6 +343,56 @@ async def export_v5_sections(
                 for sh in sorted(sheets, key=lambda x: (x.plan_id, x.branch_id or "", x.id))
             ]
 
+    if world_research_store is not None:
+        dossiers = await world_research_store.list_dossiers(
+            workspace_id, project_id, all_branches=True, limit=max_entries
+        )
+        if dossiers:
+            sections["world_research_dossiers"] = [
+                {
+                    "id": d.id,
+                    "branch": "main" if d.branch_id is None else str(d.branch_id),
+                    "anchor_query": d.anchor_query,
+                    "era_genre_brief": d.era_genre_brief,
+                    "parallelism_mode": d.parallelism_mode.value,
+                    "effort": d.effort.value,
+                    "status": d.status.value,
+                    "drill_down_entity_id": d.drill_down_entity_id,
+                    "job_id": d.job_id,
+                    "proposal_id": d.proposal_id,
+                    "content": d.content.model_dump(mode="json"),
+                    "created_by": d.created_by,
+                    "created_at": d.created_at.isoformat(),
+                    "updated_at": d.updated_at.isoformat(),
+                }
+                for d in sorted(dossiers, key=lambda x: (x.created_at, x.id))
+            ]
+        mappings = await world_research_store.list_mappings(
+            workspace_id, project_id, all_branches=True
+        )
+        if mappings:
+            sections["world_parallel_mappings"] = [
+                {
+                    "id": m.id,
+                    "branch": "main" if m.branch_id is None else str(m.branch_id),
+                    "dossier_id": m.dossier_id,
+                    "canon_entity_id": m.canon_entity_id,
+                    "fictional_name": m.fictional_name,
+                    "real_world_name": m.real_world_name,
+                    "real_world_kind": m.real_world_kind,
+                    "osm_id": m.osm_id,
+                    "wikidata_id": m.wikidata_id,
+                    "lat": m.lat,
+                    "lon": m.lon,
+                    "norm_x": m.norm_x,
+                    "norm_y": m.norm_y,
+                    "adaptation_notes": m.adaptation_notes,
+                    "created_at": m.created_at.isoformat(),
+                    "updated_at": m.updated_at.isoformat(),
+                }
+                for m in sorted(mappings, key=lambda x: (x.created_at, x.id))
+            ]
+
     return sections
 
 
@@ -365,6 +424,7 @@ async def restore_v5_sections(
     research_store: Any = None,
     gpu_store: Any = None,
     character_voice_store: Any = None,
+    world_research_store: Any = None,
 ) -> dict[str, int]:
     """Restore v5/v6 sections into the target project idempotently."""
     counts: dict[str, int] = {}
@@ -640,6 +700,66 @@ async def restore_v5_sections(
                 )
                 restored_sheets += 1
             counts["scene_beat_sheets"] = restored_sheets
+
+    if world_research_store is not None:
+        if archive.get("world_research_dossiers"):
+            restored_dossiers = 0
+            for raw in archive["world_research_dossiers"]:
+                branch_ref = raw.get("branch", "main")
+                branch_id = None if branch_ref == "main" else branches.get(branch_ref)
+                await world_research_store.save_dossier(
+                    WorldResearchDossier(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        id=raw["id"],
+                        branch_id=branch_id,
+                        anchor_query=raw["anchor_query"],
+                        era_genre_brief=raw.get("era_genre_brief") or "",
+                        parallelism_mode=ParallelismMode(
+                            raw.get("parallelism_mode", "fictional_parallel")
+                        ),
+                        effort=ResearchEffort(raw.get("effort", "quick")),
+                        status=DossierStatus(raw.get("status", "draft")),
+                        drill_down_entity_id=raw.get("drill_down_entity_id"),
+                        job_id=raw.get("job_id"),
+                        proposal_id=raw.get("proposal_id"),
+                        content=WorldDossierContent.model_validate(raw.get("content") or {}),
+                        created_by=raw.get("created_by"),
+                        created_at=_dt(raw.get("created_at")),
+                        updated_at=_dt(raw.get("updated_at")),
+                    )
+                )
+                restored_dossiers += 1
+            counts["world_research_dossiers"] = restored_dossiers
+        if archive.get("world_parallel_mappings"):
+            restored_mappings = 0
+            for raw in archive["world_parallel_mappings"]:
+                branch_ref = raw.get("branch", "main")
+                branch_id = None if branch_ref == "main" else branches.get(branch_ref)
+                await world_research_store.save_mapping(
+                    WorldParallelMapping(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        id=raw["id"],
+                        branch_id=branch_id,
+                        dossier_id=raw["dossier_id"],
+                        canon_entity_id=raw["canon_entity_id"],
+                        fictional_name=raw["fictional_name"],
+                        real_world_name=raw["real_world_name"],
+                        real_world_kind=raw.get("real_world_kind") or "district",
+                        osm_id=raw.get("osm_id"),
+                        wikidata_id=raw.get("wikidata_id"),
+                        lat=raw.get("lat"),
+                        lon=raw.get("lon"),
+                        norm_x=raw.get("norm_x"),
+                        norm_y=raw.get("norm_y"),
+                        adaptation_notes=raw.get("adaptation_notes") or "",
+                        created_at=_dt(raw.get("created_at")),
+                        updated_at=_dt(raw.get("updated_at")),
+                    )
+                )
+                restored_mappings += 1
+            counts["world_parallel_mappings"] = restored_mappings
 
     return counts
 

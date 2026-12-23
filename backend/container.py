@@ -190,6 +190,10 @@ class Container:
     beta_reader_store: Any = None
     beta_reader_service: Any = None
     manuscript_service: Any = None
+    # Real-world research & parallel worldbuilding (ADR-032, WLD-001).
+    world_open_data: Any = None
+    world_research_store: Any = None
+    world_research_service: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -1249,4 +1253,34 @@ def build_container(settings: Settings | None = None) -> Container:
         tenancy=container.tenancy_service,
         local_mode=not resolved.is_hosted,
     )
+    from backend.adapters.world_open_data import HttpWorldOpenDataAdapter
+    from backend.adapters.world_research_store import PostgresWorldResearchStore
+    from backend.services.world_research_service import WorldResearchService
+
+    container.world_open_data = HttpWorldOpenDataAdapter()
+    container.world_research_store = PostgresWorldResearchStore(database.session_factory)
+    container.world_research_service = WorldResearchService(
+        store=container.world_research_store,
+        open_data=container.world_open_data,
+        research=container.research_service,
+        reader=container.canon_repository,
+        journal=container.journal,
+        mutations=container.mutation_service,
+        runner=container.job_runner,
+        ai=container.ai,
+        story_time=container.story_time_service,
+        visuals=container.visual_service,
+        studio_store=container.studio_store,
+        sources=container.source_service,
+        settings=resolved,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        controls=container.assistant_settings,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=resolved.AI_MODEL,
+        local_mode=not resolved.is_hosted,
+    )
+    container.world_research_service.register_jobs()
+    container.archive_service.world_research_store = container.world_research_store
     return container

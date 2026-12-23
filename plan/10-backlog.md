@@ -467,7 +467,7 @@ Added 2026-12-20 ([ADR-031](decisions/031-human-writer-workflows-voice-beats-rev
 Added 2026-12-23 ([ADR-032](decisions/032-real-world-research-parallel-worldbuilding.md), [Wave 3 plan](wave-3-human-writer-workflows-todo.md)). Delivered as Wave 3D stacked on Wave 3C.
 
 - **WLD-001 · P2 (Wave 3D) — Real-world research & parallel worldbuilder:** per-seed Parallelism Dial (`real_world`, `fictional_parallel`, `loose_inspiration`), 3-tier Effort Slider (`quick`: Wikipedia/Wikidata + OpenStreetMap/Nominatim/Overpass topology & `HowLong` distances; `standard`: + BYOK web search over heritage archives, news & indexed public forums; `deep`: + multi-hop neighborhood/era drill-down & subreddit/forum local-flavor distillation), manual excerpt intake for login-walled sources, source reliability labels (`gazetteer`, `historical`, `local_lore`), editable World Dossier → `VIA_WEB` review-gated canon seed, persisted archive-portable Real↔Fictional Mapping Ledger (excluded from Fictionalized Parallel drafting prompts; translates drill-down queries while stripping story secrets), normalized spatial coordinates + schematic vector district map, and one-click `VisualStyle` reference seeding.
-  - **Status:** Accepted (planned 2026-12-23, ADR-032, Wave 3D). Not yet implemented.
+  - **Status:** Built (2026-12-23, ADR-032, Wave 3D, migration `0073_world_research_dossiers`, Archive v6, `WorldResearchPage.tsx`). Verified hermetically against deterministic open-data & AI fakes; live Nominatim/Overpass/Wikipedia/BYOK search rehearsal still open.
 
 ## Full remote-control stateful SSE MCP (ADR-033, Planned)
 

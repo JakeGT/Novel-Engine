@@ -695,6 +695,30 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "confusion_points": ["Scene 1: Unclear what Mara was carrying."],
         },
     },
+    "world-research-dossier": {
+        "fictional parallel Exeter": {
+            "anchor_query": "Exeter, Devon",
+            "era_genre_brief": "1840s gaslamp harbour mystery",
+            "parallelism_mode": __import__(
+                "backend.domain.world_research", fromlist=["ParallelismMode"]
+            ).ParallelismMode.FICTIONAL_PARALLEL,
+            "effort": __import__(
+                "backend.domain.world_research", fromlist=["ResearchEffort"]
+            ).ResearchEffort.QUICK,
+            "open_data_json": '{"anchor": {"name": "Exeter", "lat": 50.7236, "lon": -3.5275}}',
+            "web_excerpts": [],
+            "manual_excerpts": ["[local_lore] River mist: Fog rises off the leats at dusk."],
+            "existing_mappings_summary": "",
+        },
+    },
+    "world-research-anachronism": {
+        "real world Bristol check": {
+            "anchor_query": "Bristol, UK",
+            "era_genre_brief": "1835 maritime realism",
+            "dossier_facts": "Place (gazetteer): Clifton — Hilltop terraces above Avon Gorge.",
+            "scene_text": "Clara drove her petrol motorcar across the Clifton Suspension Bridge in 1835.",
+        },
+    },
     "reply-as-json": {
         "after a system message": {
             "messages": [

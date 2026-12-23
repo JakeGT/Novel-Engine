@@ -363,6 +363,7 @@ class CanonArchiveService:
         self.research_store: Any = None
         self.gpu_store: Any = None
         self.character_voice_store: Any = None
+        self.world_research_store: Any = None
 
     # ----------------------------------------------- authorized entry points
     async def _require_owner(self, scope: AccessScope, workspace_id: str, project_id: str) -> None:
@@ -919,6 +920,7 @@ class CanonArchiveService:
             research_store=self.research_store,
             gpu_store=self.gpu_store,
             character_voice_store=self.character_voice_store,
+            world_research_store=self.world_research_store,
             adapters=gpu_adapters,
             omitted_loras=omitted_loras,
             max_entries=MAX_ENTRIES,
@@ -1868,6 +1870,7 @@ class CanonArchiveService:
             research_store=self.research_store,
             gpu_store=self.gpu_store,
             character_voice_store=self.character_voice_store,
+            world_research_store=self.world_research_store,
         )
         if v5_counts:
             result.update(v5_counts)

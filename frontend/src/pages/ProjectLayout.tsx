@@ -74,6 +74,7 @@ const LATER_PAGES: { id: PageId; label: string; icon: IconName }[] = [
   { id: 'betareader', label: 'Beta reader', icon: 'eye' },
   { id: 'rules', label: 'Story rules', icon: 'shield' },
   { id: 'timeline', label: 'Timeline', icon: 'timeline' },
+  { id: 'worldresearch', label: 'World research', icon: 'pin' },
   { id: 'whatifs', label: 'What-ifs', icon: 'branch' },
   { id: 'history', label: 'History', icon: 'clock' },
   { id: 'customize', label: 'Types and fields', icon: 'sliders' },
@@ -85,6 +86,7 @@ const PAGE_PATHS: Partial<Record<PageId, string>> = {
   whatifs: 'what-ifs',
   revision: 'revision-inbox',
   betareader: 'beta-reader',
+  worldresearch: 'world-research',
 }
 
 export function ProjectLayout() {
@@ -160,6 +162,7 @@ export function ProjectLayout() {
     if (page === 'what-ifs') rememberVisit(projectId, 'whatifs')
     if (page === 'revision-inbox') rememberVisit(projectId, 'revision')
     if (page === 'beta-reader') rememberVisit(projectId, 'betareader')
+    if (page === 'world-research') rememberVisit(projectId, 'worldresearch')
   }, [location.pathname, projectId])
 
   // More than the starter setup means the author has made types or kinds of fact of their own.

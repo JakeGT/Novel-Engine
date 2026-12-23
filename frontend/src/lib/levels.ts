@@ -12,6 +12,7 @@ export type PageId =
   | 'betareader'
   | 'rules'
   | 'timeline'
+  | 'worldresearch'
   | 'whatifs'
   | 'history'
   | 'customize'

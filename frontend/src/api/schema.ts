@@ -6609,6 +6609,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/world-research/dossiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List World Dossiers */
+        get: operations["list_world_dossiers_api_v1_projects__project_id__world_research_dossiers_get"];
+        put?: never;
+        /** Start World Dossier */
+        post: operations["start_world_dossier_api_v1_projects__project_id__world_research_dossiers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get World Dossier */
+        get: operations["get_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete World Dossier */
+        delete: operations["delete_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update World Dossier */
+        patch: operations["update_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}/check-anachronisms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check World Anachronisms */
+        post: operations["check_world_anachronisms_api_v1_projects__project_id__world_research_dossiers__dossier_id__check_anachronisms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}/seed-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Seed World Dossier To Review */
+        post: operations["seed_world_dossier_to_review_api_v1_projects__project_id__world_research_dossiers__dossier_id__seed_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/world-research/dossiers/{dossier_id}/seed-visuals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Seed World Dossier Visuals */
+        post: operations["seed_world_dossier_visuals_api_v1_projects__project_id__world_research_dossiers__dossier_id__seed_visuals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/world-research/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Estimate World Research */
+        post: operations["estimate_world_research_api_v1_projects__project_id__world_research_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/world-research/parallel-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Parallel Map */
+        get: operations["list_parallel_map_api_v1_projects__project_id__world_research_parallel_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rag/query": {
         parameters: {
             query?: never;
@@ -7479,6 +7601,41 @@ export interface components {
             /** Starts */
             starts?: (components["schemas"]["Unknown"] | components["schemas"]["At"] | components["schemas"]["Between"] | components["schemas"]["Relative"]) | null;
             visibility?: components["schemas"]["FactVisibility"] | null;
+        };
+        /** AnachronismIssue */
+        AnachronismIssue: {
+            /**
+             * Category
+             * @default geography
+             */
+            category: string;
+            /**
+             * Dossier Reference
+             * @default
+             */
+            dossier_reference: string;
+            /** Explanation */
+            explanation: string;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
+            /**
+             * Severity
+             * @default note
+             */
+            severity: string;
+        };
+        /** AnachronismReportModel */
+        AnachronismReportModel: {
+            /** Issues */
+            issues?: components["schemas"]["AnachronismIssue"][];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
         };
         /** AnchorModel */
         AnchorModel: {
@@ -8679,6 +8836,13 @@ export interface components {
             /** @description For not_both: the fact that cannot stand with pattern */
             not_with?: components["schemas"]["Pattern"] | null;
             pattern: components["schemas"]["Pattern"];
+        };
+        /** CheckAnachronismsRequest */
+        CheckAnachronismsRequest: {
+            /** Plan Id */
+            plan_id?: string | null;
+            /** Text */
+            text?: string | null;
         };
         /** CheckEstimateModel */
         CheckEstimateModel: {
@@ -10098,6 +10262,215 @@ export interface components {
             /** Scope Id */
             scope_id?: string | null;
         };
+        /** DossierCitation */
+        DossierCitation: {
+            /**
+             * Excerpt
+             * @default
+             */
+            excerpt: string;
+            /**
+             * Provider
+             * @default open_data
+             */
+            provider: string;
+            /** @default historical */
+            reliability_tier: components["schemas"]["SourceReliabilityTier"];
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** DossierCultureNote */
+        DossierCultureNote: {
+            /**
+             * Category
+             * @default atmosphere
+             */
+            category: string;
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /** Key */
+            key: string;
+            /** @default local_lore */
+            reliability_tier: components["schemas"]["SourceReliabilityTier"];
+            /**
+             * Selected
+             * @default true
+             */
+            selected: boolean;
+            /** Source Urls */
+            source_urls?: string[];
+            /** Title */
+            title: string;
+        };
+        /** DossierDistance */
+        DossierDistance: {
+            /** Distance Km */
+            distance_km: number;
+            /** Estimated Minutes */
+            estimated_minutes: number;
+            /** From Key */
+            from_key: string;
+            /**
+             * Mode
+             * @default walking
+             */
+            mode: string;
+            /** @default gazetteer */
+            reliability_tier: components["schemas"]["SourceReliabilityTier"];
+            /**
+             * Selected
+             * @default true
+             */
+            selected: boolean;
+            /** Story Amount */
+            story_amount: number;
+            /**
+             * Story Unit
+             * @default hour
+             */
+            story_unit: string;
+            /** To Key */
+            to_key: string;
+        };
+        /** DossierEvent */
+        DossierEvent: {
+            /**
+             * Era Label
+             * @default
+             */
+            era_label: string;
+            /** Fictional Name */
+            fictional_name: string;
+            /** Key */
+            key: string;
+            /** Place Keys */
+            place_keys?: string[];
+            /** Real World Name */
+            real_world_name: string;
+            /** @default historical */
+            reliability_tier: components["schemas"]["SourceReliabilityTier"];
+            /**
+             * Selected
+             * @default true
+             */
+            selected: boolean;
+            /** Source Urls */
+            source_urls?: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+        };
+        /** DossierFaction */
+        DossierFaction: {
+            /**
+             * Adaptation Notes
+             * @default
+             */
+            adaptation_notes: string;
+            /** Canon Entity Id */
+            canon_entity_id?: string | null;
+            /** Fictional Name */
+            fictional_name: string;
+            /** Home Place Key */
+            home_place_key?: string | null;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @default institution
+             */
+            kind: string;
+            /** Real World Name */
+            real_world_name: string;
+            /** @default historical */
+            reliability_tier: components["schemas"]["SourceReliabilityTier"];
+            /**
+             * Selected
+             * @default true
+             */
+            selected: boolean;
+            /** Source Urls */
+            source_urls?: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Wikidata Id */
+            wikidata_id?: string | null;
+        };
+        /** DossierPlace */
+        DossierPlace: {
+            /**
+             * Adaptation Notes
+             * @default
+             */
+            adaptation_notes: string;
+            /**
+             * Architecture
+             * @default
+             */
+            architecture: string;
+            /**
+             * Atmosphere
+             * @default
+             */
+            atmosphere: string;
+            /** Canon Entity Id */
+            canon_entity_id?: string | null;
+            /**
+             * Entity Type
+             * @default Location
+             */
+            entity_type: string;
+            /** Fictional Name */
+            fictional_name: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @default district
+             */
+            kind: string;
+            /** Lat */
+            lat?: number | null;
+            /** Lon */
+            lon?: number | null;
+            /** Norm X */
+            norm_x?: number | null;
+            /** Norm Y */
+            norm_y?: number | null;
+            /** Osm Id */
+            osm_id?: string | null;
+            /** Real World Name */
+            real_world_name: string;
+            /** @default gazetteer */
+            reliability_tier: components["schemas"]["SourceReliabilityTier"];
+            /**
+             * Selected
+             * @default true
+             */
+            selected: boolean;
+            /** Source Urls */
+            source_urls?: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Wikidata Id */
+            wikidata_id?: string | null;
+        };
         /**
          * DraftIntent
          * @description What a drafted scene is for (STY-003), only where the author's own words say it.
@@ -10501,6 +10874,52 @@ export interface components {
             kind: "enum";
             /** Value */
             value: string;
+        };
+        /** EstimateDossierModel */
+        EstimateDossierModel: {
+            /** Anchor Query */
+            anchor_query: string;
+            /** Byok Search Active */
+            byok_search_active: boolean;
+            /** Completion Tokens */
+            completion_tokens: number;
+            /** Effort */
+            effort: string;
+            /** Notices */
+            notices?: string[];
+            /** Open Data Calls */
+            open_data_calls: number;
+            /** Page Fetches */
+            page_fetches: number;
+            /** Parallelism Mode */
+            parallelism_mode: string;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Web Search Queries */
+            web_search_queries: number;
+        };
+        /** EstimateDossierRequest */
+        EstimateDossierRequest: {
+            /**
+             * Anchor Query
+             * @default
+             */
+            anchor_query: string;
+            /** Drill Down Entity Id */
+            drill_down_entity_id?: string | null;
+            /** @default quick */
+            effort: components["schemas"]["ResearchEffort"];
+            /**
+             * Focus
+             * @default
+             */
+            focus: string;
+            /** Manual Excerpts */
+            manual_excerpts?: components["schemas"]["ManualExcerptInput"][];
+            /** @default fictional_parallel */
+            parallelism_mode: components["schemas"]["ParallelismMode"];
         };
         /**
          * EventClaim
@@ -11755,6 +12174,32 @@ export interface components {
          * @enum {string}
          */
         LoraScopeKind: "character" | "item" | "location" | "style";
+        /** ManualExcerpt */
+        ManualExcerpt: {
+            /** Content */
+            content: string;
+            /** Id */
+            id: string;
+            /**
+             * Source Label
+             * @default author excerpt
+             */
+            source_label: string;
+            /** Title */
+            title: string;
+        };
+        /** ManualExcerptInput */
+        ManualExcerptInput: {
+            /** Content */
+            content: string;
+            /**
+             * Source Label
+             * @default author excerpt
+             */
+            source_label: string;
+            /** Title */
+            title: string;
+        };
         /** ManuscriptChapterModel */
         ManuscriptChapterModel: {
             /** Number */
@@ -12551,6 +12996,58 @@ export interface components {
             /** Together */
             together: string[];
         };
+        /** ParallelMapListModel */
+        ParallelMapListModel: {
+            /** Items */
+            items: components["schemas"]["ParallelMappingModel"][];
+        };
+        /** ParallelMappingModel */
+        ParallelMappingModel: {
+            /**
+             * Adaptation Notes
+             * @default
+             */
+            adaptation_notes: string;
+            /** Canon Entity Id */
+            canon_entity_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Dossier Id */
+            dossier_id: string;
+            /** Fictional Name */
+            fictional_name: string;
+            /** Id */
+            id: string;
+            /** Lat */
+            lat?: number | null;
+            /** Lon */
+            lon?: number | null;
+            /** Norm X */
+            norm_x?: number | null;
+            /** Norm Y */
+            norm_y?: number | null;
+            /** Osm Id */
+            osm_id?: string | null;
+            /** Real World Kind */
+            real_world_kind: string;
+            /** Real World Name */
+            real_world_name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Wikidata Id */
+            wikidata_id?: string | null;
+        };
+        /**
+         * ParallelismMode
+         * @enum {string}
+         */
+        ParallelismMode: "real_world" | "fictional_parallel" | "loose_inspiration";
         /** PartPacingModel */
         PartPacingModel: {
             /**
@@ -13675,6 +14172,11 @@ export interface components {
             /** Body */
             body: string;
         };
+        /**
+         * ResearchEffort
+         * @enum {string}
+         */
+        ResearchEffort: "quick" | "standard" | "deep";
         /** ResearchHitModel */
         ResearchHitModel: {
             /**
@@ -15129,6 +15631,59 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SeedReviewRequest */
+        SeedReviewRequest: {
+            /**
+             * Include Distances
+             * @default true
+             */
+            include_distances: boolean;
+            /**
+             * Include Events
+             * @default true
+             */
+            include_events: boolean;
+        };
+        /** SeedReviewResponse */
+        SeedReviewResponse: {
+            /** Dossier Id */
+            dossier_id: string;
+            /** Mappings Saved */
+            mappings_saved: number;
+            /** Notes Saved */
+            notes_saved: number;
+            /** Operations Count */
+            operations_count: number;
+            /** Proposal Id */
+            proposal_id: string;
+            /** Status */
+            status: string;
+            /** Suggested Travel Times */
+            suggested_travel_times?: {
+                [key: string]: unknown;
+            }[];
+            /** Travel Times Applied */
+            travel_times_applied: number;
+            /** Via */
+            via: string;
+        };
+        /** SeedVisualsRequest */
+        SeedVisualsRequest: {
+            theme_id?: components["schemas"]["ThemeId"] | null;
+        };
+        /** SeedVisualsResponse */
+        SeedVisualsResponse: {
+            /** Base Checkpoint */
+            base_checkpoint: string;
+            /** Dossier Id */
+            dossier_id: string;
+            /** Negative Guidance */
+            negative_guidance: string;
+            /** Prompt Seeds */
+            prompt_seeds?: string[];
+            /** Theme Id */
+            theme_id: string;
+        };
         /** SegmentListModel */
         SegmentListModel: {
             /** Items */
@@ -15432,6 +15987,11 @@ export interface components {
          * @enum {string}
          */
         SourceKind: "paste" | "markdown" | "scene";
+        /**
+         * SourceReliabilityTier
+         * @enum {string}
+         */
+        SourceReliabilityTier: "gazetteer" | "historical" | "local_lore";
         /** SpannedFactModel */
         SpannedFactModel: {
             /** Ends */
@@ -15507,6 +16067,45 @@ export interface components {
             stage: "gather" | "checks" | "keep";
             /** Words */
             words: string;
+        };
+        /** StartDossierRequest */
+        StartDossierRequest: {
+            /**
+             * Anchor Query
+             * @default
+             */
+            anchor_query: string;
+            /** Confirmed Tokens */
+            confirmed_tokens?: number | null;
+            /** Drill Down Entity Id */
+            drill_down_entity_id?: string | null;
+            /** @default quick */
+            effort: components["schemas"]["ResearchEffort"];
+            /**
+             * Era Genre Brief
+             * @default
+             */
+            era_genre_brief: string;
+            /**
+             * Focus
+             * @default
+             */
+            focus: string;
+            /** Manual Excerpts */
+            manual_excerpts?: components["schemas"]["ManualExcerptInput"][];
+            /** @default fictional_parallel */
+            parallelism_mode: components["schemas"]["ParallelismMode"];
+            /**
+             * Travel Mode
+             * @default walking
+             */
+            travel_mode: string;
+        };
+        /** StartDossierResponse */
+        StartDossierResponse: {
+            dossier: components["schemas"]["WorldDossierModel"];
+            /** Job Id */
+            job_id: string;
         };
         /** StartSubagentAuditRequest */
         StartSubagentAuditRequest: {
@@ -16080,6 +16679,15 @@ export interface components {
              */
             supports_streaming: boolean;
         };
+        /** UpdateDossierRequest */
+        UpdateDossierRequest: {
+            /** Add Manual Excerpts */
+            add_manual_excerpts?: components["schemas"]["ManualExcerptInput"][];
+            content?: components["schemas"]["WorldDossierContent"] | null;
+            /** Era Genre Brief */
+            era_genre_brief?: string | null;
+            parallelism_mode?: components["schemas"]["ParallelismMode"] | null;
+        };
         /** UpdateEntityOp */
         UpdateEntityOp: {
             /** Aliases */
@@ -16556,6 +17164,31 @@ export interface components {
             /** @default portrait */
             task: components["schemas"]["VisualTask"];
         };
+        /** VisualCues */
+        VisualCues: {
+            /**
+             * Architecture
+             * @default
+             */
+            architecture: string;
+            /**
+             * Avoid Cues
+             * @default
+             */
+            avoid_cues: string;
+            /**
+             * Climate And Light
+             * @default
+             */
+            climate_and_light: string;
+            /**
+             * Palette And Materials
+             * @default
+             */
+            palette_and_materials: string;
+            /** Prompt Seeds */
+            prompt_seeds?: string[];
+        };
         /** VisualDraftListModel */
         VisualDraftListModel: {
             /** Items */
@@ -16994,6 +17627,72 @@ export interface components {
              */
             key_hint: string;
             provider: components["schemas"]["ResearchProvider"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WorldDossierContent */
+        WorldDossierContent: {
+            /** Citations */
+            citations?: components["schemas"]["DossierCitation"][];
+            /** Culture Notes */
+            culture_notes?: components["schemas"]["DossierCultureNote"][];
+            /** Distances */
+            distances?: components["schemas"]["DossierDistance"][];
+            /** Events */
+            events?: components["schemas"]["DossierEvent"][];
+            /** Factions */
+            factions?: components["schemas"]["DossierFaction"][];
+            /** Manual Excerpts */
+            manual_excerpts?: components["schemas"]["ManualExcerpt"][];
+            /** Notices */
+            notices?: string[];
+            /** Places */
+            places?: components["schemas"]["DossierPlace"][];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            visual_cues?: components["schemas"]["VisualCues"];
+        };
+        /** WorldDossierListModel */
+        WorldDossierListModel: {
+            /** Items */
+            items: components["schemas"]["WorldDossierModel"][];
+        };
+        /** WorldDossierModel */
+        WorldDossierModel: {
+            /** Anchor Query */
+            anchor_query: string;
+            /** Branch Id */
+            branch_id?: string | null;
+            content: components["schemas"]["WorldDossierContent"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by?: string | null;
+            /** Drill Down Entity Id */
+            drill_down_entity_id?: string | null;
+            /** Effort */
+            effort: string;
+            /** Era Genre Brief */
+            era_genre_brief: string;
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id?: string | null;
+            /** Parallelism Mode */
+            parallelism_mode: string;
+            /** Proposal Id */
+            proposal_id?: string | null;
+            /** Status */
+            status: string;
             /**
              * Updated At
              * Format: date-time
@@ -31024,6 +31723,350 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditEstimateModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_world_dossiers_api_v1_projects__project_id__world_research_dossiers_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorldDossierListModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_world_dossier_api_v1_projects__project_id__world_research_dossiers_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartDossierRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartDossierResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dossier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorldDossierModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dossier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_world_dossier_api_v1_projects__project_id__world_research_dossiers__dossier_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dossier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDossierRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorldDossierModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_world_anachronisms_api_v1_projects__project_id__world_research_dossiers__dossier_id__check_anachronisms_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dossier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckAnachronismsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnachronismReportModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    seed_world_dossier_to_review_api_v1_projects__project_id__world_research_dossiers__dossier_id__seed_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dossier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeedReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeedReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    seed_world_dossier_visuals_api_v1_projects__project_id__world_research_dossiers__dossier_id__seed_visuals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dossier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeedVisualsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeedVisualsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    estimate_world_research_api_v1_projects__project_id__world_research_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstimateDossierRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateDossierModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_parallel_map_api_v1_projects__project_id__world_research_parallel_map_get: {
+        parameters: {
+            query?: {
+                dossier_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParallelMapListModel"];
                 };
             };
             /** @description Validation Error */

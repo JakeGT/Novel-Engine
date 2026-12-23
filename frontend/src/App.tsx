@@ -45,6 +45,9 @@ const TimelinePage = lazy(() => import('./pages/TimelinePage').then((m) => ({ de
 const WhatIfAuditPage = lazy(() => import('./pages/WhatIfAuditPage').then((m) => ({ default: m.WhatIfAuditPage })))
 const WhatIfPage = lazy(() => import('./pages/WhatIfsPage').then((m) => ({ default: m.WhatIfPage })))
 const WhatIfsPage = lazy(() => import('./pages/WhatIfsPage').then((m) => ({ default: m.WhatIfsPage })))
+const WorldResearchPage = lazy(() =>
+  import('./pages/WorldResearchPage').then((m) => ({ default: m.WorldResearchPage })),
+)
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -85,6 +88,7 @@ export default function App() {
                 <Route path="pacing" element={<PacingPage />} />
                 <Route path="beta-reader" element={<BetaReaderPage />} />
                 <Route path="manuscript" element={<ManuscriptPage />} />
+                <Route path="world-research" element={<WorldResearchPage />} />
                 <Route path="audits/:jobId" element={<AuditPage />} />
                 <Route path="rules" element={<RulesPage />} />
                 <Route path="timeline" element={<TimelinePage />} />
