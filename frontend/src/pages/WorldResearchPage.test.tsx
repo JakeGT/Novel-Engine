@@ -168,6 +168,12 @@ function baseMocks(overrides: Record<string, unknown> = {}) {
 }
 
 describe('WorldResearchPage', () => {
+  it('explains how to start when no dossiers exist', async () => {
+    baseMocks({ 'GET /world-research/dossiers': { items: [] } })
+    renderInProject(<WorldResearchPage />)
+    expect(await screen.findByText(/Search a real city or region above/)).toBeVisible()
+  })
+
   it('renders schematic SVG map, reliability tiers, review seeding, and passes a11y + plain-language checks', async () => {
     baseMocks()
     const user = userEvent.setup()

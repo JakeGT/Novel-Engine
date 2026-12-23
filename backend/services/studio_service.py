@@ -1128,6 +1128,7 @@ class StudioService:
         words: int,
         beat_plan: bool = False,
         mode: str = "whole",
+        target_beat_ids: list[str] | None = None,
         polish_voices: bool = False,
         verify_and_repair: bool = False,
     ) -> Estimate:
@@ -1144,7 +1145,21 @@ class StudioService:
             completion_tokens += math.ceil(words * TOKENS_PER_WORD) * variants
         using_agent = verify_and_repair and self.agent_runtime is not None
         planning = None
-        if beat_plan and mode == "whole":
+        sheet = (
+            await self.beat_sheets.get_sheet(scope, workspace_id, project_id, plan_id)
+            if self.beat_sheets is not None
+            else None
+        )
+        if sheet is not None and sheet.beats:
+            from backend.domain.character_voice import format_beat_sheet_for_prompt
+
+            guide = format_beat_sheet_for_prompt(
+                sheet,
+                target_beat_ids=target_beat_ids or None,
+                only_planned=mode == "continue" and not target_beat_ids,
+            )
+            prompt_tokens += math.ceil(len(guide.split()) * TOKENS_PER_WORD) * variants
+        elif beat_plan and mode == "whole":
             plan = _beat_estimate(context.manifest.words)
             planning = await self.sending(scope, workspace_id, plan, role="check")
             # Each variant also reads the guide the planner writes.
@@ -1287,6 +1302,7 @@ class StudioService:
                 words=words,
                 beat_plan=beat_plan,
                 mode=mode,
+                target_beat_ids=target_beat_ids,
                 polish_voices=polish_voices,
                 verify_and_repair=verify_and_repair,
             )
@@ -1753,6 +1769,27 @@ class StudioService:
                 return False
         available = getattr(self._ai, "is_available", None)
         return bool(available()) if callable(available) else True
+
+    async def list_jobs(
+        self, scope: AccessScope, workspace_id: str, project_id: str, *, limit: int
+    ) -> list[Job]:
+        await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
+        return list(
+            await self._jobs.list_for_project(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                branch_id=await self._draft_branch(workspace_id, project_id),
+                limit=limit,
+            )
+        )
+
+    async def job_in_branch(
+        self, scope: AccessScope, workspace_id: str, project_id: str, job_id: str
+    ) -> Job:
+        job = await self.job(scope, workspace_id, project_id, job_id)
+        if job.payload.get("branch_id") != await self._draft_branch(workspace_id, project_id):
+            raise NotFoundError("That piece of work was not found.")
+        return job
 
     async def job(self, scope: AccessScope, workspace_id: str, project_id: str, job_id: str) -> Job:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)

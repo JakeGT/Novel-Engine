@@ -279,7 +279,7 @@ async def read_resource(
         )
 
     if tail == ["plan"]:
-        items = await container.plan_service.outline(scope, ws, prj)
+        items = (await container.plan_service.outline(scope, ws, prj)).items
         payload = {
             "story": prj,
             "items": [

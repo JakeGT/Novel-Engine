@@ -13,6 +13,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.api.v1.canon_mutations import OperationDecisionItem
+from backend.api.v1.impact import get_impact_service
 from backend.domain.access_keys import AccessKeyScope
 from backend.domain.beta_reader import BetaLens
 from backend.domain.character_voice import SampleOrigin, SampleStatus, SceneBeat, SpeechRules
@@ -27,9 +29,14 @@ from backend.domain.manuscript import ChapterGrouping, ExportFormat, TkExportMod
 from backend.domain.operations import parse_operation
 from backend.domain.patches import TextAnchor
 from backend.domain.review import MutationIntent
+from backend.domain.sources import SourceKind
 from backend.domain.tenancy import Permission
 from backend.domain.visuals import VisualTask
 from backend.domain.world_research import ParallelismMode, ResearchEffort
+
+
+def _comment_target(value: str) -> CommentTargetKind:
+    return CommentTargetKind({"plan": "plan_item", "source": "source_text"}.get(value, value))
 
 
 def _scope_refusal(required: AccessKeyScope) -> str:
@@ -210,7 +217,7 @@ class _GenerateBeatSheetArgs(_ScopedStoryArgs):
 
 class _PolishVoicesArgs(_ScopedStoryArgs):
     scene_id: str = Field(min_length=1, max_length=200)
-    mode: Literal["rewrite", "patches"] = "patches"
+    mode: Literal["patches"] = "patches"
     confirmed_tokens: int = Field(default=25_000, ge=0)
 
 
@@ -287,7 +294,7 @@ class _CompileManuscriptArgs(_ScopedStoryArgs):
 class _ReviewProposalArgs(_ScopedStoryArgs):
     proposal_id: str = Field(min_length=1, max_length=200)
     decision: Literal["approve", "reject"] = "approve"
-    operation_decisions: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    operation_decisions: list[OperationDecisionItem] = Field(default_factory=list, max_length=100)
     note: str = Field(default="", max_length=500)
 
 
@@ -328,16 +335,16 @@ def build_extended_tools(
         return {
             "story": prj,
             "scene_id": args.scene_id,
-            "words": ctx.words,
-            "budget": ctx.budget,
+            "words": ctx.manifest.words,
+            "budget": ctx.manifest.budget,
             "items": [
                 {
                     "section": item.section.value,
-                    "label": item.label,
+                    "label": item.key,
                     "text": item.text,
                     "reason": item.reason,
                 }
-                for item in ctx.included
+                for item in ctx.manifest.items
             ],
         }
 
@@ -345,10 +352,14 @@ def build_extended_tools(
         args: _SearchPassagesArgs = call.arguments
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
-        texts = await call.container.source_service.list_sources(scope, ws, prj)
+        async with line_fn(call, scope):
+            texts = await call.container.source_service.texts(scope, ws, prj)
+            linked = await call.container.studio_service.scene_texts(ws, prj)
         q = args.query.lower()
         hits: list[dict[str, Any]] = []
         for src in texts:
+            if src.kind == SourceKind.SCENE and src.id not in linked:
+                continue
             try:
                 _, ver, _ = await call.container.source_service.version(ws, prj, src.id)
             except NotFoundError:
@@ -372,15 +383,16 @@ def build_extended_tools(
     async def list_rules(call: Any) -> dict[str, Any]:
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
-        found = await call.container.rules.rules(scope, ws, prj)
+        async with line_fn(call, scope):
+            found = await call.container.rule_service.rules(scope, ws, prj)
         return {
             "story": prj,
             "rules": [
                 {
-                    "id": r.id,
-                    "name": getattr(r, "name", ""),
-                    "body": getattr(r, "body", ""),
-                    "status": r.status.value if hasattr(r.status, "value") else str(r.status),
+                    "id": r.rule.id,
+                    "name": r.rule.title,
+                    "body": r.rule.sentence,
+                    "status": r.rule.status.value,
                 }
                 for r in found
             ],
@@ -411,18 +423,22 @@ def build_extended_tools(
         ws, prj = scope.workspace_id or "", scope.project_id or ""
         async with line_fn(call, scope):
             if args.mutation_id:
-                impact = await call.container.impact_service.for_mutation(scope, args.mutation_id)
+                impact = await get_impact_service(call.container).for_mutation(
+                    scope, args.mutation_id
+                )
             elif args.entity_id:
-                impact = await call.container.impact_service.for_entry(
+                impact = await get_impact_service(call.container).for_entry(
                     scope, ws, prj, args.entity_id
                 )
             else:
                 raise ValidationError("Provide either mutation_id or entity_id.")
         return {
             "story": prj,
-            "affected_records": len(getattr(impact, "records", ()) or ()),
-            "summary": getattr(impact, "summary", ""),
-            "warnings": [str(w) for w in (getattr(impact, "warnings", ()) or ())],
+            "affected_records": len(impact.affected),
+            "summary": ", ".join(impact.about),
+            "warnings": impact.not_checked,
+            "affected": [asdict(row) for row in impact.affected],
+            "may_be_affected": [asdict(row) for row in impact.may_be_affected],
         }
 
     async def list_comments(call: Any) -> dict[str, Any]:
@@ -434,7 +450,7 @@ def build_extended_tools(
                 scope,
                 ws,
                 prj,
-                target_kind=CommentTargetKind(args.target_kind) if args.target_kind else None,
+                target_kind=_comment_target(args.target_kind) if args.target_kind else None,
                 target_id=args.target_id,
             )
         items = []
@@ -485,7 +501,7 @@ def build_extended_tools(
             "total_words": report.total_words,
             "total_scenes": report.total_scenes,
             "written_scenes": report.written_scenes,
-            "pov_distribution": [asdict(p) for p in report.pov_distribution],
+            "pov_distribution": [asdict(p) for p in report.pov_balance],
             "scenes": [asdict(s) for s in report.scenes],
         }
 
@@ -504,7 +520,7 @@ def build_extended_tools(
                     "fork_revision": b.fork_revision,
                     "head_revision": b.head_revision,
                 }
-                for b in items
+                for b in (item.branch for item in items)
             ],
         }
 
@@ -596,13 +612,15 @@ def build_extended_tools(
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
         async with line_fn(call, scope):
-            profile, samples = await call.container.character_voice_service.get_voice(
+            bundle = await call.container.character_voice_service.get_voice(
                 scope, ws, prj, args.entity_id
             )
         return {
             "story": prj,
             "entity_id": args.entity_id,
-            "speech_rules": profile.speech_rules.as_dict() if profile else {},
+            "speech_rules": bundle.active_profile.speech_rules.as_dict()
+            if bundle.active_profile
+            else {},
             "samples": [
                 {
                     "id": s.id,
@@ -611,7 +629,7 @@ def build_extended_tools(
                     "status": s.status.value,
                     "pinned": s.pinned,
                 }
-                for s in samples
+                for s in bundle.samples
             ],
         }
 
@@ -639,7 +657,10 @@ def build_extended_tools(
         args: _ListLimitArgs = call.arguments
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
-        runs = await call.container.beta_reader_service.list_runs(scope, ws, prj, limit=args.limit)
+        async with line_fn(call, scope):
+            runs = await call.container.beta_reader_service.list_runs(
+                scope, ws, prj, limit=args.limit
+            )
         return {
             "story": prj,
             "runs": [
@@ -659,7 +680,10 @@ def build_extended_tools(
         args: _BetaRunArgs = call.arguments
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
-        run, notes = await call.container.beta_reader_service.get_run(scope, ws, prj, args.run_id)
+        async with line_fn(call, scope):
+            run, notes = await call.container.beta_reader_service.get_run(
+                scope, ws, prj, args.run_id
+            )
         return {
             "story": prj,
             "run": {
@@ -668,7 +692,7 @@ def build_extended_tools(
                 "lens": run.lens.value,
                 "scene_count": run.scene_count,
                 "scenes_completed": run.scenes_completed,
-                "takeaway": run.takeaway,
+                "takeaway": run.takeaway_report,
             },
             "notes": [
                 {
@@ -687,7 +711,8 @@ def build_extended_tools(
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
         style = await call.container.visual_service.get_style(scope, ws, prj)
-        drafts = await call.container.visual_service.list_drafts(scope, ws, prj)
+        async with line_fn(call, scope):
+            drafts = await call.container.visual_service.list_drafts(scope, ws, prj)
         adapters = await call.container.lora_service.list_adapters(scope, ws, prj)
         return {
             "story": prj,
@@ -720,9 +745,8 @@ def build_extended_tools(
         args: _ListLimitArgs = call.arguments
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
-        jobs = await call.container.jobs.list_for_project(
-            workspace_id=ws, project_id=prj, limit=args.limit
-        )
+        async with line_fn(call, scope):
+            jobs = await call.container.studio_service.list_jobs(scope, ws, prj, limit=args.limit)
         return {
             "story": prj,
             "jobs": [
@@ -741,7 +765,8 @@ def build_extended_tools(
         args: _JobIdArgs = call.arguments
         scope = await story_fn(call)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
-        job = await call.container.studio_service.job(scope, ws, prj, args.job_id)
+        async with line_fn(call, scope):
+            job = await call.container.studio_service.job_in_branch(scope, ws, prj, args.job_id)
         return {
             "story": prj,
             "job": {
@@ -836,13 +861,13 @@ def build_extended_tools(
                 scope,
                 ws,
                 prj,
-                target_kind=CommentTargetKind(args.target_kind),
+                target_kind=_comment_target(args.target_kind),
                 target_id=args.target_id,
                 body=args.body,
                 quote=args.quote,
                 comment_kind=CommentKind(args.comment_kind),
                 origin_target_kind=(
-                    CommentTargetKind(args.origin_target_kind) if args.origin_target_kind else None
+                    _comment_target(args.origin_target_kind) if args.origin_target_kind else None
                 ),
                 origin_target_id=args.origin_target_id,
             )
@@ -860,9 +885,10 @@ def build_extended_tools(
         ws, prj = scope.workspace_id or "", scope.project_id or ""
         from backend.domain.comments import CommentStatus
 
-        updated = await call.container.comment_service.set_status(
-            scope, ws, prj, args.comment_id, CommentStatus(args.status)
-        )
+        async with line_fn(call, scope):
+            updated = await call.container.comment_service.set_status(
+                scope, ws, prj, args.comment_id, CommentStatus(args.status)
+            )
         return {"story": prj, "comment_id": updated.id, "status": updated.status.value}
 
     async def upsert_beat_sheet(call: Any) -> dict[str, Any]:
@@ -871,7 +897,9 @@ def build_extended_tools(
         scope = await story_fn(call, Permission.PROJECT_WRITE)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
         parsed_beats = [
-            SceneBeat.from_dict(b, fallback_id=f"beat_{idx}")
+            SceneBeat.from_dict(
+                {**b, "text": b.get("text") or b.get("summary") or ""}, fallback_id=f"beat_{idx}"
+            )
             for idx, b in enumerate(args.beats, start=1)
         ]
         async with line_fn(call, scope):
@@ -933,14 +961,19 @@ def build_extended_tools(
                 return {"story": prj, "sample_id": sample.id, "status": sample.status.value}
             if not args.sample_id:
                 raise ValidationError("sample_id is required for this action.")
+            bundle = await svc.get_voice(scope, ws, prj, args.entity_id)
+            if not any(
+                sample.id == args.sample_id and sample.branch_id == bundle.branch_id
+                for sample in bundle.samples
+            ):
+                raise NotFoundError("That voice sample was not found.")
             if args.action == "delete":
-                await svc.delete_sample(scope, ws, prj, args.entity_id, args.sample_id)
+                await svc.delete_sample(scope, ws, prj, args.sample_id)
                 return {"story": prj, "sample_id": args.sample_id, "deleted": True}
             updated = await svc.update_sample(
                 scope,
                 ws,
                 prj,
-                args.entity_id,
                 args.sample_id,
                 pinned=(
                     True if args.action == "pin" else False if args.action == "unpin" else None
@@ -973,7 +1006,7 @@ def build_extended_tools(
             "story": prj,
             "entity_id": args.entity_id,
             "harvested_count": len(harvested),
-            "samples": [{"id": s.id, "line": s.line} for s in harvested],
+            "samples": [asdict(s) for s in harvested],
         }
 
     # ------------------------------ RESEARCH_AND_JOBS (16 tools)
@@ -1115,9 +1148,15 @@ def build_extended_tools(
         ws, prj = scope.workspace_id or "", scope.project_id or ""
         await _emit_progress(call, 25, 100, "Generating scene beat sheet")
         async with line_fn(call, scope):
-            sheet = await call.container.beat_sheet_service.generate_sheet(
-                scope, ws, prj, args.scene_id, direction=args.direction
+            outcome = await call.container.beat_sheet_service.generate_sheet(
+                scope,
+                ws,
+                prj,
+                args.scene_id,
+                direction=args.direction,
+                confirmed_tokens=args.confirmed_tokens,
             )
+            sheet = outcome.sheet
         await _emit_progress(call, 100, 100, "Beat sheet ready")
         return {
             "story": prj,
@@ -1138,7 +1177,6 @@ def build_extended_tools(
                 ws,
                 prj,
                 args.scene_id,
-                mode=args.mode,
                 confirmed_tokens=args.confirmed_tokens,
             )
         await _emit_progress(call, 100, 100, "Voice polish finished")
@@ -1168,7 +1206,9 @@ def build_extended_tools(
         return {
             "story": prj,
             "entity_id": args.entity_id,
-            "samples": [{"id": s.id, "line": s.line, "status": s.status.value} for s in candidates],
+            "samples": [
+                {"id": s.id, "line": s.line, "status": s.status.value} for s in candidates.samples
+            ],
         }
 
     async def run_deep_audit(call: Any) -> dict[str, Any]:
@@ -1285,7 +1325,7 @@ def build_extended_tools(
         scope = await story_fn(call, Permission.PROJECT_WRITE)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
         async with line_fn(call, scope):
-            draft, job = await call.container.visual_service.start_generate(
+            job, manifest = await call.container.visual_service.start_generate(
                 scope,
                 ws,
                 prj,
@@ -1295,14 +1335,21 @@ def build_extended_tools(
                 extra_prompt=args.extra_prompt,
             )
         await _emit_progress(call, 10, 100, f"Queued visual draft job {job.id}")
-        return {"story": prj, "draft_id": draft.id, "job_id": job.id, "status": job.status.value}
+        return {
+            "story": prj,
+            "target_id": manifest.target_id,
+            "job_id": job.id,
+            "status": job.status.value,
+        }
 
     async def cancel_job(call: Any) -> dict[str, Any]:
         await _require(call, AccessKeyScope.RESEARCH_AND_JOBS)
         args: _JobIdArgs = call.arguments
         scope = await story_fn(call, Permission.PROJECT_WRITE)
         ws, prj = scope.workspace_id or "", scope.project_id or ""
-        job = await call.container.studio_service.cancel(scope, ws, prj, args.job_id)
+        async with line_fn(call, scope):
+            await call.container.studio_service.job_in_branch(scope, ws, prj, args.job_id)
+            job = await call.container.studio_service.cancel(scope, ws, prj, args.job_id)
         return {"story": prj, "job_id": job.id, "status": job.status.value}
 
     # ------------------------------ MANAGE_PROJECTS (4 tools)
@@ -1343,8 +1390,9 @@ def build_extended_tools(
         return {
             "story": prj,
             "branch_id": args.branch_id,
-            "changes": len(getattr(diff, "changes", ()) or ()),
-            "summary": getattr(diff, "summary", ""),
+            "changes": len(diff.in_what_if),
+            "summary": diff.branch.name,
+            "conflicts": len(diff.conflicts),
         }
 
     async def compile_manuscript(call: Any) -> dict[str, Any]:
@@ -1405,15 +1453,14 @@ def build_extended_tools(
             f": {args.note.strip()}" if args.note.strip() else ""
         )
         async with line_fn(call, scope):
-            for dec in args.operation_decisions:
-                ordinal = int(dec["ordinal"])
-                verdict = str(dec["decision"])
-                await mutations.decide_operation(
+            if args.operation_decisions:
+                await mutations.decide_operations(
                     scope,
                     args.proposal_id,
-                    ordinal,
-                    verdict,
-                    note=dec.get("note") or note,
+                    [
+                        (dec.ordinal, dec.decision.value, dec.note or note)
+                        for dec in args.operation_decisions
+                    ],
                 )
             if args.decision == "approve":
                 await mutations.approve(

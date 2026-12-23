@@ -48,7 +48,7 @@ from backend.domain.prompts import prompt_version
 from backend.domain.tenancy import Permission
 from backend.domain.tk_markers import strip_story_marks
 from backend.domain.usage_controls import NeedsConfirmation
-from backend.services.job_runner import JobContext, JobSubmission
+from backend.services.job_runner import JobContext, JobSubmission, request_fingerprint
 from backend.services.provider_route import resolve_provider
 from backend.services.send_preview import ask_before_sending, with_preview
 
@@ -266,6 +266,8 @@ class BetaReaderService:
                 estimated_tokens=prompt_tokens + completion_tokens,
                 media=[],
                 limits=MediaLimits(),
+                role="check",
+                project_id=project_id,
             )
         return BetaReaderEstimate(
             scope_kind=scope_kind,
@@ -301,6 +303,33 @@ class BetaReaderService:
             raise ValidationError(
                 f"Keep custom reader notes under {MAX_CUSTOM_LENS_LEN} characters."
             )
+        branch = await self._journal.working_branch(
+            workspace_id=workspace_id, project_id=project_id
+        )
+        branch_id = None if branch.is_root else branch.id
+        fingerprint = request_fingerprint(
+            branch_id=branch_id,
+            scope_kind=scope_kind,
+            scope_id=scope_id,
+            start_scene=start_scene,
+            end_scene=end_scene,
+            lens=lens,
+            custom_lens=cleaned_custom,
+        )
+        if idempotency_key:
+            existing = await self._runner.matching_job(
+                scope,
+                workspace_id,
+                project_id,
+                idempotency_key,
+                kind=BETA_READER_JOB,
+                fingerprint=fingerprint,
+            )
+            if existing:
+                original, _ = await self.get_run(
+                    scope, workspace_id, project_id, existing.payload["run_id"]
+                )
+                return original, existing
         est = await self.estimate(
             scope,
             workspace_id,
@@ -346,10 +375,6 @@ class BetaReaderService:
                 estimated_tokens=est.total,
             )
 
-        branch = await self._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
-        )
-        branch_id = None if branch.is_root else branch.id
         _, written = await self._resolve_scope_scenes(
             workspace_id,
             project_id,
@@ -388,6 +413,7 @@ class BetaReaderService:
             JobSubmission(
                 kind=BETA_READER_JOB,
                 payload={
+                    "request_fingerprint": fingerprint,
                     "run_id": run_id,
                     "branch_id": branch_id,
                     "lens": lens.value,
@@ -693,7 +719,10 @@ class BetaReaderService:
     ) -> tuple[BetaReaderRun, list[BetaReaderNote]]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         run = await self._store.get_run(workspace_id, project_id, run_id)
-        if run is None:
+        branch = await self._journal.working_branch(
+            workspace_id=workspace_id, project_id=project_id
+        )
+        if run is None or run.branch_id != (None if branch.is_root else branch.id):
             raise NotFoundError("That beta reader run was not found.")
         notes = list(await self._store.list_notes(workspace_id, project_id, run_id))
         return run, notes

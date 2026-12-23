@@ -147,6 +147,8 @@ def compile_manuscript(
         total_tk += len(markers)
         prose = strip_tk_markers(unmarked) if tk_mode == "strip" else unmarked
         paragraphs = _split_paragraphs(prose)
+        if not paragraphs and not include_unwritten:
+            continue
         words = sum(len(p.split()) for p in paragraphs)
         compiled_scenes.append(
             CompiledScene(

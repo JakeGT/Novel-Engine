@@ -648,6 +648,7 @@ async def estimate(
         words=body.words,
         beat_plan=body.beat_plan,
         mode=body.mode,
+        target_beat_ids=body.target_beat_ids,
         polish_voices=body.polish_voices,
         verify_and_repair=body.verify_and_repair,
     )

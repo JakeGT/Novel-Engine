@@ -115,7 +115,7 @@ def _exeter_parallel_dossier() -> SynthesizedWorldDossier:
 
 @pytest.mark.asyncio
 async def test_world_research_requires_opt_in_and_runs_end_to_end_with_leak_and_privacy_guards(
-    auth_client, fake_container
+    auth_client, fake_container, monkeypatch
 ) -> None:
     ws_id, project_id = _setup_project(auth_client, fake_container)
 
@@ -245,6 +245,11 @@ async def test_world_research_requires_opt_in_and_runs_end_to_end_with_leak_and_
     local_scope = AccessScope(
         auth_mode="local", workspace_id=ws_id, project_id=project_id, actor_user_id="usr_local"
     )
+    monkeypatch.setattr(fake_container.settings, "AI_MODEL_AGENT", "research-agent")
+    estimate = await fake_container.world_research_service.estimate(
+        local_scope, ws_id, project_id, anchor_query="Exeter, Devon"
+    )
+    assert estimate.sending.model == "research-agent"
     considered = await fake_container.delegation_service.consider(
         local_scope, proposal_id, via=VIA_WEB
     )
@@ -384,6 +389,22 @@ async def test_world_research_requires_opt_in_and_runs_end_to_end_with_leak_and_
     assert len(anach.json()["issues"]) == 1
     assert anach.json()["issues"][0]["category"] == "anachronism"
 
+    # A direct ID must respect the same branch as the listing, including all write paths.
+    base = f"/api/v1/projects/{project_id}"
+    alt = auth_client.post(f"{base}/what-ifs", json={"name": "A different port"}).json()["id"]
+    headers = {"X-Story-Branch": alt}
+    item = f"{base}/world-research/dossiers/{dossier_id}"
+    assert auth_client.get(item, headers=headers).status_code == 404
+    assert (
+        auth_client.patch(item, headers=headers, json={"era_genre_brief": "Other"}).status_code
+        == 404
+    )
+    for action in ("seed-review", "seed-visuals", "check-anachronisms"):
+        body = {"text": "The quay."} if action == "check-anachronisms" else {}
+        assert auth_client.post(f"{item}/{action}", headers=headers, json=body).status_code == 404
+    assert auth_client.delete(item, headers=headers).status_code == 404
+    assert auth_client.get(item).status_code == 200
+
     # 11. ARCHIVE FORMAT V6 ROUND-TRIP: dossiers & parallel mappings survive export -> restore!
     exported = await fake_container.archive_service.export_project(ws_id, project_id)
     assert exported["format_version"] == "6"
@@ -403,3 +424,22 @@ async def test_world_research_requires_opt_in_and_runs_end_to_end_with_leak_and_
     )
     assert len(restored_dossiers) == 2
     assert any(m.real_world_name == "Exeter Quay" for m in restored_map)
+
+
+def test_retrying_world_research_reuses_its_dossier_and_checks_the_anchor(
+    auth_client, fake_container
+):
+    _, project_id = _setup_project(auth_client, fake_container)
+    base = f"/api/v1/projects/{project_id}"
+    auth_client.put(f"{base}/research/settings", json={"enabled": True})
+    url = f"{base}/world-research/dossiers"
+    headers = {"Idempotency-Key": "research-request"}
+    body = {"anchor_query": "Exeter, Devon", "effort": "quick", "confirmed_tokens": 20000}
+    first = auth_client.post(url, json=body, headers=headers)
+    assert first.status_code == 202, first.text
+    assert auth_client.post(url, json=body, headers=headers).json() == first.json()
+    assert (
+        auth_client.post(url, json={**body, "anchor_query": "Bristol"}, headers=headers).status_code
+        == 409
+    )
+    assert len(auth_client.get(url).json()["items"]) == 1

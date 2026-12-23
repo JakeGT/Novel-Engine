@@ -51,16 +51,15 @@ settings, or uploading raw binaries (LoRA training image ZIPs, archive restore b
 `/mcp` supports both backwards-compatible single-POST JSON-RPC 2.0 requests and stateful Streamable
 HTTP sessions (`Mcp-Session-Id`):
 
-- **Session lifecycle:** Send `initialize` on `POST /mcp` to receive an `Mcp-Session-Id` header.
-  Authenticated `GET /mcp` opens a server-sent event stream for the session; authenticated
-  `DELETE /mcp` closes the session.
-- **Progress streaming for long jobs:** Sending `Accept: text/event-stream` on `POST /mcp` (or
-  including `params._meta.progressToken`) streams `notifications/progress` frames over SSE while
-  durable jobs run (`draft_scene`, `run_world_research_dossier`, `run_deep_audit`,
-  `run_subagent_audit`, `run_beta_reader`, `run_what_if_agent`, `generate_visual_draft`, etc.).
-- **Resumable background jobs:** Every long-running tool creates a durable Novel Engine job and
-  emits its `job_id` in the very first progress frame. If the assistant's SSE connection drops, the
-  job continues safely; call `get_job_status`, `list_jobs`, or `cancel_job` after reconnecting.
+- Send `initialize` with `Mcp-Session-Mode: stateful` using a 2025 protocol version.
+  Keep the returned `Mcp-Session-Id` header on subsequent requests. Authenticated
+  `GET /mcp` reads pending session events and `DELETE /mcp` closes the session.
+- Send `Accept: text/event-stream` on a tool call to receive progress as the tool runs.
+  When accepting both JSON and SSE, include `params._meta.progressToken` to request SSE.
+- For a background job such as `draft_scene` or `run_world_research_dossier`, the tool
+  reports that the job was queued and returns a `job_id`. The job continues after the
+  response ends or the assistant disconnects. Use `get_job_status` or `list_jobs` on
+  the same story and what-if after reconnecting. Use `cancel_job` to request cancellation.
 
 ## MCP Resources & Prompts
 

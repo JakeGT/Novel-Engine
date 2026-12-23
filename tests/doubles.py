@@ -5778,6 +5778,16 @@ class InMemoryJobStore:
             and job.kind not in UNCOUNTED_KINDS
         )
 
+    async def list_for_project(self, *, workspace_id, project_id, branch_id, limit):
+        found = [
+            job
+            for job in self.jobs.values()
+            if job.workspace_id == workspace_id
+            and job.project_id == project_id
+            and job.payload.get("branch_id") == branch_id
+        ]
+        return sorted(found, key=lambda job: (job.created_at, job.id), reverse=True)[:limit]
+
     async def recent(self, *, workspace_id, project_id, kind, plan_id, limit=10, branch_id="any"):
         found = [
             job

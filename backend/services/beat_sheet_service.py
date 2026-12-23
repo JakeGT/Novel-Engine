@@ -228,6 +228,7 @@ class BeatSheetService:
                     workspace_id,
                     words=read_words,
                     estimated_tokens=prompt_tokens + BEAT_PLAN_ANSWER_TOKENS,
+                    media=[],
                     role="check",
                 )
             except Exception:  # noqa: BLE001

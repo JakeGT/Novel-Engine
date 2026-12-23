@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from backend.api import mcp
 from backend.domain.identity import Role
 from backend.domain.world_research import (
     SourceReliabilityTier,
@@ -24,6 +28,37 @@ def _parse_sse(raw: str) -> list[dict]:
             if line.startswith("data: "):
                 frames.append(json.loads(line[6:]))
     return frames
+
+
+@pytest.mark.asyncio
+async def test_sse_progress_arrives_before_the_tool_finishes(monkeypatch) -> None:
+    resume = asyncio.Event()
+    service = SimpleNamespace(record_use=AsyncMock())
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(container=SimpleNamespace(access_key_service=service))
+        )
+    )
+    caller = SimpleNamespace(key=SimpleNamespace(id="key", workspace_id="workspace"))
+
+    async def slow_tool(request, caller, params, progress_cb):
+        await progress_cb(1, 2, "Started")
+        await resume.wait()
+        return {"isError": False}, "slow_tool", False
+
+    monkeypatch.setattr(mcp, "_call_tool", slow_tool)
+    async with asyncio.timeout(3):
+        response = await mcp._stream_tool_call(
+            request, caller, 42, {}, modern=False, session_id=None
+        )
+        stream = response.body_iterator
+        first = await anext(stream)
+        assert _parse_sse(first.decode())[0]["method"] == "notifications/progress"
+        service.record_use.assert_not_awaited()
+        resume.set()
+        remaining = [frame async for frame in stream]
+    assert _parse_sse(remaining[0].decode())[0]["result"] == {"isError": False}
+    service.record_use.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -329,11 +364,31 @@ def test_granular_scopes_studio_manage_projects_and_owner_commit_canon_provenanc
     assert suggested["isError"] is False, suggested
     proposal_id = suggested["structuredContent"]["proposal_id"]
 
+    # Invalid verdicts and unknown operations must leave earlier decisions untouched.
+    for invalid in ({"ordinal": 1}, {"ordinal": 9, "decision": "accepted"}):
+        refused = _call(
+            auth_client,
+            commit_key,
+            "review_proposal",
+            {
+                "proposal_id": proposal_id,
+                "operation_decisions": [{"ordinal": 0, "decision": "rejected"}, invalid],
+            },
+        )
+        assert refused["isError"] is True
+        detail = auth_client.get(f"{base}/mutations/{proposal_id}").json()
+        assert detail["operations"][0]["decision"] is None
+
     reviewed = _call(
         auth_client,
         commit_key,
         "review_proposal",
-        {"proposal_id": proposal_id, "decision": "approve", "note": "Verified against outline"},
+        {
+            "proposal_id": proposal_id,
+            "decision": "approve",
+            "note": "Verified against outline",
+            "operation_decisions": [{"ordinal": 0, "decision": "accepted"}],
+        },
     )
     assert reviewed["isError"] is False, reviewed
     assert reviewed["structuredContent"]["machine_approved"] is True
@@ -562,3 +617,97 @@ def test_mcp_resources_pov_filtering_and_prompts(auth_client, fake_container) ->
         },
     ).json()["result"]
     assert "Exeter, Devon" in rendered["messages"][0]["content"]["text"]
+
+
+@pytest.mark.asyncio
+async def test_extended_authoring_tools_use_service_contracts_and_selected_branch(
+    auth_client, fake_container
+):
+    from backend.services.character_voice_service import (
+        AuditionCandidate,
+        AuditionResult,
+        DialoguePolishPatches,
+    )
+    from backend.services.studio_service import BeatPlan
+    from tests.contract.test_context_layers import _scene
+    from tests.contract.test_god_hand import _world
+
+    world = _world(auth_client, fake_container)
+    scene = _scene(auth_client, world, "Quayside")["id"]
+    key, _ = _make_key(
+        auth_client,
+        scopes=["read_only", "studio_write", "research_and_jobs", "manage_projects"],
+        expires_in_days=60,
+    )
+
+    def call(name, /, **kwargs):
+        result = _call(auth_client, key, name, kwargs)
+        assert not result["isError"], (name, result)
+        return result["structuredContent"]
+
+    saved = call("save_scene_text", scene_id=scene, content='Mara said, "Find the harbor bell."')
+    plan = _rpc(
+        auth_client,
+        key,
+        "resources/read",
+        {"uri": f"novel://stories/{_project(fake_container)}/plan"},
+    )
+    data = json.loads(plan.json()["result"]["contents"][0]["text"])
+    assert scene in {item["id"] for item in data["items"]}
+    assert call("search_passages", query="bell")["hits"]
+    assert call("get_pacing")["written_scenes"] == 1
+    assert call("get_scene_context", scene_id=scene)["items"]
+    assert "rules" in call("list_rules")
+    assert "affected_records" in call("impact_preview", entity_id=world["mara"])
+    assert "findings" in call("run_checks")
+    call("add_inline_comment", target_kind="plan", target_id=scene, body="Check the tide.")
+    assert call("list_comments", target_kind="plan", target_id=scene)["comments"]
+    alt = call("create_what_if", name="A different bell")["branch_id"]
+    assert call("list_what_ifs")["what_ifs"][0]["id"] == alt
+    assert call("compare_what_if", branch_id=alt)["changes"] == 0
+    call(
+        "save_scene_text",
+        scene_id=scene,
+        content="The secret foghorn.",
+        what_if=alt,
+        base_version_id=saved["version_id"],
+    )
+    assert call("search_passages", query="foghorn", what_if=alt)["hits"]
+    assert not call("search_passages", query="foghorn")["hits"]
+
+    mara = world["mara"]
+    call("upsert_character_voice", entity_id=mara, speech_rules={"cadence": "clipped"})
+    assert call("get_character_voice", entity_id=mara)["speech_rules"]["cadence"] == "clipped"
+    added = call("manage_voice_sample", entity_id=mara, action="add", line="Stay here.")
+    assert call("manage_voice_sample", entity_id=mara, action="pin", sample_id=added["sample_id"])[
+        "pinned"
+    ]
+    assert call(
+        "manage_voice_sample", entity_id=mara, action="delete", sample_id=added["sample_id"]
+    )["deleted"]
+    assert call("harvest_voice_samples", entity_id=mara)["samples"]
+    fake_container.ai.queue(
+        AuditionResult(candidates=[AuditionCandidate(speaker="Mara", line="Hold fast.")])
+    )
+    assert (
+        call("audition_character_voice", entity_id=mara, situation="A storm")["samples"][0]["line"]
+        == "Hold fast."
+    )
+    fake_container.ai.queue(BeatPlan(beats=["Ring the bell."]))
+    assert call("generate_beat_sheet", scene_id=scene)["beats"][0]["text"] == "Ring the bell."
+    fake_container.ai.queue(DialoguePolishPatches(summary="Already clear.", patches=[]))
+    assert call("polish_scene_voices", scene_id=scene)["result"]["summary"] == "Already clear."
+
+    await fake_container.gpu_routing.save_site_setup(
+        base_url="https://gpu.example.org", enabled=True, daily_image_quota=10, daily_lora_quota=2
+    )
+    queued = call("generate_visual_draft", target_id=mara, what_if=alt)
+    assert call("list_jobs", what_if=alt)["jobs"][0]["id"] == queued["job_id"]
+    assert queued["job_id"] not in {j["id"] for j in call("list_jobs")["jobs"]}
+    assert _call(auth_client, key, "get_job_status", {"job_id": queued["job_id"]})["isError"]
+    await fake_container.job_runner.run_pending()
+    job = call("get_job_status", job_id=queued["job_id"], what_if=alt)["job"]
+    assert job["result"]["draft_ids"] == [
+        d["id"] for d in call("list_visuals_and_loras", what_if=alt)["drafts"]
+    ]
+    assert not call("list_visuals_and_loras")["drafts"]

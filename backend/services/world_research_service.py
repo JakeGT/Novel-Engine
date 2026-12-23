@@ -56,7 +56,7 @@ from backend.domain.world_research import (
     world_research_anachronism_messages,
     world_research_dossier_messages,
 )
-from backend.services.job_runner import JobContext, JobSubmission
+from backend.services.job_runner import JobContext, JobSubmission, request_fingerprint
 from backend.services.provider_route import resolve_provider
 from backend.services.send_preview import ask_before_sending, with_preview
 
@@ -351,6 +351,8 @@ class WorldResearchService:
                 estimated_tokens=prompt_tokens + completion_tokens,
                 media=[],
                 limits=MediaLimits(),
+                role="agent",
+                project_id=project_id,
             )
         return WorldResearchEstimate(
             anchor_query=safe_anchor,
@@ -389,6 +391,31 @@ class WorldResearchService:
             raise ValidationError("World research background jobs are not configured.")
 
         branch_id = await self._branch_id(workspace_id, project_id)
+        fingerprint = request_fingerprint(
+            branch_id=branch_id,
+            anchor_query=anchor_query,
+            era_genre_brief=era_genre_brief,
+            parallelism_mode=parallelism_mode,
+            effort=effort,
+            drill_down_entity_id=drill_down_entity_id,
+            focus=focus,
+            travel_mode=travel_mode,
+            manual_excerpts=manual_excerpts or [],
+        )
+        if idempotency_key:
+            existing = await self._runner.matching_job(
+                scope,
+                workspace_id,
+                project_id,
+                idempotency_key,
+                kind=WORLD_RESEARCH_JOB,
+                fingerprint=fingerprint,
+            )
+            if existing:
+                original = await self._dossier_for_branch(
+                    workspace_id, project_id, existing.payload["dossier_id"]
+                )
+                return original, existing
         safe_anchor, mapping = await self._resolve_anchor_for_request(
             workspace_id,
             project_id,
@@ -468,6 +495,7 @@ class WorldResearchService:
             JobSubmission(
                 kind=WORLD_RESEARCH_JOB,
                 payload={
+                    "request_fingerprint": fingerprint,
                     "dossier_id": dossier_id,
                     "branch_id": branch_id,
                     "anchor_query": safe_anchor,
@@ -499,9 +527,7 @@ class WorldResearchService:
         travel_mode = str(payload.get("travel_mode") or "walking")
         budget = _EFFORT_BUDGETS[effort]
 
-        dossier = await self._store.get_dossier(workspace_id, project_id, dossier_id)
-        if dossier is None:
-            raise NotFoundError("World research dossier was not found.")
+        dossier = await self._dossier_for_branch(workspace_id, project_id, dossier_id)
         dossier = replace(dossier, status=DossierStatus.RUNNING, updated_at=utcnow())
         await self._store.save_dossier(dossier)
 
@@ -1026,14 +1052,21 @@ class WorldResearchService:
             workspace_id, project_id, branch_id=branch_id, limit=limit
         )
 
+    async def _dossier_for_branch(
+        self, workspace_id: str, project_id: str, dossier_id: str
+    ) -> WorldResearchDossier:
+        dossier: WorldResearchDossier | None = await self._store.get_dossier(
+            workspace_id, project_id, dossier_id
+        )
+        if dossier is None or dossier.branch_id != await self._branch_id(workspace_id, project_id):
+            raise NotFoundError("World research dossier was not found.")
+        return dossier
+
     async def get_dossier(
         self, scope: AccessScope, workspace_id: str, project_id: str, dossier_id: str
     ) -> WorldResearchDossier:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        dossier = await self._store.get_dossier(workspace_id, project_id, dossier_id)
-        if dossier is None:
-            raise NotFoundError("World research dossier was not found.")
-        return dossier  # type: ignore[no-any-return]
+        return await self._dossier_for_branch(workspace_id, project_id, dossier_id)
 
     async def update_dossier(
         self,
@@ -1048,9 +1081,7 @@ class WorldResearchService:
         add_manual_excerpts: list[dict[str, Any]] | None = None,
     ) -> WorldResearchDossier:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        dossier = await self._store.get_dossier(workspace_id, project_id, dossier_id)
-        if dossier is None:
-            raise NotFoundError("World research dossier was not found.")
+        dossier = await self._dossier_for_branch(workspace_id, project_id, dossier_id)
         new_mode = parallelism_mode or dossier.parallelism_mode
         new_content = content if content is not None else dossier.content.model_copy(deep=True)
         if add_manual_excerpts:
@@ -1096,6 +1127,7 @@ class WorldResearchService:
         self, scope: AccessScope, workspace_id: str, project_id: str, dossier_id: str
     ) -> None:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        await self._dossier_for_branch(workspace_id, project_id, dossier_id)
         deleted = await self._store.delete_dossier(workspace_id, project_id, dossier_id)
         if not deleted:
             raise NotFoundError("World research dossier was not found.")
@@ -1130,9 +1162,7 @@ class WorldResearchService:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         if self._mutations is None or self._reader is None or self._journal is None:
             raise ValidationError("Canon suggestions are unavailable.")
-        dossier = await self._store.get_dossier(workspace_id, project_id, dossier_id)
-        if dossier is None:
-            raise NotFoundError("World research dossier was not found.")
+        dossier = await self._dossier_for_branch(workspace_id, project_id, dossier_id)
 
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
@@ -1445,9 +1475,7 @@ class WorldResearchService:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         if self._visuals is None:
             raise CapabilityUnavailableError("Visual styles are not configured.")
-        dossier = await self._store.get_dossier(workspace_id, project_id, dossier_id)
-        if dossier is None:
-            raise NotFoundError("World research dossier was not found.")
+        dossier = await self._dossier_for_branch(workspace_id, project_id, dossier_id)
 
         is_fictional = dossier.parallelism_mode in (
             ParallelismMode.FICTIONAL_PARALLEL,
@@ -1526,9 +1554,7 @@ class WorldResearchService:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         if self._ai is None:
             raise CapabilityUnavailableError("AI checks are not configured.")
-        dossier = await self._store.get_dossier(workspace_id, project_id, dossier_id)
-        if dossier is None:
-            raise NotFoundError("World research dossier was not found.")
+        dossier = await self._dossier_for_branch(workspace_id, project_id, dossier_id)
 
         scene_text = (text or "").strip()
         if not scene_text and plan_id:

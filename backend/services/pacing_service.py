@@ -343,6 +343,8 @@ class PacingService:
                 estimated_tokens=prompt_tokens + DRIFT_ANSWER_TOKENS,
                 media=[],
                 limits=MediaLimits(),
+                role="check",
+                project_id=project_id,
             )
         return PlanDriftEstimate(
             scenes_included=count,

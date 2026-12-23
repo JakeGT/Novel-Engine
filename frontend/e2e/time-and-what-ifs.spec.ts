@@ -115,7 +115,8 @@ test('story time, secrets and a what-if, by hand', async ({ page }) => {
   // The overview shows only the first few of each type, so search for Wick.
   await page.goto(`/projects/${PROJECT}/bible?view=all`)
   await page.getByRole('searchbox', { name: 'Search entries' }).fill('Wick')
-  await expect(page.getByRole('link', { name: 'Wick' }).first()).toBeVisible()
+  const wick = page.getByRole('link', { name: 'Wick Character', exact: true })
+  await expect(wick).toBeVisible()
 
   // Back in the story, Wick does not exist.
   await band.getByRole('button', { name: 'Back to the story' }).click()
@@ -125,7 +126,7 @@ test('story time, secrets and a what-if, by hand', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Mara Quill' }).first()).toBeVisible()
   await page.getByRole('searchbox', { name: 'Search entries' }).fill('Wick')
   await expect(page.getByRole('link', { name: 'Mara Quill' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Wick' })).toHaveCount(0)
+  await expect(wick).toHaveCount(0)
 
   // Compare, and bring it back as a change to review.
   await page.goto(`/projects/${PROJECT}/what-ifs/${whatIf.id}`)

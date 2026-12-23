@@ -335,6 +335,11 @@ async def test_recent_can_keep_to_one_line_of_the_story(stack) -> None:
     assert await ids(branch_id=None) == ["job_old", "job_main"]
     assert await ids(branch_id="br_1") == ["job_whatif"]
     assert await ids(branch_id="br_none") == []
+    for branch_id, expected in ((None, ["job_old", "job_main"]), ("br_1", ["job_whatif"])):
+        jobs = await store.list_for_project(
+            workspace_id=WS, project_id=PR, branch_id=branch_id, limit=10
+        )
+        assert [job.id for job in jobs] == expected
 
 
 @pytest.mark.asyncio

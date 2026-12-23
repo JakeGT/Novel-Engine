@@ -1,6 +1,6 @@
 # ADR-033: Full Remote-Control Stateful SSE MCP
 
-- **Status:** Implemented (2026-12-23, Wave 3E, migration `0074_mcp_access_key_scopes`; verified hermetically against fakes — live external MCP client SSE & PostgreSQL migration rehearsal deferred)
+- **Status:** Implemented (2026-12-23, Wave 3E, migration `0074_mcp_access_key_scopes`; verified with HTTP contract tests and a disposable PostgreSQL migration through 0074, live external MCP client SSE rehearsal deferred)
 - **Date:** 2026-12-23
 - **Backlog:** `MCP-001`
 - **Supersedes (transport & control ceiling):** ADR-024 (while preserving ADR-024's personal access key format `nvlpat_`, constant-time hash lookup, per-request re-verification, instant revocation on access loss, and content-free usage accounting)

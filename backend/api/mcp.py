@@ -471,28 +471,44 @@ async def _stream_tool_call(
     progress_token = meta.get("progressToken")
     if progress_token is None:
         progress_token = f"pt_{message_id}"
-    events: list[dict[str, Any]] = []
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=16)
 
     async def _on_progress(progress: float, total: float | None, msg: str) -> None:
         frame = format_progress_notification(progress_token, progress, total, msg)
-        events.append(frame)
+        await events.put(frame)
         if session_id:
             DEFAULT_SESSIONS.push_event(session_id, frame)
 
-    result, tool_name, refused = await _call_tool(request, caller, params, progress_cb=_on_progress)
-    await request.app.state.container.access_key_service.record_use(
-        caller, tool_name, refused=refused
-    )
-    _log(caller, "tools/call", tool_name, "refused" if refused else "ok")
-    if modern:
-        result.setdefault("resultType", "complete")
-        result.setdefault("_meta", {})[f"{META}serverInfo"] = _server_info(request)
-    final_payload = {"jsonrpc": "2.0", "id": message_id, "result": result}
+    async def _run() -> None:
+        try:
+            result, tool_name, refused = await _call_tool(
+                request, caller, params, progress_cb=_on_progress
+            )
+            await request.app.state.container.access_key_service.record_use(
+                caller, tool_name, refused=refused
+            )
+            _log(caller, "tools/call", tool_name, "refused" if refused else "ok")
+            if modern:
+                result.setdefault("resultType", "complete")
+                result.setdefault("_meta", {})[f"{META}serverInfo"] = _server_info(request)
+            final = {"jsonrpc": "2.0", "id": message_id, "result": result}
+        except _Refusal as refusal:
+            final = _error(message_id, refusal.code, refusal.message, refusal.data)
+        except Exception:
+            logger.exception("mcp.request.failed", extra={"method": "tools/call"})
+            final = _error(message_id, INTERNAL_ERROR, "Something went wrong.")
+        await events.put(final)
+        await events.put(None)
 
     async def _gen() -> AsyncIterator[bytes]:
-        for ev in events:
-            yield format_sse_frame(ev)
-        yield format_sse_frame(final_payload)
+        # Send progress during the tool call. A queued job outlives this HTTP request.
+        task = asyncio.create_task(_run())
+        try:
+            while (frame := await events.get()) is not None:
+                yield format_sse_frame(frame)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     headers = {"Cache-Control": "no-cache"}
     if session_id:

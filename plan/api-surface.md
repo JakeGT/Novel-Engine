@@ -112,17 +112,30 @@ poll for work), `/requests/{id}/answer` and `GET /connector/version` are for the
 on an author's computer, authenticated by its own credential (`nvldev_`), never a session. They
 relay only listing models and chat completions. See `plan/runbooks/local-connector.md`.
 
-## MCP endpoint (QRY-003, ADR-024)
+## Beta reading and world research
 
-`POST /mcp`: Streamable HTTP, one JSON-RPC message per request, one JSON answer, authenticated only
-by `Authorization: Bearer <access key>` (401 with `WWW-Authenticate: Bearer` otherwise; 429 with
-`Retry-After` when busy; 403 for a browser page from another address). MCP 2026-07-28 (stateless,
-`_meta` protocol version, `server/discover`, header checks -32020, unsupported version -32022) and
-2025-11-25/2025-06-18/2025-03-26 (`initialize`, no session id). `GET`/`DELETE` are 405. Not in the
-OpenAPI document. Tools: `list_stories`, `search_entries`, `read_entry` (`as_known_by` keeps to one
-character's knowledge), `list_plan`, `read_scene`, `timeline` (`at`), `record_history`,
-`open_reviews`; with a key that may suggest, `suggest_changes` (one proposal, origin `machine`,
-always reviewed). Every tool takes `story` (narrows a workspace key) and `what_if`.
+Under `/api/v1/projects/{project_id}`, start work with `POST /beta-reader/runs` or
+`POST /world-research/dossiers`. Retry a submission with the same `Idempotency-Key` and
+options to retrieve the existing job and record. Reusing the key for different work returns
+409. List records with `GET` on the collection or append `/{id}` to read one. Both reads use
+the selected branch. Opening a record from another branch returns 404.
+
+## MCP endpoint (QRY-003, MCP-001, ADR-024 and ADR-033)
+
+Send one JSON-RPC request per `POST /mcp` with `Authorization: Bearer <access key>`.
+Each request checks the key and current membership. The endpoint returns 401 for a missing
+or invalid key, 403 for a disallowed browser origin and 429 with `Retry-After` when busy.
+MCP 2026-07-28 uses `server/discover` and protocol metadata. The 2025-11-25, 2025-06-18
+and 2025-03-26 versions support `initialize` and optional sessions.
+
+Use `tools/list` to discover the tools allowed by the key. For example, a key with
+`research_and_jobs` can start a draft with `draft_scene`. Use the returned `job_id`
+with `get_job_status` on the same story and what-if. Only an owner key with
+`commit_canon` may review and commit proposals. A batch of operation decisions in
+`review_proposal` is recorded together or rejected in full.
+
+See [Connected assistants](runbooks/connected-assistants.md) for session headers,
+server-sent events, resources, prompts and permission scopes. MCP sits outside OpenAPI.
 
 ## Health and operations
 
