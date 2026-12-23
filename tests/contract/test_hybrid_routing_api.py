@@ -144,3 +144,31 @@ def test_hosted_aup_status_and_acceptance_over_http(hosted_client, hosted_contai
     after = hosted_client.get("/api/v1/ai/aup", headers=headers)
     assert after.status_code == 200
     assert after.json()["accepted"] is True
+
+
+def test_moving_custom_endpoint_requires_replacing_or_clearing_key(
+    hosted_client, hosted_container, monkeypatch
+):
+    monkeypatch.setattr("backend.core.ssrf._default_resolver", lambda host, port: ["93.184.216.34"])
+    headers, _ = _setup(hosted_client, hosted_container)
+    path = "/api/v1/ai/endpoints"
+    original = {"label": "Original", "base_url": "https://one.example/v1"}
+    created = hosted_client.post(
+        path, headers=headers, json={**original, "api_key": "original-1234"}
+    )
+    assert created.status_code == 201
+    url = f"{path}/{created.json()['id']}"
+    same = hosted_client.put(
+        url, headers=headers, json={**original, "base_url": original["base_url"] + "/"}
+    )
+    assert same.json()["key_hint"] == "••••1234"
+
+    moved = {"label": "Moved", "base_url": "https://two.example/v1"}
+    rejected = hosted_client.put(url, headers=headers, json={**moved, "api_key": "  "})
+    assert rejected.status_code == 400
+    assert hosted_client.get(path, headers=headers).json() == [same.json()]
+
+    changed = hosted_client.put(url, headers=headers, json={**moved, "api_key": "replacement-5678"})
+    assert changed.json()["key_hint"] == "••••5678"
+    cleared = hosted_client.put(url, headers=headers, json={**original, "clear_api_key": True})
+    assert cleared.json()["has_api_key"] is False

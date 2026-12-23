@@ -68,6 +68,9 @@
 - `/api/v1/workspaces` and `/workspaces/{id}/members|projects|invitations|ownership`,
   `/api/v1/invitations/accept`: invite-only tenancy (Phase 1). The member list includes a display
   name for every member and the email address for callers who can invite.
+- `PUT /api/v1/ai/endpoints/{id}` requires a new `api_key` or `clear_api_key: true` when
+  changing the URL of an endpoint with a saved key. Otherwise it returns 400 and leaves the
+  endpoint unchanged. A change of port or path also invalidates earlier send confirmations.
 - `/api/v1/credentials` (+ `DELETE /{id}`, `/{id}/rotate`, `/{id}/revoke`): envelope-encrypted
   provider keys (OpenRouter and six other providers); plaintext is never returned. When a key is
   created or rotated the provider is asked whether it accepts it; a clear "no" is answered 400 and
@@ -152,6 +155,10 @@ Under `/projects/{project_id}`:
 
 - Any project request may carry `X-Story-Branch: <what-if id>` to work in that what-if; it must
   belong to the project (404 otherwise). Without it, everything is the main story.
+- `/visual-drafts` lists and creates drafts on the selected branch. Accessing a draft from
+  another branch returns 404, including image reads, keep, discard, check and inpaint.
+  `POST /visual-drafts` and `POST /loras/train` return 409 if an existing `idempotency_key`
+  for this actor and project refers to different work.
 - `/what-ifs` (list, start), `/what-ifs/{id}`, `/what-ifs/{id}/set-aside`,
   `/what-ifs/{id}/compare`, `/what-ifs/{id}/bring-back` (makes a proposal on the main story).
 - `/timeline`, `/timeline/moment?at=`, `PUT /timeline/unit`.
@@ -232,14 +239,20 @@ Under `/projects/{project_id}`:
   kept, and recent work.
 - `PUT /plan/{id}/studio/text`: save the author's words as a new version; `base_version_id` must be
   the current one or it is `409` and nothing is lost. In a what-if, the first save copies the text.
-- `POST /plan/{id}/studio/estimate`: about how many tokens drafting would read and write. Calls no
-  model.
+- `POST /plan/{id}/studio/estimate` estimates tokens without calling a model. Use the same
+  options as the draft request. For example, `{"variants":2,"words":800,"beat_plan":true}`
+  counts one planning call and two drafts that each read its guide. The optional
+  `beat_plan_sending` field identifies the planning model. The `sending` field identifies
+  the writer, which is the agent for `verify_and_repair` when available. The planner
+  and agent read text only.
 - `POST /plan/{id}/studio/drafts` (`202`, optional `Idempotency-Key`): ask for 1–3 drafts of
   150–3,000 words, with an optional direction. Returns a job. Checks the allowance first (`429
   usage_limit`). Changes no text.
 - `POST /plan/{id}/studio/reviews` (`202`): a check with the assistant of the current text or one
-  draft, with `passes` (any of `viewpoint`, `continuity`, `plan`, `voice`, `clarity`, `pictures`; every pass when
-  left out; an empty list is `400`). One model call per pass. Returns a job whose result counts
+  draft. Omitting `passes` selects `viewpoint`, `continuity`, `plan`, `voice`, `clarity` and
+  `pictures`. The author can also request `motivation`, `physical`, `world` and `repetition`.
+  An empty list returns `400`. Only the pictures pass uses the vision model, including in
+  a mixed review or audit. Other passes use the check model. Returns a job whose result counts
   notes per pass. Every note quotes the text; one that does not is dropped. Notes carry
   `check_pass` (null for a note from the earlier all-in-one check) (CON-008).
 - `GET /plan/{id}/studio/check-estimate` (optional `passes`, `draft_id`): what a check would use,

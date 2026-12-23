@@ -6,14 +6,13 @@ import asyncio
 import base64
 import hashlib
 import logging
-from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from backend.adapters.system import uuid7
-from backend.domain.branching import working_in
+from backend.core.crypto import decrypt_object_bytes, generate_dek
 from backend.domain.errors import (
     CapabilityUnavailableError,
     ConflictError,
@@ -35,6 +34,7 @@ from backend.domain.visuals import (
     VisualTask,
 )
 from backend.ports import ImageInput
+from backend.services.gpu_jobs import check_gpu_retry, gpu_outputs
 from backend.services.job_runner import JobContext, JobSubmission
 from backend.services.media_observations import CannotSeePictures
 from backend.services.provider_route import resolve_provider
@@ -318,11 +318,27 @@ class VisualService:
             include_secrets=include_secrets,
             extra_prompt=extra_prompt,
         )
+        payload = {
+            "branch_id": manifest.branch_id,
+            "target_kind": target_kind,
+            "target_id": target_id,
+            "task": task.value,
+            "count": count,
+            "story_time": story_time,
+            "include_secrets": include_secrets,
+            "extra_prompt": extra_prompt,
+            "seed": seed,
+            "inpaint_region": list(inpaint_region) if inpaint_region else None,
+            "source_draft_id": source_draft_id,
+            "manifest": _manifest_dict(manifest),
+        }
+
         if idempotency_key and hasattr(self._runner, "find_by_key"):
             existing_job = await self._runner.find_by_key(
                 scope, workspace_id, project_id, idempotency_key
             )
             if existing_job is not None:
+                check_gpu_retry(existing_job, VISUAL_GENERATE_JOB, payload)
                 return existing_job, manifest
         # Validate GPU availability and quota upfront before queueing background job.
         await self._routing.resolve(workspace_id, reserve_images=count)
@@ -331,23 +347,11 @@ class VisualService:
             workspace_id,
             project_id,
             JobSubmission(
-                kind=VISUAL_GENERATE_JOB,
-                payload={
-                    "target_kind": target_kind,
-                    "target_id": target_id,
-                    "task": task.value,
-                    "count": count,
-                    "story_time": story_time,
-                    "include_secrets": include_secrets,
-                    "extra_prompt": extra_prompt,
-                    "seed": seed,
-                    "inpaint_region": list(inpaint_region) if inpaint_region else None,
-                    "source_draft_id": source_draft_id,
-                    "manifest": _manifest_dict(manifest),
-                },
-                idempotency_key=idempotency_key,
+                kind=VISUAL_GENERATE_JOB, payload=payload, idempotency_key=idempotency_key
             ),
         )
+        if idempotency_key:
+            check_gpu_retry(job, VISUAL_GENERATE_JOB, payload)
         return job, manifest
 
     async def run_generate_job(self, ctx: JobContext) -> dict[str, Any]:
@@ -362,7 +366,11 @@ class VisualService:
 
         endpoint = await self._routing.resolve(ws)
         await ctx.step("Sending picture request to GPU server", 20)
+        # Only this job can read the encrypted PNGs in the GPU polling response.
+        output_key = generate_dek()
         gpu_req: dict[str, Any] = {
+            "project_id": prj,
+            "output_key_b64": base64.b64encode(output_key).decode("ascii"),
             "workspace_id": ws,
             "theme_id": theme_id.value,
             "task": task.value,
@@ -376,35 +384,28 @@ class VisualService:
         if p.get("seed") is not None:
             gpu_req["seed"] = int(p["seed"])
         res = await self._adapter.submit_generate(endpoint, gpu_req)
-        outputs = list(res.get("outputs") or [])
-        gpu_job_id = str(res.get("job_id") or "")
-        if (
-            not outputs
-            and gpu_job_id
-            and str(res.get("status") or "") in ("queued", "running")
-            and hasattr(self._adapter, "job_status")
-        ):
-            for _ in range(1200):
-                if hasattr(ctx, "is_cancelled") and await ctx.is_cancelled():
-                    if hasattr(self._adapter, "cancel"):
-                        await self._adapter.cancel(endpoint, gpu_job_id)
-                    raise CapabilityUnavailableError("Picture generation was cancelled.")
-                status = await self._adapter.job_status(endpoint, gpu_job_id)
-                if status.status == "succeeded":
-                    outputs = list(status.outputs)
-                    break
-                if status.status in ("failed", "cancelled"):
-                    raise CapabilityUnavailableError(
-                        status.error or "Picture generation did not complete."
-                    )
-                await asyncio.sleep(0.25)
+        outputs = await gpu_outputs(
+            ctx, self._adapter, endpoint, res, timeout=300, stage="Generating pictures", progress=30
+        )
+        if not outputs:
+            raise CapabilityUnavailableError("The GPU server returned no pictures.")
         await ctx.step("Stripping hidden metadata and preparing previews", 70)
 
         draft_ids: list[str] = []
-        for item in outputs:
-            raw_png = _decode_bytes(item.get("png_bytes"))
+        for index, item in enumerate(outputs):
+            if "png_nvle1" in item:
+                raw_png = decrypt_object_bytes(
+                    _decode_bytes(item["png_nvle1"]),
+                    dek=output_key,
+                    workspace_id=ws,
+                    project_id=prj,
+                    object_key=f"{res['job_id']}/{index}.png",
+                )
+            else:
+                # In-process adapters may return bytes directly.
+                raw_png = _decode_bytes(item.get("png_bytes"))
             if not raw_png:
-                continue
+                raise CapabilityUnavailableError("The GPU server returned no image data.")
             # Mandatory strip of ComfyUI tEXt/iTXt/zTXt chunks + isolated processor validation.
             clean_png = await asyncio.to_thread(strip_metadata, raw_png, "image/png")
             width = int(item.get("width") or 0)
@@ -471,16 +472,26 @@ class VisualService:
         target_id: str | None = None,
     ) -> list[VisualDraft]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.list_drafts(  # type: ignore[no-any-return]
+        branch_id = await self._branch_id(workspace_id, project_id)
+        drafts = await self._store.list_drafts(
             workspace_id, project_id, target_kind=target_kind, target_id=target_id
         )
+        return [draft for draft in drafts if draft.branch_id == branch_id]
+
+    async def _draft_for_branch(
+        self, workspace_id: str, project_id: str, draft_id: str
+    ) -> VisualDraft:
+        draft: VisualDraft | None = await self._store.get_draft(workspace_id, project_id, draft_id)
+        if draft is None or draft.branch_id != await self._branch_id(workspace_id, project_id):
+            raise NotFoundError("Visual draft not found.")
+        return draft
 
     async def get_draft_image(
         self, scope: AccessScope, workspace_id: str, project_id: str, draft_id: str
     ) -> bytes:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        draft = await self._store.get_draft(workspace_id, project_id, draft_id)
-        if draft is None or not draft.object_key:
+        draft = await self._draft_for_branch(workspace_id, project_id, draft_id)
+        if not draft.object_key:
             raise NotFoundError("Visual draft not found.")
         return bytes(
             self._objects.open(draft.object_key, workspace_id=workspace_id, project_id=project_id)
@@ -497,8 +508,8 @@ class VisualService:
         expected_revision: int | None = None,
     ) -> VisualDraft:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        draft = await self._store.get_draft(workspace_id, project_id, draft_id)
-        if draft is None or not draft.object_key:
+        draft = await self._draft_for_branch(workspace_id, project_id, draft_id)
+        if not draft.object_key:
             raise NotFoundError("Visual draft not found.")
         if draft.status is not VisualDraftStatus.READY:
             raise ConflictError("Only a ready draft can be kept.")
@@ -507,36 +518,34 @@ class VisualService:
         raw = bytes(
             self._objects.open(draft.object_key, workspace_id=workspace_id, project_id=project_id)
         )
-        branch_cm = working_in(draft.branch_id) if draft.branch_id else nullcontext()
-        with branch_cm:
-            head = expected_revision
-            if head is None and self._reader is not None and self._journal is not None:
-                branch = await self._journal.working_branch(
-                    workspace_id=workspace_id, project_id=project_id
-                )
-                head = await self._reader.get_head(
-                    workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-                )
-            if draft.target_kind == "entity":
-                _res, _link, version = await self._media.add_picture(
-                    scope,
-                    workspace_id,
-                    project_id,
-                    entity_id=draft.target_id,
-                    data=raw,
-                    name=name or f"Generated {draft.task.value}",
-                    expected_revision=int(head or 0),
-                )
-            else:
-                _res, _link, version = await self._media.add_scene_picture(
-                    scope,
-                    workspace_id,
-                    project_id,
-                    scene_id=draft.target_id,
-                    data=raw,
-                    name=name or f"Generated {draft.task.value}",
-                    expected_revision=int(head or 0),
-                )
+        head = expected_revision
+        if head is None and self._reader is not None and self._journal is not None:
+            branch = await self._journal.working_branch(
+                workspace_id=workspace_id, project_id=project_id
+            )
+            head = await self._reader.get_head(
+                workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
+            )
+        if draft.target_kind == "entity":
+            _res, _link, version = await self._media.add_picture(
+                scope,
+                workspace_id,
+                project_id,
+                entity_id=draft.target_id,
+                data=raw,
+                name=name or f"Generated {draft.task.value}",
+                expected_revision=int(head or 0),
+            )
+        else:
+            _res, _link, version = await self._media.add_scene_picture(
+                scope,
+                workspace_id,
+                project_id,
+                scene_id=draft.target_id,
+                data=raw,
+                name=name or f"Generated {draft.task.value}",
+                expected_revision=int(head or 0),
+            )
         updated = replace(
             draft,
             status=VisualDraftStatus.KEPT,
@@ -550,9 +559,7 @@ class VisualService:
         self, scope: AccessScope, workspace_id: str, project_id: str, draft_id: str
     ) -> VisualDraft:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        draft = await self._store.get_draft(workspace_id, project_id, draft_id)
-        if draft is None:
-            raise NotFoundError("Visual draft not found.")
+        draft = await self._draft_for_branch(workspace_id, project_id, draft_id)
         updated = replace(draft, status=VisualDraftStatus.DISCARDED)
         await self._store.save_draft(updated)
         return updated
@@ -568,8 +575,8 @@ class VisualService:
     ) -> list[dict[str, Any]]:
         """Check a picture draft against story facts using a vision-capable model."""
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        draft = await self._store.get_draft(workspace_id, project_id, draft_id)
-        if draft is None or not draft.object_key:
+        draft = await self._draft_for_branch(workspace_id, project_id, draft_id)
+        if not draft.object_key:
             raise NotFoundError("Visual draft not found.")
         if self._ai is None:
             raise CannotSeePictures(
@@ -579,6 +586,7 @@ class VisualService:
         api_key: str | None = None
         base_url: str | None = None
         sink: Any = None
+        usage_key = f"visual-check:{uuid7()}"
         if self._settings is not None and (
             self._credentials is not None or self._usage is not None
         ):
@@ -588,7 +596,7 @@ class VisualService:
                 usage=self._usage,
                 scope=scope,
                 estimated_tokens=1500,
-                idempotency_key=f"visual-check:{draft.id}",
+                idempotency_key=usage_key,
                 role="vision",
             )
         caps = self._ai.capabilities(base_url=base_url, model=model)
@@ -617,7 +625,7 @@ class VisualService:
             images=[img],
         )
         if sink is not None and getattr(resp, "usage", None) is not None:
-            await sink(resp.usage, resp.model, idempotency_key=f"visual-check:{draft.id}")
+            await sink(resp.usage, resp.model, idempotency_key=usage_key)
         findings = [f.model_dump() for f in (getattr(resp.parsed, "findings", ()) or ())]
         updated = replace(draft, manifest={**draft.manifest, "check_findings": findings})
         await self._store.save_draft(updated)
@@ -636,9 +644,7 @@ class VisualService:
     ) -> tuple[Job, VisualContextManifest]:
         """Queue a targeted inpaint-fix draft over a normalized [x, y, w, h] region."""
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        draft = await self._store.get_draft(workspace_id, project_id, draft_id)
-        if draft is None:
-            raise NotFoundError("Visual draft not found.")
+        draft = await self._draft_for_branch(workspace_id, project_id, draft_id)
         x, y, w, h = region
         if not (
             0.0 <= x < 1.0

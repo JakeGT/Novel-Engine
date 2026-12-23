@@ -62,6 +62,7 @@ class ComfyClient:
                         "width": min(width, 256),
                         "height": min(height, 256),
                         "seed": seed + idx,
+                        "png_bytes": png,
                         "png_bytes_len": len(png),
                         "workflow_nodes": len(workflow),
                     }
@@ -102,6 +103,7 @@ class ComfyClient:
                                         "width": width,
                                         "height": height,
                                         "seed": seed,
+                                        "png_bytes": raw,
                                         "png_bytes_len": len(raw),
                                     }
                                 )

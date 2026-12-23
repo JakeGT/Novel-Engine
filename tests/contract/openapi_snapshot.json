@@ -29788,6 +29788,16 @@
       },
       "backend__api__v1__studio__EstimateModel": {
         "properties": {
+          "beat_plan_sending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendingModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "completion_tokens": {
             "title": "Completion Tokens",
             "type": "integer"

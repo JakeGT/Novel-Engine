@@ -17760,6 +17760,7 @@ export interface components {
         };
         /** EstimateModel */
         backend__api__v1__studio__EstimateModel: {
+            beat_plan_sending?: components["schemas"]["SendingModel"] | null;
             /** Completion Tokens */
             completion_tokens: number;
             /** Context Words */

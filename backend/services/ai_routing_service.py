@@ -356,9 +356,9 @@ class AiRoutingService:
         by_ws = {item.role: item for item in ws_list}
         by_proj = {item.role: item for item in proj_list}
         endpoints = {ep.id: ep.label for ep in await self._store.list_endpoints(workspace_id)}
-        hosted_choice = (
+        choice = (
             await self._credentials.ai_choice(scope, workspace_id)
-            if self._settings.is_hosted and self._credentials is not None
+            if self._credentials is not None
             else None
         )
 
@@ -388,16 +388,16 @@ class AiRoutingService:
                     )
                 )
                 continue
-            if self._settings.is_hosted:
-                if hosted_choice is None or not hosted_choice.provider:
+            if self._settings.is_hosted or (choice and choice.provider == MY_COMPUTER):
+                if choice is None or not choice.provider:
                     out.append(ResolvedRoleRoute(role=role, source="none"))
                 else:
                     out.append(
                         ResolvedRoleRoute(
                             role=role,
-                            provider=hosted_choice.provider,
-                            provider_label=label_for(hosted_choice.provider),
-                            model=hosted_choice.model,
+                            provider=choice.provider,
+                            provider_label=label_for(choice.provider),
+                            model=choice.model,
                             reasoning_effort=ReasoningEffort.DEFAULT,
                             source="default",
                         )
@@ -573,12 +573,12 @@ class AiRoutingService:
                 reasoning_effort=override.reasoning_effort,
                 source=override.source,
             )
-        if self._settings.is_hosted:
-            choice = (
-                await self._credentials.ai_choice(scope, workspace_id)
-                if self._credentials is not None
-                else None
-            )
+        choice = (
+            await self._credentials.ai_choice(scope, workspace_id)
+            if self._credentials is not None
+            else None
+        )
+        if self._settings.is_hosted or (choice and choice.provider == MY_COMPUTER):
             if choice is None or not choice.provider:
                 return ResolvedRoleRoute(role=role, source="none")
             return ResolvedRoleRoute(

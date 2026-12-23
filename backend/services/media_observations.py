@@ -44,7 +44,6 @@ from backend.domain.canon.assertions import FactVisibility
 from backend.domain.canon.naming import normalize_name
 from backend.domain.canon.propositions import Proposition, StructuredObject
 from backend.domain.canon.revisions import OriginKind
-from backend.domain.connector import MY_COMPUTER
 from backend.domain.context_parts import (
     DEFAULT_CHOICE,
     CannotDeliver,
@@ -84,7 +83,6 @@ from backend.domain.operations import (
 )
 from backend.domain.prompting import fence
 from backend.domain.prompts import prompt_version
-from backend.domain.providers import provider_spec
 from backend.domain.tenancy import Permission
 from backend.domain.worldtime import is_unknown, parse_world_time
 from backend.ports import ImageInput
@@ -618,28 +616,14 @@ class MediaObservationService:
     # --------------------------------------------------------- route negotiation
 
     async def route_limits(self, scope: AccessScope, workspace_id: str) -> MediaLimits:
-        """What the route the person's requests use can take, without reading a key: the
-        server's own model, or (hosted) the workspace's chosen provider and model. A
-        computer the workspace chose takes no pictures (ADR-025)."""
-        base_url: str | None = None
-        model: str | None = None
-        choice = None
-        if self._credentials is not None:
-            try:
-                choice = await self._credentials.ai_choice(scope, workspace_id)
-            except DomainError:
-                choice = None
-        if choice is not None and choice.provider == MY_COMPUTER:
-            return MediaLimits()
-        if getattr(self._settings, "is_hosted", False) and self._credentials is not None:
-            spec = provider_spec(choice.provider) if choice and choice.provider else None
-            if spec is None:
-                return MediaLimits()
-            base_url = spec.base_url
-            # What the workspace's chosen model takes decides, not the operator's
-            # default: the same model the request itself will use.
-            model = (choice.model if choice is not None else None) or spec.default_model
-        return await self.limits_for(base_url, model=model)
+        """What the picture description model can see, without opening a credential."""
+        from backend.services.send_preview import SendPreviewService
+
+        previews = SendPreviewService(
+            settings=self._settings, credentials=self._credentials, ai=self._ai
+        )
+        route = await previews.route(scope, workspace_id, role="vision")
+        return MediaLimits.of(await previews.route_capabilities(route)) if route else MediaLimits()
 
     async def limits_for(self, base_url: str | None, *, model: str | None = None) -> MediaLimits:
         """What a resolved route (inside a job) can take, once what is known of its

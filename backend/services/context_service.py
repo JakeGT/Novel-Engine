@@ -250,6 +250,8 @@ def _tail(text: str, words: int) -> tuple[str, int]:
         start = parts[0].start() if parts else 0
         return text[start:].strip(), start
     raw_start = parts[-words].start()
+    if text[parts[-words - 1].end() : raw_start].count("\n") >= 2:
+        return "… " + text[raw_start:].strip(), raw_start
     min_words = max(1, words // 2)
     max_start = parts[-min_words].start()
     start = raw_start
@@ -1921,7 +1923,7 @@ class ContextService:
         if source_id is not None and source_id != links.get(scene.id):
             version = await self._latest(workspace_id, project_id, source_id)
             if version is not None and version.content.strip():
-                same_pov = not (pov and seen_by and seen_by != pov)
+                same_pov = pov is not None and seen_by == pov
                 same_parent = before.parent_id == scene.parent_id
                 if same_pov and same_parent:
                     allowed_budget = clamp_budget(budget, self.policy)

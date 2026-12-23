@@ -756,6 +756,9 @@ def _build_fake_container(settings, tmp_path):
         tenancy=container.tenancy_service,
         local_mode=not container.settings.is_hosted,
         ai=container.ai,
+        settings=container.settings,
+        credentials=container.credential_service,
+        usage=container.usage_service,
     )
     container.visual_service.register_jobs()
     register_visual_tools(container.agent_tools, container.visual_service)
@@ -770,6 +773,9 @@ def _build_fake_container(settings, tmp_path):
         image_processor=container.image_processor,
         runner=container.job_runner,
         ai=container.ai,
+        settings=container.settings,
+        credentials=container.credential_service,
+        usage=container.usage_service,
         tenancy=container.tenancy_service,
         local_mode=not container.settings.is_hosted,
         model=container.settings.AI_MODEL,

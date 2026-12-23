@@ -96,6 +96,10 @@ class HttpModerationContentSafety:
     def enabled(self) -> bool:
         return bool(self._base_url)
 
+    @property
+    def checks_text(self) -> bool:
+        return self.enabled and self._check_text
+
     def _endpoint(self) -> str:
         if self._base_url.endswith("/moderations"):
             return self._base_url
@@ -109,15 +113,17 @@ class HttpModerationContentSafety:
 
     def _extract_flagged_hard_categories(self, payload: dict[str, object]) -> tuple[str, ...]:
         results = payload.get("results")
-        if not isinstance(results, list):
-            return ()
+        if not isinstance(results, list) or not results:
+            raise ValueError("Missing moderation results")
         flagged: set[str] = set()
         for entry in results:
-            if not isinstance(entry, dict):
-                continue
-            categories = entry.get("categories")
-            if not isinstance(categories, dict):
-                continue
+            categories = entry.get("categories") if isinstance(entry, dict) else None
+            if (
+                not isinstance(categories, dict)
+                or not categories
+                or not all(isinstance(hit, bool) for hit in categories.values())
+            ):
+                raise ValueError("Invalid moderation categories")
             for name, hit in categories.items():
                 if bool(hit) and str(name) in self._blocked:
                     flagged.add(str(name))
@@ -146,6 +152,7 @@ class HttpModerationContentSafety:
                 )
                 response.raise_for_status()
                 body = response.json()
+                hits = self._extract_flagged_hard_categories(body if isinstance(body, dict) else {})
         except (httpx.HTTPError, ValueError) as error:
             duration_ms = round((time.perf_counter() - start) * 1000, 3)
             log_event(
@@ -165,7 +172,6 @@ class HttpModerationContentSafety:
                 ) from None
             return SafetyVerdict(allowed=True, reason="fail_open", provider="openai_moderation")
 
-        hits = self._extract_flagged_hard_categories(body if isinstance(body, dict) else {})
         duration_ms = round((time.perf_counter() - start) * 1000, 3)
         log_event(
             logger,

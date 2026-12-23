@@ -19,10 +19,20 @@ const ROLE_NAMES: Record<string, string> = {
  * small), and in plain words where it all goes. Shown in the question asked before
  * sending, and beside a draft's cost. Names and counts only; never a key.
  */
-export function SendPreview({ sending, scope, compact = false }: { sending: Sending; scope?: Scope; compact?: boolean }) {
+export function SendPreview({
+  sending,
+  scope,
+  compact = false,
+  task,
+}: {
+  sending: Sending
+  scope?: Scope
+  compact?: boolean
+  task?: string
+}) {
   const pictures = sending.pictures
   const model = sending.model ? ` (${sending.model})` : ''
-  const roleLabel = sending.role ? (ROLE_NAMES[sending.role] ?? sending.role) : null
+  const roleLabel = task ?? (sending.role ? (ROLE_NAMES[sending.role] ?? sending.role) : null)
   const effort =
     sending.reasoning_effort && sending.reasoning_effort !== 'default'
       ? sending.reasoning_effort

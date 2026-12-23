@@ -35,7 +35,7 @@ from backend.domain.studio import AUDIT_JOB, AssistantFinding
 from backend.domain.tenancy import Permission
 from backend.domain.usage_controls import NeedsConfirmation
 from backend.services.job_runner import JobContext, JobSubmission
-from backend.services.scene_checks import pass_finished, pass_notes
+from backend.services.scene_checks import pass_finished, pass_notes, pass_role
 from backend.services.send_preview import (
     agreed_sending,
     ask_again_before_sending,
@@ -482,6 +482,7 @@ class StoryAudit:
                     context_words=found.words,
                     pictures=found.pictures,
                 ),
+                role="check",
             )
             try:
                 await studio.confirm(
@@ -575,6 +576,7 @@ class StoryAudit:
             except Exception as error:  # noqa: BLE001 - the record is extra to the audit
                 log_event(logger, "checks.run_not_recorded", error_type=type(error).__name__)
         provider = None
+        current_role = None
         total = len(scenes)
         runner = studio.pass_runner()
         # The whole audit's estimate, brought up to date as each scene is planned again.
@@ -633,7 +635,7 @@ class StoryAudit:
                 if "confirmed_sending" in payload:
                     ask_again_before_sending(
                         payload,
-                        await studio.sending(scope, workspace_id, plan.estimate()),
+                        await studio.sending(scope, workspace_id, plan.estimate(), role="check"),
                         doing="Auditing this part of the story",
                     )
 
@@ -650,12 +652,19 @@ class StoryAudit:
                         # Finished by an earlier run of this audit: its notes are kept.
                         outcome = {"findings": len(mine), "dropped": 0}
                     else:
-                        first = provider is None
-                        if provider is None:
-                            # Resolved once, with what the whole audit was estimated to use.
+                        role = pass_role(check)
+                        first = provider is None or current_role != role
+                        if first:
+                            amount = (
+                                int(payload.get("estimated_tokens") or 0)
+                                if provider is None
+                                else estimate.total
+                            )
+                            current_role = role
                             provider = await studio._provider(
                                 scope,
-                                estimated_tokens=int(payload.get("estimated_tokens") or 0),
+                                estimated_tokens=amount,
+                                role=role,
                                 idempotency_key=call_key(check),
                             )
                         result = await runner.run(

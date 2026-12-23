@@ -1,8 +1,17 @@
 # GPU media microservice, visual drafts, and LoRA training (`VIS-001`–`VIS-006`)
 
 Novel Engine keeps its main server CPU-only and delegates image generation and LoRA training to the
-standalone `gpu_service/` container (ComfyUI plus `ostris/ai-toolkit` / `kohya_ss`). All artifacts
-cross object storage using ADR-026 `NVLE1` chunked AES-256-GCM encryption.
+standalone `gpu_service/` container. Deploy the updated GPU service before updating Core.
+For each `POST /v1/generate`, Core sends `project_id` and a fresh `output_key_b64` over the
+authenticated HTTPS connection. Keep request bodies out of logs. The service encrypts each PNG
+using ADR-026 `NVLE1` framing, scoped to the workspace, project, job and output index.
+Core reads `outputs[].png_nvle1` from `GET /v1/jobs/{job_id}`, decrypts the images, strips
+metadata and prepares drafts. A request without a key still returns metadata only.
+An older service that returns only image sizes and hashes causes Core to fail the job.
+
+Core stops waiting after five minutes for generation or fifteen minutes for training.
+It requests remote cancellation on a timeout or an author stop. The automated tests use a
+stand-in for GPU hardware. The live training backend still needs implementation and validation.
 
 ## How to notice a problem
 

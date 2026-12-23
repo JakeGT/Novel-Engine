@@ -535,8 +535,11 @@ class OpenAIGateway:
         provider = self._provider
         allowed = self._image_input
         streaming = self._streaming
-        if base_url and base_url.rstrip("/") != self._base_url.rstrip("/"):
-            spec = spec_for_base_url(base_url)
+        spec = spec_for_base_url(base_url)
+        if base_url and (
+            base_url.rstrip("/") != self._base_url.rstrip("/")
+            or (spec and is_custom_provider(spec.id))
+        ):
             provider = spec.id if spec is not None else "unknown"
             if spec is not None and is_custom_provider(spec.id):
                 allowed = bool(spec.supports_images) and (
@@ -578,8 +581,11 @@ class OpenAIGateway:
         if self._models is None or parse_device_address(base_url) is not None:
             return
         provider = self._provider
-        if base_url and base_url.rstrip("/") != self._base_url.rstrip("/"):
-            spec = spec_for_base_url(base_url)
+        spec = spec_for_base_url(base_url)
+        if base_url and (
+            base_url.rstrip("/") != self._base_url.rstrip("/")
+            or (spec and is_custom_provider(spec.id))
+        ):
             provider = spec.id if spec is not None else "unknown"
         await self._models.ensure(provider)
 
@@ -745,12 +751,21 @@ class OpenAIGateway:
             if on_text is not None and capabilities.supports_streaming:
                 # SCN-002: the answer in pieces as it is written; the whole of it, and
                 # what it used, still come back once at the end.
+                # Keep cancellation ticks live, but publish moderated prose only after
+                # checking the complete answer (including across chunk boundaries).
+                hold_text = getattr(
+                    self._safety, "checks_text", getattr(self._safety, "enabled", False)
+                )
+
+                async def tick(_piece: str) -> None:
+                    await on_text("")
+
                 streamed = await stream_text(
                     client,
                     model=resolved_model,
                     messages=with_images(messages, images),
                     max_tokens=max_tokens,
-                    on_text=on_text,
+                    on_text=tick if hold_text else on_text,
                     usage_option=stream_usage_option(base_url or self._base_url),
                     reasoning_effort=effort,
                 )
@@ -768,6 +783,8 @@ class OpenAIGateway:
                     usage_reported=streamed.usage is not None,
                 )
                 await self._check_output_safety(streamed.text)
+                if hold_text:
+                    await on_text(streamed.text)
                 return TextResponse(
                     text=streamed.text,
                     model=resolved_model,

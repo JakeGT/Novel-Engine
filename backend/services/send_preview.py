@@ -25,12 +25,18 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from backend.domain.ai_routing import custom_endpoint_id, is_custom_provider
+from backend.domain.ai_routing import ModelRole, custom_endpoint_id, is_custom_provider
 from backend.domain.connector import MY_COMPUTER, MY_COMPUTER_LABEL
 from backend.domain.context_parts import MediaLimits, negotiate
-from backend.domain.errors import DomainError
+from backend.domain.errors import CapabilityUnavailableError, DomainError
 from backend.domain.identity import AccessScope
-from backend.domain.providers import provider_spec, spec_for_base_url
+from backend.domain.providers import (
+    ProviderSpec,
+    provider_spec,
+    request_provider_spec,
+    set_request_provider_spec,
+    spec_for_base_url,
+)
 from backend.domain.usage_controls import CONFIRM_SLACK, NeedsConfirmation
 
 # Where a request goes, in the author's words.
@@ -70,6 +76,9 @@ class SendPreview:
     role: str | None = None
     reasoning_effort: str = "default"
 
+    # Include the port and path in consent without exposing the URL to the client.
+    endpoint_digest: str | None = None
+
     @property
     def remote(self) -> bool:
         return self.where == COMPANY
@@ -81,7 +90,10 @@ class SendPreview:
 
     @property
     def route_digest(self) -> str:
-        return _digest([self.provider, self.model, self.destination, self.where])
+        route = [self.provider, self.model, self.destination, self.where]
+        if self.endpoint_digest:
+            route.append(self.endpoint_digest)
+        return _digest(route)
 
     @property
     def picture_versions(self) -> list[str]:
@@ -193,6 +205,8 @@ class Route:
     base_url: str
     role: str | None = None
     reasoning_effort: str = "default"
+    custom_spec: ProviderSpec | None = None
+    server_default: bool = False
 
 
 class SendPreviewService:
@@ -211,111 +225,88 @@ class SendPreviewService:
     ) -> Route | None:
         """Where the person's requests go now, without reading a key. None when there is
         no route (nothing would be sent)."""
-        from backend.domain.ai_routing import (
-            ModelRole,
-            custom_endpoint_id,
-            is_custom_provider,
-        )
+        from backend.services.ai_routing_service import _custom_provider_spec
 
+        hosted = getattr(self._settings, "is_hosted", False)
         routing = getattr(self._credentials, "ai_routing", None)
+        effort = "default"
+        provider = model = None
+        use_server = not hosted
         if routing is not None and role:
-            try:
-                role_enum = ModelRole(role)
-            except ValueError:
-                role_enum = None
-            if role_enum is not None:
-                try:
-                    resolved = await routing.resolve_role_metadata(
-                        scope,
-                        workspace_id,
-                        project_id=project_id or scope.project_id,
-                        role=role_enum,
-                    )
-                except DomainError:
-                    resolved = None
-                if resolved is not None and resolved.provider:
-                    if resolved.provider == MY_COMPUTER:
-                        return Route(
-                            MY_COMPUTER,
-                            MY_COMPUTER_LABEL,
-                            resolved.model or "",
-                            "",
-                            role=role_enum.value,
-                            reasoning_effort=resolved.reasoning_effort.value,
-                        )
-                    if is_custom_provider(resolved.provider):
-                        ep_id = custom_endpoint_id(resolved.provider)
-                        ep = (
-                            await routing._store.get_endpoint(workspace_id, ep_id)
-                            if ep_id
-                            else None
-                        )
-                        if ep is not None:
-                            return Route(
-                                resolved.provider,
-                                ep.label,
-                                resolved.model or "",
-                                ep.base_url,
-                                role=role_enum.value,
-                                reasoning_effort=resolved.reasoning_effort.value,
-                            )
-                    spec = provider_spec(resolved.provider)
-                    if spec is not None:
-                        return Route(
-                            spec.id,
-                            spec.label,
-                            resolved.model or spec.default_model or "",
-                            spec.base_url,
-                            role=role_enum.value,
-                            reasoning_effort=resolved.reasoning_effort.value,
-                        )
-                    if not getattr(self._settings, "is_hosted", False):
-                        base_url = self._settings.AI_BASE_URL or OPENAI_URL
-                        host = urlsplit(base_url).hostname or base_url
-                        return Route(
-                            resolved.provider,
-                            f"the model server at {host}",
-                            resolved.model or self._settings.AI_MODEL,
-                            base_url,
-                            role=role_enum.value,
-                            reasoning_effort=resolved.reasoning_effort.value,
-                        )
-
-        choice = None
-        if self._credentials is not None:
+            resolved = await routing.resolve_role_metadata(
+                scope, workspace_id, project_id=project_id or scope.project_id, role=ModelRole(role)
+            )
+            provider, model = resolved.provider, resolved.model
+            effort = resolved.reasoning_effort.value
+            use_server = not hosted and resolved.source in ("default", "env")
+        elif self._credentials is not None:
             try:
                 choice = await self._credentials.ai_choice(scope, workspace_id)
             except DomainError:
                 choice = None
-        if choice is not None and choice.provider == MY_COMPUTER:
-            return Route(MY_COMPUTER, MY_COMPUTER_LABEL, choice.model or "", "", role=role)
-        if choice is not None and is_custom_provider(choice.provider) and routing is not None:
-            ep_id = custom_endpoint_id(choice.provider or "")
-            ep = await routing._store.get_endpoint(workspace_id, ep_id) if ep_id else None
-            if ep is not None:
-                return Route(ep.provider_id, ep.label, choice.model or "", ep.base_url, role=role)
-        if getattr(self._settings, "is_hosted", False):
-            if choice is None or not choice.provider:
-                return None
-            spec = provider_spec(choice.provider)
-            if spec is None:
-                return None
+            if choice is not None:
+                provider = choice.provider
+                if hosted or provider == MY_COMPUTER:
+                    model = choice.model
+
+        if provider == MY_COMPUTER:
+            return Route(MY_COMPUTER, MY_COMPUTER_LABEL, model or "", "", role, effort)
+        if use_server:
+            base_url = self._settings.AI_BASE_URL or OPENAI_URL
+            spec = spec_for_base_url(base_url)
+            host = urlsplit(base_url).hostname or base_url
+            label = spec.label if spec is not None else f"the model server at {host}"
             return Route(
-                spec.id,
-                spec.label,
-                choice.model or spec.default_model or "",
-                spec.base_url,
-                role=role,
+                self._settings.AI_PROVIDER,
+                label,
+                model or self._settings.AI_MODEL,
+                base_url,
+                role,
+                effort,
+                server_default=True,
             )
-        base_url = self._settings.AI_BASE_URL or OPENAI_URL
-        spec = spec_for_base_url(base_url)
-        # A server the provider list does not know (Ollama, LM Studio, llama.cpp, a proxy)
-        # is named by where it is, not by the label the operator happened to give it.
-        host = urlsplit(base_url).hostname or base_url
-        label = spec.label if spec is not None else f"the model server at {host}"
+        if not provider:
+            return None
+        if is_custom_provider(provider):
+            ep_id = custom_endpoint_id(provider)
+            ep = (
+                await routing._store.get_endpoint(workspace_id, ep_id)
+                if routing and ep_id
+                else None
+            )
+            if ep is None:
+                raise CapabilityUnavailableError("The chosen custom endpoint no longer exists.")
+            return Route(
+                provider,
+                ep.label,
+                model or "",
+                ep.base_url,
+                role,
+                effort,
+                _custom_provider_spec(ep),
+            )
+        spec = provider_spec(provider)
+        if spec is None:
+            return None
         return Route(
-            self._settings.AI_PROVIDER, label, self._settings.AI_MODEL, base_url, role=role
+            spec.id, spec.label, model or spec.default_model or "", spec.base_url, role, effort
         )
+
+    async def route_capabilities(self, route: Route) -> Any:
+        """Use the same model and endpoint flags as execution, without reading a key."""
+        capabilities = getattr(self._ai, "capabilities", None)
+        if capabilities is None or route.provider == MY_COMPUTER:
+            return None
+        base_url = None if route.server_default else route.base_url
+        previous = request_provider_spec()
+        set_request_provider_spec(route.custom_spec)
+        try:
+            refresh = getattr(self._ai, "refresh_capabilities", None)
+            if refresh is not None:
+                await refresh(base_url=base_url, model=route.model or None)
+            return capabilities(base_url=base_url, model=route.model or None)
+        finally:
+            set_request_provider_spec(previous)
 
     async def preview(
         self,
@@ -325,7 +316,7 @@ class SendPreviewService:
         words: int,
         estimated_tokens: int,
         media: list[Any],
-        limits: MediaLimits,
+        limits: MediaLimits | None = None,
         role: str | None = None,
         project_id: str | None = None,
     ) -> SendPreview | None:
@@ -336,49 +327,22 @@ class SendPreviewService:
             where, host = YOUR_COMPUTER, ""
         else:
             where, host = classify(route.base_url)
+        caps = await self.route_capabilities(route)
+        if limits is None:
+            limits = MediaLimits.of(caps)
         delivery = negotiate(media, limits)
         names = {part.key: getattr(part, "label", "") for part in media}
         pictures = [
             PictureSent(asset_id=part.asset_id, version_id=part.version_id, name=names[part.key])
             for part in delivery.sent()
         ]
-        context_tokens = None
-        capabilities = getattr(self._ai, "capabilities", None)
-        if capabilities is not None and route.provider != MY_COMPUTER:
-            from backend.domain.providers import request_provider_spec, set_request_provider_spec
-            from backend.services.ai_routing_service import _custom_provider_spec
-
-            refresh = getattr(self._ai, "refresh_capabilities", None)
-            is_custom = is_custom_provider(route.provider)
-            base_url = (
-                route.base_url
-                if (getattr(self._settings, "is_hosted", False) or is_custom)
-                else None
-            )
-            prev_spec = request_provider_spec()
-            if is_custom:
-                routing = getattr(self._credentials, "ai_routing", None)
-                ep_id = custom_endpoint_id(route.provider)
-                ep = (
-                    await routing._store.get_endpoint(workspace_id, ep_id)
-                    if routing is not None and ep_id
-                    else None
-                )
-                if ep is not None:
-                    set_request_provider_spec(_custom_provider_spec(ep))
-            try:
-                # The route's own model: what the workspace chose, not the operator's default.
-                model = route.model or None
-                if refresh is not None:
-                    await refresh(base_url=base_url, model=model)
-                context_tokens = capabilities(base_url=base_url, model=model).max_context_tokens
-            finally:
-                set_request_provider_spec(prev_spec)
+        context_tokens = getattr(caps, "max_context_tokens", None)
         return SendPreview(
             provider=route.provider,
             provider_label=route.label,
             model=route.model,
             destination=host,
+            endpoint_digest=_digest(route.base_url) if is_custom_provider(route.provider) else None,
             where=where,
             words=words,
             estimated_tokens=estimated_tokens,
