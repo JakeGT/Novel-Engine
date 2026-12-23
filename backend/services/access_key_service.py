@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hmac
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -23,12 +23,15 @@ from backend.domain.access_keys import (
     FAILED_ATTEMPTS_PER_MINUTE,
     MAX_ACTIVE_KEYS_PER_MEMBER,
     AccessKey,
+    AccessKeyScope,
     AccessKeyStatus,
     AccessKeyUse,
     RevokedBecause,
     generate_key,
     key_hint,
     lifetime,
+    max_lifetime_for_scopes,
+    normalize_scopes,
     well_formed,
 )
 from backend.domain.errors import (
@@ -44,6 +47,15 @@ from backend.ports import AccessKeyStorePort, IdentityStorePort, RateLimiterPort
 from backend.services.tenancy_service import TenancyService
 
 USE_DAYS = 30
+
+_WRITE_SCOPES: frozenset[AccessKeyScope] = frozenset(
+    {
+        AccessKeyScope.SUGGEST_CANON,
+        AccessKeyScope.STUDIO_WRITE,
+        AccessKeyScope.RESEARCH_AND_JOBS,
+        AccessKeyScope.MANAGE_PROJECTS,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -64,10 +76,20 @@ class MachineCaller:
             project_id=project_id,
         )
 
+    def has_scope(self, scope: AccessKeyScope) -> bool:
+        """Whether the key carries ``scope`` AND its holder's live role still permits it."""
+        if not self.key.has_scope(scope):
+            return False
+        if scope is AccessKeyScope.READ_ONLY:
+            return role_allows(self.role, Permission.PROJECT_READ)
+        if scope is AccessKeyScope.COMMIT_CANON:
+            return self.role is Role.OWNER
+        return role_allows(self.role, Permission.PROJECT_WRITE)
+
     @property
     def can_suggest(self) -> bool:
         """Allowed to suggest, and its holder may still change the story."""
-        return self.key.may_suggest and role_allows(self.role, Permission.PROJECT_WRITE)
+        return self.has_scope(AccessKeyScope.SUGGEST_CANON)
 
 
 @dataclass(frozen=True)
@@ -122,8 +144,9 @@ class AccessKeyService:
         *,
         name: str,
         project_id: str | None,
-        may_suggest: bool,
-        lifetime_days: int | None,
+        may_suggest: bool = False,
+        scopes: Sequence[AccessKeyScope | str] | None = None,
+        lifetime_days: int | None = None,
     ) -> tuple[AccessKey, str]:
         """Make a key; the key itself is returned only here and never stored."""
         role = await self._role(scope, workspace_id)
@@ -140,12 +163,25 @@ class AccessKeyService:
                 await self._tenancy.require_project(
                     scope, workspace_id, project_id, Permission.PROJECT_READ
                 )
-        if may_suggest and not role_allows(role, Permission.PROJECT_WRITE):
-            raise ForbiddenError(
-                "Only someone who can change the story can let a key suggest changes."
-            )
         try:
-            duration = lifetime(lifetime_days)
+            granted = normalize_scopes(scopes, may_suggest=may_suggest)
+        except ValueError as error:
+            raise ValidationError(
+                f"Unknown permission scope: {error}", field_errors={"scopes": str(error)}
+            ) from None
+        if AccessKeyScope.COMMIT_CANON in granted and role is not Role.OWNER:
+            raise ForbiddenError(
+                "Only workspace owners can let an access key approve or commit canon changes."
+            )
+        if any(s in _WRITE_SCOPES for s in granted) and not role_allows(
+            role, Permission.PROJECT_WRITE
+        ):
+            raise ForbiddenError(
+                "Only someone who can change the story can grant write or suggestion permissions."
+            )
+        max_days = max_lifetime_for_scopes(granted)
+        try:
+            duration = lifetime(lifetime_days, max_days=max_days)
         except ValueError as error:
             raise ValidationError(
                 str(error), field_errors={"expires_in_days": str(error)}
@@ -167,7 +203,8 @@ class AccessKeyService:
             project_id=project_id,
             name=label,
             hint=key_hint(raw),
-            may_suggest=may_suggest,
+            may_suggest=AccessKeyScope.SUGGEST_CANON in granted,
+            scopes=granted,
             token_hash=hash_token(raw),
             created_at=now,
             expires_at=now + duration,
@@ -181,7 +218,8 @@ class AccessKeyService:
             target_id=key.id,
             detail={
                 "stories": "one" if project_id else "all",
-                "may_suggest": may_suggest,
+                "may_suggest": key.may_suggest,
+                "scopes": [s.value for s in key.scopes],
                 "days": duration.days,
             },
         )

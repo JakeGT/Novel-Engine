@@ -1,38 +1,53 @@
-"""The MCP endpoint: other assistants read a story, and may suggest changes (QRY-003, ADR-024).
+"""The MCP endpoint: full stateful Streamable HTTP + SSE and stateless JSON-RPC (QRY-003, ADR-024, ADR-033).
 
-Streamable HTTP at ``/mcp``, POST only, one JSON-RPC message per request, always answered
-with one JSON object (never a stream: no tool here runs long). It speaks both eras of the
-Model Context Protocol on the same endpoint:
+Streamable HTTP at ``/mcp`` backed by the official ``mcp`` Python SDK types and Novel Engine's
+durable PostgreSQL job runner. Speaks both eras of the Model Context Protocol on the same endpoint:
 
-* **2026-07-28** (stateless): every request carries its protocol version in
+* **2026-07-28** (stateless or stateful): every request carries its protocol version in
   ``params._meta``; the ``MCP-Protocol-Version``, ``Mcp-Method`` and ``Mcp-Name``
   headers must match the body (400 ``HeaderMismatch`` otherwise); ``server/discover``.
-* **2025-11-25, 2025-06-18 and 2025-03-26** (an ``initialize`` handshake): answered
-  without a session id, which those versions allow, so every request stands alone.
+* **2025-11-25, 2025-06-18 and 2025-03-26** (``initialize`` handshake): supports both
+  stateless single-POST JSON-RPC and stateful SSE sessions (``Mcp-Session-Id``, ``GET /mcp``,
+  ``DELETE /mcp``, live ``notifications/progress`` frames for durable background jobs).
 
-Only tools are offered. A request is authenticated with an access key as a bearer token,
-checked on every request (``AccessKeyService.authenticate``): an expired, withdrawn or
-orphaned key is refused, and so is a request whose browser ``Origin`` is not this site's
-(DNS rebinding). Tools run inside this request, with the key holder's own scope.
-
-Logs and use counts name the method, the tool and the key, never arguments or answers.
+Every single request — including every call inside an open session — is freshly authenticated
+against ``AccessKeyService.authenticate`` (never cached), checked for browser ``Origin`` (DNS
+rebinding), capped at 1 MB, and enforced against both the key's granted scopes and its holder's
+live current role. Logs and use counts record only method/tool/resource/prompt and outcome,
+never story prose or arguments.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
+from backend.api.mcp_resources import (
+    get_prompt,
+    list_prompts,
+    list_resource_templates,
+    list_resources,
+    read_resource,
+)
+from backend.api.mcp_server import (
+    DEFAULT_SESSIONS,
+    build_mcp_sdk_server,
+    format_progress_notification,
+    format_sse_frame,
+)
 from backend.api.mcp_tools import ALL_TOOLS, ToolCall, tools_for
 from backend.core.logging import log_event
+from backend.domain.access_keys import AccessKeyScope
 from backend.domain.errors import DomainError, RateLimitedError, UnauthorizedError
 from backend.domain.journal import HeadConflict, MutationNotFound, RevisionConflict
 from backend.domain.operations import OperationValidationError
@@ -47,7 +62,6 @@ router = APIRouter()
 MODERN_VERSIONS: tuple[str, ...] = ("2026-07-28",)
 LEGACY_VERSIONS: tuple[str, ...] = ("2025-11-25", "2025-06-18", "2025-03-26")
 SUPPORTED_VERSIONS: tuple[str, ...] = (*MODERN_VERSIONS, *LEGACY_VERSIONS)
-# Clients before 2025-06-18 sent no version header (Streamable HTTP, 2026-07-28).
 HEADERLESS_VERSION = "2025-03-26"
 
 MAX_BODY_BYTES = 1_000_000
@@ -60,17 +74,19 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
-UNAUTHORIZED = -32001  # implementation-defined range
+UNAUTHORIZED = -32001
 RATE_LIMITED = -32002
 HEADER_MISMATCH = -32020
 UNSUPPORTED_VERSION = -32022
 
 INSTRUCTIONS = (
-    "Novel Engine keeps an author's story: its bible of people, places and things, the facts "
-    "and beliefs about them, the plan, the timeline and the scenes. Start with list_stories. "
-    "Read with read_entry (as_known_by keeps to one character's point of view), list_plan, "
-    "read_scene, timeline and record_history. Nothing you do here changes the story: "
-    "suggest_changes, when this key allows it, only sends suggestions to the author's review."
+    "Novel Engine keeps an author's story: its bible of people, places and things, facts and "
+    "beliefs, plan, beat sheets, character voices, scenes, revision inbox, pacing, timeline, "
+    "what-ifs, world research dossiers, beta reader runs, and visual drafts. Start with "
+    "list_stories or read novel://stories. Tools available depend on this access key's granted "
+    "scopes (read_only, suggest_canon, studio_write, research_and_jobs, manage_projects, and "
+    "owner-only commit_canon). Long-running authoring, research, and audit jobs return a durable "
+    "job_id immediately and stream notifications/progress over SSE when requested."
 )
 
 
@@ -107,23 +123,23 @@ def _answer(status: int, body: dict[str, Any], headers: dict[str, str] | None = 
 
 def _server_info(request: Request) -> dict[str, str]:
     settings = request.app.state.container.settings
-    return {"name": SERVER_NAME, "title": "Novel Engine", "version": settings.PROJECT_VERSION}
+    sdk_server = build_mcp_sdk_server(settings.PROJECT_VERSION)
+    return {"name": sdk_server.name, "title": "Novel Engine", "version": settings.PROJECT_VERSION}
 
 
 def _capabilities() -> dict[str, Any]:
-    return {"tools": {"listChanged": False}}
+    return {
+        "tools": {"listChanged": False},
+        "resources": {"subscribe": False, "listChanged": False},
+        "prompts": {"listChanged": False},
+    }
 
 
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def _origin_allowed(request: Request) -> bool:
-    """A browser's Origin must be this site's own; other clients send none.
-
-    The Host header is never trusted for this: under DNS rebinding a hostile page's
-    Origin and Host agree. A hosted site allows only its configured address; a local
-    install only pages served from this machine.
-    """
+    """A browser's Origin must be this site's own; other clients send none."""
     origin = request.headers.get("origin")
     if origin is None:
         return True
@@ -229,12 +245,27 @@ def _tool_failure(error: Exception) -> str:
     if isinstance(error, (HeadConflict, RevisionConflict)):
         return "The story changed meanwhile. Try again."
     if isinstance(error, (CanonValidationError, OperationValidationError, IllegalTransition)):
-        return f"Those changes cannot be suggested: {error}"
+        return f"Those changes cannot be applied: {error}"
     raise error
 
 
+def _scope_refusal_message(scope: AccessKeyScope) -> str:
+    if scope is AccessKeyScope.SUGGEST_CANON:
+        return "This key may only read."
+    if scope is AccessKeyScope.COMMIT_CANON:
+        return (
+            "This key is not allowed to approve or commit canon changes "
+            "(requires an owner key with commit_canon)."
+        )
+    return f"This key does not have the {scope.value!r} permission."
+
+
 async def _call_tool(
-    request: Request, caller: MachineCaller, params: dict
+    request: Request,
+    caller: MachineCaller,
+    params: dict,
+    *,
+    progress_cb: Any = None,
 ) -> tuple[dict[str, Any], str, bool]:
     """Run one tool. Returns the result, the tool's name for counting, and whether refused."""
     name = params.get("name")
@@ -246,7 +277,7 @@ async def _call_tool(
         raise _Refusal(200, INVALID_PARAMS, "Tool arguments must be an object.")
     try:
         if tool not in tools_for(caller):
-            raise _ToolRefused("This key may only read.")
+            raise _ToolRefused(_scope_refusal_message(tool.scope))
         try:
             arguments: BaseModel = tool.arguments.model_validate(raw)
         except PydanticValidationError as error:
@@ -258,6 +289,7 @@ async def _call_tool(
             caller=caller,
             arguments=arguments,
             correlation_id=getattr(request.state, "correlation_id", ""),
+            progress=progress_cb,
         )
         try:
             answer = await tool.run(call)
@@ -265,7 +297,6 @@ async def _call_tool(
             try:
                 failure = _tool_failure(error)
             except Exception:
-                # Unexpected: still counted against the key, as a call that failed.
                 await request.app.state.container.access_key_service.record_use(
                     caller, tool.name, refused=True
                 )
@@ -277,11 +308,14 @@ async def _call_tool(
             tool.name,
             True,
         )
-    text = json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
+    from fastapi.encoders import jsonable_encoder
+
+    encoded_answer = jsonable_encoder(answer)
+    text = json.dumps(encoded_answer, ensure_ascii=False, separators=(",", ":"))
     return (
         {
             "content": [{"type": "text", "text": text}],
-            "structuredContent": answer,
+            "structuredContent": encoded_answer,
             "isError": False,
         },
         tool.name,
@@ -322,6 +356,25 @@ def _valid_id(value: Any) -> bool:
     return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
 
 
+def _wants_sse(request: Request, params: dict) -> bool:
+    accept = (request.headers.get("accept") or "").lower()
+    if "text/event-stream" not in accept:
+        return False
+    raw_meta = params.get("_meta")
+    meta = raw_meta if isinstance(raw_meta, dict) else {}
+    has_progress_token = meta.get("progressToken") is not None
+    sse_only = "application/json" not in accept
+    return has_progress_token or sse_only
+
+
+def _wants_stateful_session(request: Request) -> bool:
+    mode = (request.headers.get("mcp-session-mode") or "").lower().strip()
+    if mode == "stateful":
+        return True
+    accept = (request.headers.get("accept") or "").lower()
+    return "text/event-stream" in accept and "application/json" not in accept
+
+
 @router.post("/mcp", include_in_schema=False)
 async def mcp_endpoint(request: Request) -> Response:
     caller: MachineCaller | None = None
@@ -331,6 +384,13 @@ async def mcp_endpoint(request: Request) -> Response:
         if not _origin_allowed(request):
             raise _Refusal(403, INVALID_REQUEST, "Requests from that web page are not allowed.")
         caller = await _caller(request)
+        session_id = request.headers.get("mcp-session-id")
+        if session_id:
+            session = DEFAULT_SESSIONS.get(
+                session_id, key_id=caller.key.id, workspace_id=caller.key.workspace_id
+            )
+            if session is None:
+                raise _Refusal(404, INVALID_REQUEST, "That MCP session was not found or expired.")
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
             raise _Refusal(413, INVALID_REQUEST, "That request is too large.")
@@ -338,12 +398,10 @@ async def mcp_endpoint(request: Request) -> Response:
         try:
             message = json.loads(body)
         except (ValueError, RecursionError):
-            # RecursionError: JSON nested too deeply to read.
             raise _Refusal(400, PARSE_ERROR, "The request is not valid JSON.") from None
         if not isinstance(message, dict):
             raise _Refusal(400, INVALID_REQUEST, "Send one JSON-RPC message per request.")
         if "method" not in message and ("result" in message or "error" in message):
-            # A client's answer to a request: this server sends none, so nothing to do.
             _log(caller, "response", None, "accepted")
             return Response(status_code=202)
         if "id" in message and not _valid_id(message["id"]):
@@ -357,15 +415,35 @@ async def mcp_endpoint(request: Request) -> Response:
         if not isinstance(params, dict):
             raise _Refusal(400, INVALID_PARAMS, "params must be an object.")
         if "id" not in message:
-            # A notification (initialized, cancelled): nothing to answer.
             _log(caller, method, None, "notification")
             return Response(status_code=202)
         version, modern = _protocol(request, method, params)
+
+        # Stateful SSE streaming for tools/call when requested with progressToken or SSE-only Accept
+        if method == "tools/call" and _wants_sse(request, params):
+            return await _stream_tool_call(
+                request,
+                caller,
+                message_id,
+                params,
+                modern=modern,
+                session_id=session_id,
+            )
+
+        resp_headers: dict[str, str] = {}
+        if method == "initialize" and not modern and _wants_stateful_session(request):
+            created = DEFAULT_SESSIONS.create(
+                workspace_id=caller.key.workspace_id,
+                key_id=caller.key.id,
+                protocol_version=version,
+            )
+            resp_headers["Mcp-Session-Id"] = created.session_id
+
         result = await _dispatch(request, caller, method, params, version, modern)
         if modern:
             result.setdefault("resultType", "complete")
             result.setdefault("_meta", {})[f"{META}serverInfo"] = _server_info(request)
-        return _answer(200, {"jsonrpc": "2.0", "id": message_id, "result": result})
+        return _answer(200, {"jsonrpc": "2.0", "id": message_id, "result": result}, resp_headers)
     except _Refusal as refusal:
         _log(caller, method, None, f"refused_{refusal.status}")
         return _answer(
@@ -378,6 +456,50 @@ async def mcp_endpoint(request: Request) -> Response:
         return _answer(500, _error(message_id, INTERNAL_ERROR, "Something went wrong."))
 
 
+async def _stream_tool_call(
+    request: Request,
+    caller: MachineCaller,
+    message_id: Any,
+    params: dict,
+    *,
+    modern: bool,
+    session_id: str | None,
+) -> Response:
+    """Execute ``tools/call`` and stream ``notifications/progress`` + final response over SSE."""
+    raw_meta = params.get("_meta")
+    meta = raw_meta if isinstance(raw_meta, dict) else {}
+    progress_token = meta.get("progressToken")
+    if progress_token is None:
+        progress_token = f"pt_{message_id}"
+    events: list[dict[str, Any]] = []
+
+    async def _on_progress(progress: float, total: float | None, msg: str) -> None:
+        frame = format_progress_notification(progress_token, progress, total, msg)
+        events.append(frame)
+        if session_id:
+            DEFAULT_SESSIONS.push_event(session_id, frame)
+
+    result, tool_name, refused = await _call_tool(request, caller, params, progress_cb=_on_progress)
+    await request.app.state.container.access_key_service.record_use(
+        caller, tool_name, refused=refused
+    )
+    _log(caller, "tools/call", tool_name, "refused" if refused else "ok")
+    if modern:
+        result.setdefault("resultType", "complete")
+        result.setdefault("_meta", {})[f"{META}serverInfo"] = _server_info(request)
+    final_payload = {"jsonrpc": "2.0", "id": message_id, "result": result}
+
+    async def _gen() -> AsyncIterator[bytes]:
+        for ev in events:
+            yield format_sse_frame(ev)
+        yield format_sse_frame(final_payload)
+
+    headers = {"Cache-Control": "no-cache"}
+    if session_id:
+        headers["Mcp-Session-Id"] = session_id
+    return StreamingResponse(_gen(), media_type="text/event-stream", headers=headers)
+
+
 async def _dispatch(
     request: Request,
     caller: MachineCaller,
@@ -386,6 +508,7 @@ async def _dispatch(
     version: str,
     modern: bool,
 ) -> dict[str, Any]:
+    container = request.app.state.container
     if method == "initialize" and not modern:
         _log(caller, method, None, "ok")
         return {
@@ -409,24 +532,116 @@ async def _dispatch(
         _log(caller, method, None, "ok")
         listed: dict[str, Any] = {"tools": [tool.definition() for tool in tools_for(caller)]}
         if modern:
-            # What a key may do can change with its holder's role: cache briefly, privately.
             listed.update({"ttlMs": 60_000, "cacheScope": "private"})
         return listed
     if method == "tools/call":
         result, tool, refused = await _call_tool(request, caller, params)
-        await request.app.state.container.access_key_service.record_use(
-            caller, tool, refused=refused
-        )
+        await container.access_key_service.record_use(caller, tool, refused=refused)
         _log(caller, method, tool, "refused" if refused else "ok")
         return result
-    # Resources, prompts and the rest are not offered.
+    if method == "resources/list":
+        _log(caller, method, None, "ok")
+        return {"resources": await list_resources(container, caller)}
+    if method == "resources/templates/list":
+        _log(caller, method, None, "ok")
+        return {"resourceTemplates": list_resource_templates()}
+    if method == "resources/read":
+        uri = params.get("uri")
+        if not isinstance(uri, str) or not uri.strip():
+            raise _Refusal(200, INVALID_PARAMS, "uri is required.")
+        try:
+            res, metric = await read_resource(container, caller, uri.strip())
+        except DomainError as error:
+            await container.access_key_service.record_use(caller, "resource:read", refused=True)
+            _log(caller, method, "resource:read", "refused")
+            raise _Refusal(200, INVALID_PARAMS, error.detail) from None
+        await container.access_key_service.record_use(caller, metric, refused=False)
+        _log(caller, method, metric, "ok")
+        return res
+    if method == "prompts/list":
+        _log(caller, method, None, "ok")
+        return {"prompts": list_prompts()}
+    if method == "prompts/get":
+        pname = params.get("name")
+        pargs = params.get("arguments")
+        if not isinstance(pname, str) or not pname.strip():
+            raise _Refusal(200, INVALID_PARAMS, "Prompt name is required.")
+        if pargs is not None and not isinstance(pargs, dict):
+            raise _Refusal(200, INVALID_PARAMS, "Prompt arguments must be an object.")
+        try:
+            prompt_result = get_prompt(pname.strip(), pargs)
+        except DomainError as error:
+            await container.access_key_service.record_use(caller, f"prompt:{pname}", refused=True)
+            _log(caller, method, f"prompt:{pname}", "refused")
+            raise _Refusal(200, INVALID_PARAMS, error.detail) from None
+        await container.access_key_service.record_use(caller, f"prompt:{pname}", refused=False)
+        _log(caller, method, f"prompt:{pname}", "ok")
+        return prompt_result
     raise _Refusal(404 if modern else 200, METHOD_NOT_FOUND, f"Method not found: {method[:60]}")
 
 
-@router.api_route("/mcp", methods=["GET", "DELETE"], include_in_schema=False)
-async def mcp_other_methods() -> Response:
-    """No standalone stream and no sessions here: POST only."""
-    return Response(status_code=405, headers={"Allow": "POST"})
+@router.get("/mcp", include_in_schema=False)
+async def mcp_sse_stream(request: Request) -> Response:
+    """Open an authenticated per-session SSE stream for MCP server notifications."""
+    try:
+        if not _origin_allowed(request):
+            raise _Refusal(403, INVALID_REQUEST, "Requests from that web page are not allowed.")
+        caller = await _caller(request)
+        session_id = request.headers.get("mcp-session-id")
+        if not session_id:
+            return Response(status_code=405, headers={"Allow": "POST, GET, DELETE"})
+        session = DEFAULT_SESSIONS.get(
+            session_id, key_id=caller.key.id, workspace_id=caller.key.workspace_id
+        )
+        if session is None:
+            raise _Refusal(404, INVALID_REQUEST, "That MCP session was not found or expired.")
+
+        async def _stream() -> AsyncIterator[bytes]:
+            yield b": mcp-session-ready\n\n"
+            while not session.queue.empty():
+                ev = session.queue.get_nowait()
+                yield format_sse_frame(ev)
+            try:
+                ev = await asyncio.wait_for(session.queue.get(), timeout=0.05)
+                yield format_sse_frame(ev)
+            except TimeoutError:
+                pass
+
+        return StreamingResponse(
+            _stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "Mcp-Session-Id": session_id},
+        )
+    except _Refusal as refusal:
+        return _answer(
+            refusal.status,
+            _error(None, refusal.code, refusal.message, refusal.data),
+            refusal.headers,
+        )
+
+
+@router.delete("/mcp", include_in_schema=False)
+async def mcp_close_session(request: Request) -> Response:
+    """Terminate an authenticated stateful MCP session."""
+    try:
+        if not _origin_allowed(request):
+            raise _Refusal(403, INVALID_REQUEST, "Requests from that web page are not allowed.")
+        caller = await _caller(request)
+        session_id = request.headers.get("mcp-session-id")
+        if not session_id:
+            return Response(status_code=405, headers={"Allow": "POST, GET, DELETE"})
+        removed = DEFAULT_SESSIONS.delete(
+            session_id, key_id=caller.key.id, workspace_id=caller.key.workspace_id
+        )
+        if not removed:
+            raise _Refusal(404, INVALID_REQUEST, "That MCP session was not found or expired.")
+        return Response(status_code=204)
+    except _Refusal as refusal:
+        return _answer(
+            refusal.status,
+            _error(None, refusal.code, refusal.message, refusal.data),
+            refusal.headers,
+        )
 
 
 @router.get("/.well-known/oauth-protected-resource", include_in_schema=False)

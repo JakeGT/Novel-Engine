@@ -2019,6 +2019,8 @@ class InMemoryCanonJournal:
         note: str | None = None,
         transition_to: MutationStatus | None = None,
         correlation_id: str = "",
+        machine_approved: bool = False,
+        approved_by_key_id: str | None = None,
     ) -> ReviewDecision:
         if transition_to is not None and self._require(mutation_id).status is not transition_to:
             self.apply_transition(
@@ -2034,6 +2036,8 @@ class InMemoryCanonJournal:
             decision=decision,
             actor_user_id=actor_user_id,
             note=note,
+            machine_approved=machine_approved,
+            approved_by_key_id=approved_by_key_id,
             created_at=self._now(),
         )
         self.decisions.append(record)

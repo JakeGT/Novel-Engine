@@ -187,27 +187,27 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
 
 ### Slice 3E-1 — Granular Access Key Scopes & `commit_canon` Provenance (`MCP-001`)
 
-- [ ] **Migration (`0074_mcp_access_key_scopes`):**
-      - Add `scopes TEXT[]` (or JSONB array) to `access_keys` with clean data migration (`may_suggest=false → ['read_only']`, `may_suggest=true → ['read_only', 'suggest_canon']`).
-      - Extend journal/review audit metadata to record `machine_approved` and `approved_by_key_id` when a proposal is approved/committed via `commit_canon`.
-- [ ] **Domain & Service (`backend/domain/access_keys.py`, `backend/services/access_key_service.py`, `backend/services/mutation_service.py`):**
+- [x] **Migration (`0074_mcp_access_key_scopes`):**
+      - Add `scopes JSONB` to `access_keys` with clean data migration (`may_suggest=false → ['read_only']`, `may_suggest=true → ['read_only', 'suggest_canon']`).
+      - Extend review decision audit metadata to record `machine_approved` and `approved_by_key_id` when a proposal is approved/committed via `commit_canon`.
+- [x] **Domain & Service (`backend/domain/access_keys.py`, `backend/services/access_key_service.py`, `backend/services/mutation_service.py`):**
       - Define `AccessKeyScope` enum (`read_only`, `suggest_canon`, `studio_write`, `research_and_jobs`, `manage_projects`, `commit_canon`) with per-scope eligibility and max TTL (`commit_canon` owner-only, max 30 days; `research_and_jobs`/`manage_projects` max 180 days; others 365 days).
       - Per-request scope + live role enforcement (`caller` never exceeds holder's current role).
       - Route `commit_canon` through `MutationService` + authoritative validator + immutable journal (100% revertible, zero direct DB bypass, zero workspace/credential admin over MCP).
 
 ### Slice 3E-2 — Official `mcp` SDK Stateful SSE Transport, Full Tool Parity, Resources & Prompts (`MCP-001`)
 
-- [ ] **Dependency:** add `mcp` via `uv add mcp` (refreshing `uv.lock`).
-- [ ] **Transport (`backend/api/mcp.py`, `backend/api/mcp_server.py`):**
+- [x] **Dependency:** add `mcp` via `uv add mcp` (refreshing `uv.lock`).
+- [x] **Transport (`backend/api/mcp.py`, `backend/api/mcp_server.py`):**
       - Mount stateful Streamable HTTP + SSE MCP server at `/mcp` via the official `mcp` Python SDK, streaming `notifications/progress` events for long-running jobs backed by `JobService` (emitting resumable `job_id` immediately so SSE disconnects never lose work), while keeping backwards-compatible stateless single-POST JSON-RPC support and retaining browser `Origin` validation, 1 MB cap, per-request key re-verification, and content-free call counting.
-- [ ] **Tools, Resources & Prompts (`backend/api/mcp_tools.py`, `backend/api/mcp_resources.py`):**
+- [x] **Tools, Resources & Prompts (`backend/api/mcp_tools.py`, `backend/api/mcp_tools_extended.py`, `backend/api/mcp_resources.py`):**
       - Retain all 9 existing ADR-024 tools unchanged.
       - Add full workflow tool parity across canon, projects, studio/drafting/patches/comments, Wave 3A–3D workflows (voices, beats, `[TK]` inbox, pacing, beta reader, manuscript export, world research dossiers), web research, checks/audits/subagent audits, What-If branching/sandboxes, image drafts/LoRA status, jobs (`list_jobs`, `get_job_status`, `cancel_job`), and owner-only `review_proposal` / `commit_proposal` / `revert_commit`.
       - Add read-only **MCP Resources** (`novel://stories`, `bible`, `plan`, `manuscript`, `revision-inbox`, `dossiers/{id}`) and **MCP Prompts** (`bootstrap-parallel-world`, `draft-scene-with-voices`, `revise-chapter-pass`).
-- [ ] **Frontend (`components/AccessKeys.tsx`):**
+- [x] **Frontend (`components/AccessKeys.tsx`):**
       - Upgrade Access Key creation & management UI to expose granular scope checkboxes, explicit owner confirmation & 30-day TTL notice for `commit_canon`, and updated MCP client snippet.
-- [ ] **Tests & Gates (Wave 3E):**
-      - Contract & integration tests covering backwards-compatible stateless ADR-024 clients, stateful SSE progress streaming + durable job recovery, all 6 permission scopes, owner-only `commit_canon` + journal `machine_approved` provenance + revert, POV leak filtering on tools & resources, MCP Resources/Prompts, migration `0074`, and refusal of workspace/credential admin actions.
+- [x] **Tests & Gates (Wave 3E):**
+      - Contract, unit, migration, and Vitest + accessibility tests covering backwards-compatible stateless ADR-024 clients, stateful SSE progress streaming + durable job recovery, all 6 permission scopes, owner-only `commit_canon` + journal `machine_approved` provenance + revert, POV leak filtering on tools & resources, MCP Resources/Prompts, migration `0074`, and refusal of workspace/credential admin actions.
       - Update `plan/runbooks/connected-assistants.md` and `plan/10-backlog.md`.
 
 **Wave 3E Acceptance:** External MCP clients connect over stateful Streamable HTTP + SSE (or stateless JSON-RPC), stream live progress for durable multi-minute authoring/research/audit jobs, read scoped MCP Resources & Prompts, and exercise full workflow control up to the key's granted scopes — including auditable, revertible owner-only `commit_canon` — without ever bypassing PostgreSQL validation or exposing workspace/credential administration.

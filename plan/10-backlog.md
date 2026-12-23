@@ -469,12 +469,12 @@ Added 2026-12-23 ([ADR-032](decisions/032-real-world-research-parallel-worldbuil
 - **WLD-001 · P2 (Wave 3D) — Real-world research & parallel worldbuilder:** per-seed Parallelism Dial (`real_world`, `fictional_parallel`, `loose_inspiration`), 3-tier Effort Slider (`quick`: Wikipedia/Wikidata + OpenStreetMap/Nominatim/Overpass topology & `HowLong` distances; `standard`: + BYOK web search over heritage archives, news & indexed public forums; `deep`: + multi-hop neighborhood/era drill-down & subreddit/forum local-flavor distillation), manual excerpt intake for login-walled sources, source reliability labels (`gazetteer`, `historical`, `local_lore`), editable World Dossier → `VIA_WEB` review-gated canon seed, persisted archive-portable Real↔Fictional Mapping Ledger (excluded from Fictionalized Parallel drafting prompts; translates drill-down queries while stripping story secrets), normalized spatial coordinates + schematic vector district map, and one-click `VisualStyle` reference seeding.
   - **Status:** Built (2026-12-23, ADR-032, Wave 3D, migration `0073_world_research_dossiers`, Archive v6, `WorldResearchPage.tsx`). Verified hermetically against deterministic open-data & AI fakes; live Nominatim/Overpass/Wikipedia/BYOK search rehearsal still open.
 
-## Full remote-control stateful SSE MCP (ADR-033, Planned)
+## Full remote-control stateful SSE MCP (ADR-033, Built)
 
 Added 2026-12-23 ([ADR-033](decisions/033-full-remote-control-stateful-sse-mcp.md), [Wave 3 plan](wave-3-human-writer-workflows-todo.md)). Delivered as Wave 3E stacked on Wave 3D, superseding ADR-024's transport and control ceiling.
 
 - **MCP-001 · P2 (Wave 3E) — Full remote-control stateful SSE MCP:** adopt the official `mcp` Python SDK on `/mcp` with stateful Streamable HTTP + SSE progress/token streaming backed by the durable PostgreSQL job runner (with resumable `job_id` + fallback polling and backwards-compatible stateless JSON-RPC); granular opt-in Access Key scopes (`read_only`, `suggest_canon`, `studio_write`, `research_and_jobs`, `manage_projects`, and owner-only 30-day-TTL `commit_canon` flowing through PostgreSQL `MutationService` + validator + `machine_approved` journal provenance while keeping workspace/credential admin and raw binary uploads web-UI-only); full workflow tool parity across Waves 1–3D plus read-only MCP Resources and MCP Prompts.
-  - **Status:** Accepted (planned 2026-12-23, ADR-033, Wave 3E). Not yet implemented.
+  - **Status:** Built (2026-12-23, ADR-033, Wave 3E, migration `0074_mcp_access_key_scopes`, `backend/api/mcp_server.py`, `backend/api/mcp_tools_extended.py`, `backend/api/mcp_resources.py`, `frontend/src/components/AccessKeys.tsx`). Verified hermetically against fakes; live external MCP client SSE & PostgreSQL migration rehearsal still open.
 
 ## Suggested first implementation sequence
 

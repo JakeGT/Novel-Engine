@@ -61,6 +61,8 @@ class ReviewDecisionModel(BaseModel):
     decision: str
     actor_user_id: str | None = None
     note: str | None = None
+    machine_approved: bool = False
+    approved_by_key_id: str | None = None
     created_at: datetime
 
 
@@ -217,6 +219,8 @@ def _detail(review: MutationReview) -> MutationDetailModel:
                 decision=item.decision,
                 actor_user_id=item.actor_user_id,
                 note=item.note,
+                machine_approved=item.machine_approved,
+                approved_by_key_id=item.approved_by_key_id,
                 created_at=item.created_at,
             )
             for item in review.decisions

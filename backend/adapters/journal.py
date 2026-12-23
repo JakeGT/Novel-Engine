@@ -710,6 +710,8 @@ class PostgresCanonJournal:
         note: str | None = None,
         transition_to: MutationStatus | None = None,
         correlation_id: str = "",
+        machine_approved: bool = False,
+        approved_by_key_id: str | None = None,
     ) -> ReviewDecision:
         async with session_scope(self._session_factory) as session:
             if transition_to is not None:
@@ -728,9 +730,11 @@ class PostgresCanonJournal:
                     text(
                         """
                         INSERT INTO review_decisions (
-                            id, mutation_id, workspace_id, project_id, decision, actor_user_id, note
+                            id, mutation_id, workspace_id, project_id, decision, actor_user_id, note,
+                            machine_approved, approved_by_key_id
                         )
-                        SELECT :id, :m, ms.workspace_id, ms.project_id, :decision, :actor, :note
+                        SELECT :id, :m, ms.workspace_id, ms.project_id, :decision, :actor, :note,
+                               :machine_approved, :approved_by_key_id
                         FROM mutation_sets ms WHERE ms.id = :m
                         RETURNING *
                         """
@@ -741,6 +745,8 @@ class PostgresCanonJournal:
                         "decision": decision,
                         "actor": actor_user_id,
                         "note": note,
+                        "machine_approved": machine_approved,
+                        "approved_by_key_id": approved_by_key_id,
                     },
                 )
             ).one()
@@ -750,6 +756,8 @@ class PostgresCanonJournal:
             decision=row.decision,
             actor_user_id=row.actor_user_id,
             note=row.note,
+            machine_approved=bool(getattr(row, "machine_approved", False)),
+            approved_by_key_id=getattr(row, "approved_by_key_id", None),
             created_at=row.created_at,
         )
 
@@ -771,6 +779,8 @@ class PostgresCanonJournal:
                 decision=row.decision,
                 actor_user_id=row.actor_user_id,
                 note=row.note,
+                machine_approved=bool(getattr(row, "machine_approved", False)),
+                approved_by_key_id=getattr(row, "approved_by_key_id", None),
                 created_at=row.created_at,
             )
             for row in rows

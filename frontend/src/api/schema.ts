@@ -7276,9 +7276,17 @@ export interface components {
             revoked_at: string | null;
             /** Revoked Reason */
             revoked_reason: string | null;
+            /** Scopes */
+            scopes?: components["schemas"]["AccessKeyScope"][];
             /** Status */
             status: string;
         };
+        /**
+         * AccessKeyScope
+         * @description Explicit additive MCP permission scopes (ADR-033).
+         * @enum {string}
+         */
+        AccessKeyScope: "read_only" | "suggest_canon" | "studio_write" | "research_and_jobs" | "manage_projects" | "commit_canon";
         /** AccessKeyUseModel */
         AccessKeyUseModel: {
             /** Calls */
@@ -9656,11 +9664,8 @@ export interface components {
         };
         /** CreateAccessKeyRequest */
         CreateAccessKeyRequest: {
-            /**
-             * Expires In Days
-             * @default 90
-             */
-            expires_in_days: number;
+            /** Expires In Days */
+            expires_in_days?: number | null;
             /**
              * May Suggest
              * @default false
@@ -9670,6 +9675,8 @@ export interface components {
             name: string;
             /** Project Id */
             project_id?: string | null;
+            /** Scopes */
+            scopes?: components["schemas"]["AccessKeyScope"][] | null;
         };
         /** CreateCommentRequest */
         CreateCommentRequest: {
@@ -14434,6 +14441,8 @@ export interface components {
         ReviewDecisionModel: {
             /** Actor User Id */
             actor_user_id?: string | null;
+            /** Approved By Key Id */
+            approved_by_key_id?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -14441,6 +14450,11 @@ export interface components {
             created_at: string;
             /** Decision */
             decision: string;
+            /**
+             * Machine Approved
+             * @default false
+             */
+            machine_approved: boolean;
             /** Note */
             note?: string | null;
         };

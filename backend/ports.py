@@ -1017,6 +1017,8 @@ class CanonJournalPort(Protocol):
         note: str | None = None,
         transition_to: MutationStatus | None = None,
         correlation_id: str = "",
+        machine_approved: bool = False,
+        approved_by_key_id: str | None = None,
     ) -> ReviewDecision: ...
 
     async def list_decisions(self, *, mutation_id: str) -> list[ReviewDecision]: ...

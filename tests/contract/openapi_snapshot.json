@@ -123,6 +123,13 @@
             ],
             "title": "Revoked Reason"
           },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/AccessKeyScope"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -144,6 +151,19 @@
         ],
         "title": "AccessKeyModel",
         "type": "object"
+      },
+      "AccessKeyScope": {
+        "description": "Explicit additive MCP permission scopes (ADR-033).",
+        "enum": [
+          "read_only",
+          "suggest_canon",
+          "studio_write",
+          "research_and_jobs",
+          "manage_projects",
+          "commit_canon"
+        ],
+        "title": "AccessKeyScope",
+        "type": "string"
       },
       "AccessKeyUseModel": {
         "properties": {
@@ -7226,11 +7246,17 @@
         "additionalProperties": false,
         "properties": {
           "expires_in_days": {
-            "default": 90,
-            "maximum": 365.0,
-            "minimum": 1.0,
-            "title": "Expires In Days",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
           },
           "may_suggest": {
             "default": false,
@@ -7254,6 +7280,20 @@
               }
             ],
             "title": "Project Id"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccessKeyScope"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
           }
         },
         "required": [
@@ -20311,6 +20351,17 @@
             ],
             "title": "Actor User Id"
           },
+          "approved_by_key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By Key Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -20319,6 +20370,11 @@
           "decision": {
             "title": "Decision",
             "type": "string"
+          },
+          "machine_approved": {
+            "default": false,
+            "title": "Machine Approved",
+            "type": "boolean"
           },
           "note": {
             "anyOf": [

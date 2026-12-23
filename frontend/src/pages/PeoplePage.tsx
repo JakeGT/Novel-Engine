@@ -105,7 +105,13 @@ export function PeoplePage() {
           This is a single-user copy of Novel Engine, so there is nobody to invite.
         </EmptyState>
         <div className="section-gap">
-          <AccessKeys workspaceId={null} projectId={scope.projectId} canWrite={canWrite} hosted={false} />
+          <AccessKeys
+            workspaceId={null}
+            projectId={scope.projectId}
+            canWrite={canWrite}
+            canAdmin
+            hosted={false}
+          />
         </div>
       </>
     )
@@ -354,6 +360,7 @@ export function PeoplePage() {
           workspaceId={workspaceId}
           projectId={scope.projectId}
           canWrite={canWrite}
+          canAdmin={manage}
           hosted={access?.hosted ?? true}
         />
       </div>

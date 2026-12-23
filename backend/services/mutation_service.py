@@ -940,7 +940,15 @@ class MutationService:
             actor_user_id=scope.actor_user_id,
         )
 
-    async def approve(self, scope: AccessScope, mutation_id: str, note: str | None = None) -> None:
+    async def approve(
+        self,
+        scope: AccessScope,
+        mutation_id: str,
+        note: str | None = None,
+        *,
+        machine_approved: bool = False,
+        approved_by_key_id: str | None = None,
+    ) -> None:
         mutation = await self._require(scope, mutation_id, Permission.PROJECT_WRITE)
         if not is_editable(mutation.status):
             raise RevisionConflict(
@@ -974,10 +982,20 @@ class MutationService:
             note=note,
             transition_to=MutationStatus.APPROVED,
             correlation_id=scope.correlation_id,
+            machine_approved=machine_approved,
+            approved_by_key_id=approved_by_key_id,
         )
         _record_transition(MutationStatus.APPROVED, mutation.origin)
 
-    async def reject(self, scope: AccessScope, mutation_id: str, note: str | None = None) -> None:
+    async def reject(
+        self,
+        scope: AccessScope,
+        mutation_id: str,
+        note: str | None = None,
+        *,
+        machine_approved: bool = False,
+        approved_by_key_id: str | None = None,
+    ) -> None:
         mutation = await self._require(scope, mutation_id, Permission.PROJECT_WRITE)
         if not is_editable(mutation.status):
             raise RevisionConflict(
@@ -990,6 +1008,8 @@ class MutationService:
             note=note,
             transition_to=MutationStatus.REJECTED,
             correlation_id=scope.correlation_id,
+            machine_approved=machine_approved,
+            approved_by_key_id=approved_by_key_id,
         )
         _record_transition(MutationStatus.REJECTED, mutation.origin)
 
