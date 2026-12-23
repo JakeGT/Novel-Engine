@@ -6,6 +6,15 @@ import hashlib
 from datetime import datetime
 from typing import Any
 
+from backend.domain.character_voice import (
+    CharacterVoiceProfile,
+    CharacterVoiceSample,
+    SampleOrigin,
+    SampleStatus,
+    SceneBeat,
+    SceneBeatSheet,
+    SpeechRules,
+)
 from backend.domain.comments import (
     CommentAuthorKind,
     CommentReply,
@@ -97,11 +106,12 @@ async def export_v5_sections(
     comment_store: Any = None,
     research_store: Any = None,
     gpu_store: Any = None,
+    character_voice_store: Any = None,
     adapters: list[LoraAdapter] | None = None,
     omitted_loras: list[str] = (),  # type: ignore[assignment]
     max_entries: int = 50_000,
 ) -> dict[str, Any]:
-    """Serialize non-empty v5 sections before archive checksum calculation."""
+    """Serialize non-empty v5/v6 sections before archive checksum calculation."""
     sections: dict[str, Any] = {}
 
     if comment_store is not None:
@@ -260,11 +270,69 @@ async def export_v5_sections(
         if omitted_loras:
             sections["omitted_lora_weights"] = sorted(set(omitted_loras))
 
+    if character_voice_store is not None:
+        profiles = await character_voice_store.list_profiles(workspace_id, project_id)
+        if profiles:
+            sections["character_voices"] = [
+                {
+                    "id": p.id,
+                    "entity_id": p.entity_id,
+                    "branch": "main" if p.branch_id is None else str(p.branch_id),
+                    "applies_from": p.applies_from,
+                    "applies_until": p.applies_until,
+                    "speech_rules": p.speech_rules.as_dict(),
+                    "updated_by": p.updated_by,
+                    "created_at": p.created_at.isoformat(),
+                    "updated_at": p.updated_at.isoformat(),
+                }
+                for p in sorted(profiles, key=lambda x: (x.entity_id, x.id))
+            ]
+        kept_samples = await character_voice_store.list_samples(
+            workspace_id, project_id, status=SampleStatus.KEPT
+        )
+        if kept_samples:
+            sections["character_voice_samples"] = [
+                {
+                    "id": s.id,
+                    "entity_id": s.entity_id,
+                    "branch": "main" if s.branch_id is None else str(s.branch_id),
+                    "line": s.line,
+                    "register_tag": s.register_tag,
+                    "partner_entity_id": s.partner_entity_id,
+                    "note": s.note,
+                    "origin": s.origin.value,
+                    "status": s.status.value,
+                    "pinned": s.pinned,
+                    "source_text_id": s.source_text_id,
+                    "version_id": s.version_id,
+                    "created_by": s.created_by,
+                    "created_at": s.created_at.isoformat(),
+                }
+                for s in sorted(kept_samples, key=lambda x: (x.entity_id, x.created_at, x.id))
+            ]
+        sheets = await character_voice_store.list_beat_sheets(workspace_id, project_id)
+        if sheets:
+            sections["scene_beat_sheets"] = [
+                {
+                    "id": sh.id,
+                    "plan_id": sh.plan_id,
+                    "branch": "main" if sh.branch_id is None else str(sh.branch_id),
+                    "opening_bridge": sh.opening_bridge,
+                    "beats": [b.as_dict() for b in sh.beats],
+                    "show_details": list(sh.show_details),
+                    "keep_silent": list(sh.keep_silent),
+                    "updated_by": sh.updated_by,
+                    "created_at": sh.created_at.isoformat(),
+                    "updated_at": sh.updated_at.isoformat(),
+                }
+                for sh in sorted(sheets, key=lambda x: (x.plan_id, x.branch_id or "", x.id))
+            ]
+
     return sections
 
 
 def validate_v5_sections(archive: dict[str, Any], decoded_objects: dict[str, bytes]) -> str | None:
-    """Validate optional v5 metadata and LoRA weights checksums; return error string or None."""
+    """Validate optional v5/v6 metadata and LoRA weights checksums; return error string or None."""
     omitted = set(archive.get("omitted_lora_weights") or [])
     for raw in archive.get("lora_adapters") or []:
         if not isinstance(raw, dict):
@@ -290,8 +358,9 @@ async def restore_v5_sections(
     comment_store: Any = None,
     research_store: Any = None,
     gpu_store: Any = None,
+    character_voice_store: Any = None,
 ) -> dict[str, int]:
-    """Restore v5 sections into the target project idempotently."""
+    """Restore v5/v6 sections into the target project idempotently."""
     counts: dict[str, int] = {}
 
     if comment_store is not None and archive.get("inline_comments"):
@@ -478,6 +547,86 @@ async def restore_v5_sections(
                 )
                 restored_adapters += 1
             counts["lora_adapters"] = restored_adapters
+
+    if character_voice_store is not None:
+        if archive.get("character_voices"):
+            restored_voices = 0
+            for raw in archive["character_voices"]:
+                branch_ref = raw.get("branch", "main")
+                branch_id = None if branch_ref == "main" else branches.get(branch_ref)
+                await character_voice_store.upsert_profile(
+                    CharacterVoiceProfile(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        id=raw["id"],
+                        entity_id=raw["entity_id"],
+                        branch_id=branch_id,
+                        applies_from=raw.get("applies_from"),
+                        applies_until=raw.get("applies_until"),
+                        speech_rules=SpeechRules.from_dict(raw.get("speech_rules")),
+                        updated_by=raw.get("updated_by"),
+                        created_at=_dt(raw.get("created_at")),
+                        updated_at=_dt(raw.get("updated_at")),
+                    )
+                )
+                restored_voices += 1
+            counts["character_voices"] = restored_voices
+        if archive.get("character_voice_samples"):
+            restored_samples = 0
+            for raw in archive["character_voice_samples"]:
+                branch_ref = raw.get("branch", "main")
+                branch_id = None if branch_ref == "main" else branches.get(branch_ref)
+                await character_voice_store.save_sample(
+                    CharacterVoiceSample(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        id=raw["id"],
+                        entity_id=raw["entity_id"],
+                        branch_id=branch_id,
+                        line=raw["line"],
+                        register_tag=raw.get("register_tag") or "",
+                        partner_entity_id=raw.get("partner_entity_id"),
+                        note=raw.get("note") or "",
+                        origin=SampleOrigin(raw.get("origin", "author")),
+                        status=SampleStatus(raw.get("status", "kept")),
+                        pinned=bool(raw.get("pinned", False)),
+                        source_text_id=raw.get("source_text_id"),
+                        version_id=raw.get("version_id"),
+                        created_by=raw.get("created_by"),
+                        created_at=_dt(raw.get("created_at")),
+                    )
+                )
+                restored_samples += 1
+            counts["character_voice_samples"] = restored_samples
+        if archive.get("scene_beat_sheets"):
+            restored_sheets = 0
+            for raw in archive["scene_beat_sheets"]:
+                branch_ref = raw.get("branch", "main")
+                branch_id = None if branch_ref == "main" else branches.get(branch_ref)
+                raw_beats = raw.get("beats") or []
+                beats = tuple(
+                    SceneBeat.from_dict(b, fallback_id=f"beat_{idx}")
+                    for idx, b in enumerate(raw_beats, start=1)
+                    if isinstance(b, dict)
+                )
+                await character_voice_store.upsert_beat_sheet(
+                    SceneBeatSheet(
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        id=raw["id"],
+                        plan_id=raw["plan_id"],
+                        branch_id=branch_id,
+                        opening_bridge=raw.get("opening_bridge") or "",
+                        beats=beats,
+                        show_details=tuple(str(x) for x in (raw.get("show_details") or ())),
+                        keep_silent=tuple(str(x) for x in (raw.get("keep_silent") or ())),
+                        updated_by=raw.get("updated_by"),
+                        created_at=_dt(raw.get("created_at")),
+                        updated_at=_dt(raw.get("updated_at")),
+                    )
+                )
+                restored_sheets += 1
+            counts["scene_beat_sheets"] = restored_sheets
 
     return counts
 

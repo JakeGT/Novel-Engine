@@ -15,7 +15,8 @@ from backend.domain.studio import AssistantFinding, PictureAnchor, SceneDraft, S
 
 _DRAFT = (
     "SELECT workspace_id, project_id, id, branch_id, plan_id, job_id, manifest_id, number, "
-    "content, model, status, kept_version_id, created_by, created_at FROM scene_drafts"
+    "content, model, status, kept_version_id, created_by, created_at, draft_mode, target_beat_ids "
+    "FROM scene_drafts"
 )
 _FINDING = (
     "SELECT id, target_kind, target_id, job_id, category, message, suggestion, start_char, "
@@ -24,6 +25,8 @@ _FINDING = (
 
 
 def _draft(row: Any) -> SceneDraft:
+    raw_beats = _json(row[15]) if len(row) > 15 else []
+    beat_ids = tuple(str(b) for b in raw_beats) if isinstance(raw_beats, list) else ()
     return SceneDraft(
         workspace_id=row[0],
         project_id=row[1],
@@ -39,6 +42,8 @@ def _draft(row: Any) -> SceneDraft:
         kept_version_id=row[11],
         created_by=row[12],
         created_at=row[13],
+        draft_mode=str(row[14]) if len(row) > 14 and row[14] else "whole",
+        target_beat_ids=beat_ids,
     )
 
 
@@ -208,8 +213,9 @@ class PostgresStudioStore:
             await db.execute(
                 text(
                     "INSERT INTO scene_drafts (workspace_id, project_id, id, branch_id, plan_id, "
-                    "job_id, manifest_id, number, content, model, created_by) VALUES (:w, :p, :id, "
-                    ":b, :plan, :job, :manifest, :n, :content, :model, :by)"
+                    "job_id, manifest_id, number, content, model, created_by, draft_mode, "
+                    "target_beat_ids) VALUES (:w, :p, :id, :b, :plan, :job, :manifest, :n, "
+                    ":content, :model, :by, :mode, CAST(:beats AS jsonb))"
                 ),
                 {
                     "w": draft.workspace_id,
@@ -223,6 +229,8 @@ class PostgresStudioStore:
                     "content": draft.content,
                     "model": draft.model,
                     "by": draft.created_by,
+                    "mode": draft.draft_mode,
+                    "beats": json.dumps(list(draft.target_beat_ids), ensure_ascii=False),
                 },
             )
 

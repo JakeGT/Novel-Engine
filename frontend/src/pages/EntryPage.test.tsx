@@ -24,6 +24,15 @@ const base = {
   'GET /timeline': EMPTY_TIMELINE,
   'GET /entities/name-collisions': { items: [], limit: 0, offset: 0 },
   'GET /plan': { items: [], open: [], conditions: [] },
+  'GET /entities/ent_mara/voice': {
+    entity_id: 'ent_mara',
+    entity_name: 'Mara Venn',
+    branch_id: null,
+    active_profile: null,
+    profiles: [],
+    samples: [],
+    common_registers: ['casual', 'under_pressure', 'lying', 'banter'],
+  },
 }
 const at = { path: 'entries/:entityId', at: 'entries/ent_mara' }
 

@@ -800,6 +800,46 @@ def _build_fake_container(settings, tmp_path):
         container.ai.attach_safety(container.content_safety)
     container.media_service.content_safety = container.content_safety
     container.media_service.ai_routing = container.ai_routing_service
+    from backend.adapters.character_voice_store import InMemoryCharacterVoiceStore
+    from backend.services.beat_sheet_service import BeatSheetService
+    from backend.services.character_voice_service import CharacterVoiceService
+
+    container.character_voice_store = InMemoryCharacterVoiceStore()
+    container.context_service.character_voices = container.character_voice_store
+    container.character_voice_service = CharacterVoiceService(
+        store=container.character_voice_store,
+        reader=container.canon_repository,
+        journal=container.journal,
+        studio=container.studio_service,
+        sources=container.source_service,
+        comments=container.comment_store,
+        ai=container.ai,
+        settings=container.settings,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        controls=container.assistant_settings,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=container.settings.AI_MODEL,
+        local_mode=not container.settings.is_hosted,
+    )
+    container.beat_sheet_service = BeatSheetService(
+        store=container.character_voice_store,
+        reader=container.canon_repository,
+        journal=container.journal,
+        context=container.context_service,
+        ai=container.ai,
+        settings=container.settings,
+        credentials=container.credential_service,
+        usage=container.usage_service,
+        previews=container.studio_service.previews,
+        tenancy=container.tenancy_service,
+        model=container.settings.AI_MODEL,
+        local_mode=not container.settings.is_hosted,
+    )
+    container.studio_service.character_voices = container.character_voice_service
+    container.studio_service.beat_sheets = container.beat_sheet_service
+    container.archive_service.character_voice_store = container.character_voice_store
     return container
 
 

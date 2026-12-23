@@ -30,6 +30,10 @@ CANON_PROJECT_TABLES: tuple[str, ...] = (
     "project_research_settings",
     # Per-project AI role overrides (ADR-029).
     "project_ai_role_routes",
+    # Per-character voice profiles, speech samples, and scene beat sheets (ADR-031).
+    "scene_beat_sheets",
+    "character_voice_samples",
+    "character_voices",
     # Canon-grounded visual drafts, LoRA datasets/adapters, and visual styles (ADR-028).
     "visual_drafts",
     "lora_adapters",

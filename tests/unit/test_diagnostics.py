@@ -27,7 +27,7 @@ def test_diagnostics_excludes_secrets(settings_factory) -> None:
     assert payload["capabilities"]["ai_configured"] is True
     assert payload["capabilities"]["credentials_configured"] is True
     assert payload["capabilities"]["web_research"]["supported"] is True
-    assert payload["capabilities"]["gpu_media"]["archive_format_version"] == "5"
+    assert payload["capabilities"]["gpu_media"]["archive_format_version"] == "6"
     assert payload["application"]["project"] == settings.PROJECT_NAME
 
 

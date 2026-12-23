@@ -145,10 +145,25 @@ export type DismissAsk = Omit<Schemas['DismissRequest'], 'applies'> & {
 export type SceneVersion = Schemas['backend__api__v1__studio__VersionModel']
 export type StudioJob = Schemas['JobModel']
 export type DraftEstimate = Schemas['backend__api__v1__studio__EstimateModel']
-export type DraftAsk = Omit<Schemas['DraftRequest'], 'verify_and_repair' | 'beat_plan'> & {
+export type DraftAsk = Omit<
+  Schemas['DraftRequest'],
+  'verify_and_repair' | 'beat_plan' | 'mode' | 'target_beat_ids' | 'polish_voices'
+> & {
   verify_and_repair?: boolean
   beat_plan?: boolean
+  mode?: 'whole' | 'continue'
+  target_beat_ids?: string[]
+  polish_voices?: boolean
 }
+export type SpeechRules = Schemas['SpeechRulesModel']
+export type VoiceProfile = Schemas['VoiceProfileModel']
+export type VoiceSample = Schemas['VoiceSampleModel']
+export type VoiceBundle = Schemas['VoiceBundleModel']
+export type HarvestedLine = Schemas['HarvestedLineModel']
+export type VoiceAuditionResponse = Schemas['AuditionResponse']
+export type SceneBeat = Schemas['SceneBeatModel']
+export type SceneBeatSheet = Schemas['SceneBeatSheetModel']
+export type PolishVoicesResponse = Schemas['PolishVoicesResponse']
 export type AgentRunSummary = Schemas['AgentRunModel']
 export type AgentRunEvent = Schemas['AgentRunEventModel']
 export type AgentRunDetail = Schemas['AgentRunDetailModel']
@@ -1211,6 +1226,92 @@ export const api = {
       confirmed_tokens?: number | null
     } = {},
   ) => send<Schemas['StartSubagentAuditResponse']>(scope, 'POST', '/audits/subagents', body),
+  /** Per-character voice profiles, speech samples, harvesting, and auditions (ADR-031). */
+  getCharacterVoice: (scope: Scope, entityId: string) =>
+    get<VoiceBundle>(scope, `/entities/${id(entityId)}/voice`),
+  saveCharacterVoice: (
+    scope: Scope,
+    entityId: string,
+    body: {
+      speech_rules: SpeechRules
+      applies_from?: number | null
+      applies_until?: number | null
+      profile_id?: string | null
+    },
+  ) => send<VoiceProfile>(scope, 'PUT', `/entities/${id(entityId)}/voice`, body),
+  addVoiceSample: (
+    scope: Scope,
+    entityId: string,
+    body: {
+      line: string
+      register_tag?: string
+      partner_entity_id?: string | null
+      note?: string
+      origin?: 'author' | 'harvested' | 'audition'
+      pinned?: boolean
+      source_text_id?: string | null
+      version_id?: string | null
+    },
+  ) => send<VoiceSample>(scope, 'POST', `/entities/${id(entityId)}/voice/samples`, body),
+  updateVoiceSample: (
+    scope: Scope,
+    sampleId: string,
+    body: {
+      line?: string | null
+      register_tag?: string | null
+      partner_entity_id?: string | null
+      clear_partner?: boolean
+      note?: string | null
+      status?: 'proposed' | 'kept' | 'discarded' | null
+      pinned?: boolean | null
+    },
+  ) => send<VoiceSample>(scope, 'PATCH', `/voice-samples/${id(sampleId)}`, body),
+  deleteVoiceSample: (scope: Scope, sampleId: string) =>
+    send<void>(scope, 'DELETE', `/voice-samples/${id(sampleId)}`),
+  harvestVoiceSamples: (scope: Scope, entityId: string, limit = 40) =>
+    get<{ entity_id: string; items: HarvestedLine[] }>(
+      scope,
+      `/entities/${id(entityId)}/voice/harvest`,
+      { limit },
+    ),
+  estimateVoiceAudition: (
+    scope: Scope,
+    entityId: string,
+    body: { registers?: string[]; situation?: string; partner_entity_id?: string | null },
+  ) => send<DraftEstimate>(scope, 'POST', `/entities/${id(entityId)}/voice/audition/estimate`, body),
+  runVoiceAudition: (
+    scope: Scope,
+    entityId: string,
+    body: { registers?: string[]; situation?: string; partner_entity_id?: string | null },
+  ) => send<VoiceAuditionResponse>(scope, 'POST', `/entities/${id(entityId)}/voice/audition`, body),
+  /** Persisted editable scene beat sheets & surgical dialogue voice polish (ADR-031). */
+  getBeatSheet: (scope: Scope, planId: string) =>
+    get<SceneBeatSheet | null>(scope, `/plan/${id(planId)}/studio/beat-sheet`),
+  saveBeatSheet: (
+    scope: Scope,
+    planId: string,
+    body: {
+      opening_bridge?: string
+      beats: SceneBeat[]
+      show_details?: string[]
+      keep_silent?: string[]
+    },
+  ) => send<SceneBeatSheet>(scope, 'PUT', `/plan/${id(planId)}/studio/beat-sheet`, body),
+  deleteBeatSheet: (scope: Scope, planId: string) =>
+    send<void>(scope, 'DELETE', `/plan/${id(planId)}/studio/beat-sheet`),
+  generateBeatSheet: (
+    scope: Scope,
+    planId: string,
+    body: { words?: number; direction?: string; save?: boolean } = {},
+  ) =>
+    send<Schemas['GenerateBeatSheetResponse']>(
+      scope,
+      'POST',
+      `/plan/${id(planId)}/studio/beat-sheet/generate`,
+      body,
+    ),
+  polishSceneVoices: (scope: Scope, planId: string) =>
+    send<PolishVoicesResponse>(scope, 'POST', `/plan/${id(planId)}/studio/polish-voices`),
   /** Canon-grounded visual drafts and workspace GPU settings (ADR-028). */
   getWorkspaceGpuEndpoint: (workspaceId: string) =>
     request<Schemas['WorkspaceGpuEndpointResponse']>(`/api/v1/workspaces/${id(workspaceId)}/gpu-endpoint`, {

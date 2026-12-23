@@ -211,6 +211,9 @@ export interface DraftChoices {
   direction: string
   verify_and_repair?: boolean
   beat_plan?: boolean
+  mode?: 'whole' | 'continue'
+  target_beat_ids?: string[]
+  polish_voices?: boolean
 }
 
 export const DEFAULT_CHOICES: DraftChoices = {
@@ -219,6 +222,9 @@ export const DEFAULT_CHOICES: DraftChoices = {
   direction: '',
   verify_and_repair: false,
   beat_plan: false,
+  mode: 'whole',
+  target_beat_ids: [],
+  polish_voices: false,
 }
 export const MAX_DIRECTION = 2000
 export const MAX_VOICE = 4000

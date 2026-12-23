@@ -166,7 +166,7 @@ def test_health_capabilities(fake_container) -> None:
     assert capabilities["web_research"]["available"] is True
     assert "brave" in capabilities["web_research"]["providers"]
     assert capabilities["gpu_media"]["available"] is True
-    assert capabilities["gpu_media"]["archive_format_version"] == "5"
+    assert capabilities["gpu_media"]["archive_format_version"] == "6"
     assert "anime-manga" in capabilities["gpu_media"]["themes"]
 
 

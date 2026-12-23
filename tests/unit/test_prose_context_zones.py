@@ -66,7 +66,7 @@ def test_three_zone_ordering_places_guardrails_top_reference_middle_active_botto
             _item("knows", ContextSection.KNOWS, "Mara knows Tobin is late."),
         ]
     )
-    assert manifest.policy_version == SCENE_DRAFT_POLICY.version == "scene-draft/4"
+    assert manifest.policy_version == SCENE_DRAFT_POLICY.version == "scene-draft/5"
     rendered = manifest.rendered
     guardrails_pos = rendered.index("# Continuity guardrails (do not contradict)")
     reference_pos = rendered.index("# Background reference (continuity only — not a checklist)")

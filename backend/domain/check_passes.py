@@ -166,7 +166,9 @@ PASS_SECTIONS: dict[CheckPass, frozenset[ContextSection]] = {
             ContextSection.SCENE,
         }
     ),
-    CheckPass.VOICE: frozenset({ContextSection.CAST, ContextSection.WRITING}),
+    CheckPass.VOICE: frozenset(
+        {ContextSection.CAST, ContextSection.WRITING, ContextSection.CHARACTER_VOICES}
+    ),
     CheckPass.CLARITY: frozenset({ContextSection.CAST, ContextSection.SCENE}),
     # Why characters act: who they are, what the viewpoint character knows and gets
     # wrong, what has happened, what came just before, and what the plan says they want.

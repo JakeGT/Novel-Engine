@@ -177,6 +177,8 @@ class DraftModel(BaseModel):
     content: str
     words: int
     created_at: datetime
+    draft_mode: Literal["whole", "continue"] = "whole"
+    target_beat_ids: list[str] = Field(default_factory=list)
     checks: list[CheckModel]
     assistant: list[AssistantNoteModel]
 
@@ -264,6 +266,9 @@ class DraftRequest(BaseModel):
     direction: str = Field(default="", max_length=MAX_DIRECTION)
     verify_and_repair: bool = False
     beat_plan: bool = False
+    mode: Literal["whole", "continue"] = "whole"
+    target_beat_ids: list[str] = Field(default_factory=list, max_length=20)
+    polish_voices: bool = False
 
 
 class ReviewRequest(BaseModel):
@@ -481,6 +486,7 @@ def _job(job: Job) -> JobModel:
 
 
 def _draft(draft: SceneDraft, state: StudioState) -> DraftModel:
+    mode: Literal["whole", "continue"] = "continue" if draft.draft_mode == "continue" else "whole"
     return DraftModel(
         id=draft.id,
         number=draft.number,
@@ -490,6 +496,8 @@ def _draft(draft: SceneDraft, state: StudioState) -> DraftModel:
         content=draft.content,
         words=word_count(draft.content),
         created_at=draft.created_at,
+        draft_mode=mode,
+        target_beat_ids=list(draft.target_beat_ids),
         checks=_checks(
             state.draft_checks.get(draft.id, []), state.draft_check_keys.get(draft.id, []), state
         ),
@@ -635,6 +643,8 @@ async def estimate(
         variants=body.variants,
         words=body.words,
         beat_plan=body.beat_plan,
+        mode=body.mode,
+        polish_voices=body.polish_voices,
     )
     return EstimateModel(
         prompt_tokens=found.prompt_tokens,
@@ -667,6 +677,9 @@ async def start_draft(
         confirmed_tokens=confirmed,
         verify_and_repair=body.verify_and_repair,
         beat_plan=body.beat_plan,
+        mode=body.mode,
+        target_beat_ids=body.target_beat_ids,
+        polish_voices=body.polish_voices,
     )
     return _job(job)
 

@@ -35,6 +35,8 @@ class SceneDraft:
     kept_version_id: str | None
     created_by: str | None
     created_at: datetime
+    draft_mode: str = "whole"
+    target_beat_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

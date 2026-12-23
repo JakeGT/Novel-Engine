@@ -17,6 +17,7 @@ import { SceneContextDialog } from '../components/SceneContext'
 import { Checks, Notes, Voice } from '../components/StudioFindings'
 import { MentionTextarea } from '../components/MentionTextarea'
 import { ScenePictureStrip, ScenePicturesPanel } from '../components/ScenePictures'
+import { BeatSheetPanel } from '../components/BeatSheetPanel'
 import { DraftForm, JobOutcome, JobProgress } from '../components/StudioWork'
 import { VoiceDialog } from '../components/VoiceDialog'
 import {
@@ -231,6 +232,11 @@ function StudioScene({ planId }: { planId: string }) {
           direction: choices.direction.trim(),
           ...(choices.verify_and_repair ? { verify_and_repair: true } : {}),
           ...(choices.beat_plan ? { beat_plan: true } : {}),
+          ...(choices.mode === 'continue' ? { mode: 'continue' } : {}),
+          ...(choices.target_beat_ids && choices.target_beat_ids.length > 0
+            ? { target_beat_ids: choices.target_beat_ids }
+            : {}),
+          ...(choices.polish_voices ? { polish_voices: true } : {}),
         },
         requestKey.current,
       ),
@@ -238,6 +244,22 @@ function StudioScene({ planId }: { planId: string }) {
       requestKey.current = newRequestKey()
       setAsking(false)
       watch(started)
+    },
+  })
+  const polishVoices = useMutation({
+    mutationFn: () => api.polishSceneVoices(scope, planId),
+    onSuccess: (res) => {
+      void client.invalidateQueries({ queryKey: scopedKey(scope, 'comments', 'scene', planId) })
+      setNotice(
+        res.patches.length > 0 ? (
+          <>
+            <strong>Proposed {plural(res.patches.length, 'dialogue voice polish tweak')}.</strong>{' '}
+            Review and apply them under Comments above.
+          </>
+        ) : (
+          <>{res.summary}</>
+        ),
+      )
     },
   })
   const review = useMutation({
@@ -530,6 +552,13 @@ function StudioScene({ planId }: { planId: string }) {
           <ScenePicturesPanel sceneId={planId} title={data.title} onClose={() => setPicturesOpen(false)} />
         )}
 
+        <BeatSheetPanel
+          planId={planId}
+          canWrite={canWrite}
+          words={choices.words}
+          direction={choices.direction}
+        />
+
         <div id="studio-ask" hidden={!asking || !canWrite}>
           {asking && canWrite && (
             <DraftForm
@@ -542,6 +571,7 @@ function StudioScene({ planId }: { planId: string }) {
               starting={draft.isPending}
               error={draft.error}
               busy={working}
+              hasSavedText={Boolean(data.content.trim())}
             />
           )}
         </div>
@@ -765,15 +795,40 @@ function StudioScene({ planId }: { planId: string }) {
             />
             {/* How the saved words sound against the author's usual (CON-018). */}
             {!shown && !nothingSaved && (
-              <Voice
-                planId={planId}
-                versionId={data.version_id ?? null}
-                text={target.liveText}
-                point={point}
-                onShow={onShow}
-                stale={dirty}
-                canWrite={canWrite}
-              />
+              <>
+                <Voice
+                  planId={planId}
+                  versionId={data.version_id ?? null}
+                  text={target.liveText}
+                  point={point}
+                  onShow={onShow}
+                  stale={dirty}
+                  canWrite={canWrite}
+                />
+                {canWrite && (
+                  <section className="stack tight" aria-labelledby="voice-polish-heading">
+                    <h2 id="voice-polish-heading" className="studio-side-title">
+                      Character dialogue voice
+                    </h2>
+                    <p className="hint">
+                      Propose surgical line-by-line edits matching each character’s curated speech
+                      profile, without overwriting your scene.
+                    </p>
+                    <Button
+                      size="sm"
+                      icon="spark"
+                      disabled={working || dirty || polishVoices.isPending}
+                      onClick={() => polishVoices.mutate()}
+                    >
+                      {polishVoices.isPending ? 'Polishing…' : 'Polish character voices'}
+                    </Button>
+                    <AssistantStartProblem
+                      error={polishVoices.error}
+                      prefix="Could not polish character voices"
+                    />
+                  </section>
+                )}
+              </>
             )}
           </aside>
         </div>
@@ -925,13 +980,18 @@ function DraftView({
   onDiscard: () => void
 }) {
   const span = marked && marked.end <= draft.content.length ? marked : null
+  const isContinuation = draft.draft_mode === 'continue'
   return (
     <section className="studio-draft stack" aria-labelledby="draft-heading">
       <div className="studio-draft-head">
         <div>
-          <h2 id="draft-heading">{label}</h2>
+          <h2 id="draft-heading">
+            {label}
+            {isContinuation ? ' (continuation)' : ''}
+          </h2>
           <p className="hint">
-            {plural(draft.words, 'word')} · written by the assistant {timeAgo(draft.created_at)}
+            {plural(draft.words, 'word')} ·{' '}
+            {isContinuation ? 'continuation ' : ''}written by the assistant {timeAgo(draft.created_at)}
           </p>
         </div>
       </div>
@@ -951,13 +1011,21 @@ function DraftView({
           <div className="stack tight">
             <span className="actions">
               <Button variant="primary" icon="check" disabled={dirty || keeping} onClick={onKeep}>
-                {keeping ? 'Keeping…' : `Keep ${label}`}
+                {keeping
+                  ? isContinuation
+                    ? 'Appending…'
+                    : 'Keeping…'
+                  : isContinuation
+                    ? 'Append to my text'
+                    : `Keep ${label}`}
               </Button>
             </span>
             <span className="hint">
               {dirty
                 ? 'Save your own changes first, so they are kept as a version too.'
-                : 'It becomes the newest version of the scene. Your current text stays in the list of versions.'}
+                : isContinuation
+                  ? 'Appends these paragraphs onto your scene as a new version. Your earlier text stays in Versions.'
+                  : 'It becomes the newest version of the scene. Your current text stays in the list of versions.'}
             </span>
           </div>
           <Button variant="danger-quiet" onClick={onDiscard} disabled={keeping}>

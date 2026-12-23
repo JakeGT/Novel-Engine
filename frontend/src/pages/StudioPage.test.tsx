@@ -73,6 +73,7 @@ function draft(overrides: Partial<SceneDraft> = {}): SceneDraft {
     model: 'a-model',
     content: DRAFT_ONE,
     words: 9,
+    draft_mode: 'whole',
     created_at: '2026-10-17T10:01:00Z',
     checks: [],
     assistant: [],

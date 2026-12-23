@@ -290,6 +290,55 @@ CASES: dict[str, dict[str, dict[str, Any]]] = {
             "pov": None,
         },
     },
+    "scene-continue": {
+        "with viewpoint and next beat": {
+            "rendered": CONTEXT,
+            "existing_tail": "Mara pulled her collar up against the fog. The quay bell tolled once.",
+            "voice": "Short sentences.",
+            "words": 350,
+            "direction": "Tobin steps out from the warehouse shadows.",
+            "pov": "Mara Voss",
+            "beat_plan": "## Scene beat & detail focus (prepared for this draft)\n"
+            "- Beats in order:\n  1. Tobin confronts Mara about the missing ledger.",
+        },
+    },
+    "character-voice-audition": {
+        "solo audition": {
+            "character_name": "Mara Voss",
+            "character_bio": "Harbour inspector, pragmatic and guarded.",
+            "speech_rules": "Mara Voss:\n  Rules — cadence: clipped; never: apologizes unnecessarily.",
+            "existing_samples": '- "Save the speech for the magistrate."',
+            "registers": ["casual", "under_pressure", "lying"],
+            "situation": "Caught searching a dockyard ledger after dark.",
+        },
+        "two-character banter": {
+            "character_name": "Mara Voss",
+            "character_bio": "Harbour inspector, pragmatic and guarded.",
+            "speech_rules": "Mara Voss:\n  Rules — cadence: clipped.",
+            "existing_samples": "",
+            "registers": ["banter"],
+            "situation": "Arguing over who locks the customs gate.",
+            "partner_name": "Tobin",
+            "partner_bio": "Smuggler with dry wit.",
+            "partner_rules": "Tobin:\n  Rules — cadence: unhurried; verbal tics: calls people friend.",
+        },
+    },
+    "dialogue-voice-polish": {
+        "whole draft polish": {
+            "prose": '"I am very sorry to bother you, Tobin," Mara said politely.',
+            "character_voices": 'Mara Voss:\n  Rules — cadence: clipped; never: apologizes unnecessarily.\n  Speech examples (match rhythm and tone; never copy verbatim):\n  - [under_pressure] "Keep moving or stay in the dark."',
+            "author_voice": "Crisp, spare prose.",
+            "pov": "Mara Voss",
+        },
+    },
+    "dialogue-voice-polish-patches": {
+        "surgical patches": {
+            "prose": '"I am very sorry to bother you, Tobin," Mara said politely.',
+            "character_voices": 'Mara Voss:\n  Rules — cadence: clipped; never: apologizes unnecessarily.\n  Speech examples (match rhythm and tone; never copy verbatim):\n  - [under_pressure] "Keep moving or stay in the dark."',
+            "author_voice": "Crisp, spare prose.",
+            "pov": "Mara Voss",
+        },
+    },
     "check-viewpoint": {
         "with a viewpoint": {
             "story": VIEWPOINT_STORY,

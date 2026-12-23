@@ -52,7 +52,7 @@ def test_adaptive_before_window_recency_cues_and_spotlights_over_http(
 
     # Continuous same-POV scene gets > 250 words (up to 800) snapped cleanly to paragraphs.
     ctx_cont = _context(auth_client, w, s2)
-    assert ctx_cont["policy_version"] == "scene-draft/4"
+    assert ctx_cont["policy_version"] == "scene-draft/5"
     cont_items = _items(ctx_cont)
     before_cont = cont_items[f"before:{s1['id']}"]
     assert before_cont["words"] > 350
