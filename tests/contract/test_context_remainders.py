@@ -94,7 +94,7 @@ def test_material_from_a_scene_later_in_the_storys_time_is_left_out_and_says_why
     w = _world(auth_client, fake_container)
     a, b, _x, c = _timed_story(auth_client, w)
     context = _context(auth_client, w, c)
-    assert context["policy_version"] == "scene-draft/4"
+    assert context["policy_version"] == "scene-draft/5"
     items, left = _items(context), _left(context)
 
     # B's end and its plan card come from later in the story's time: listed, not given.

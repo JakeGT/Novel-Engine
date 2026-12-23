@@ -101,9 +101,9 @@ from backend.services.archive_v5 import (
 )
 
 ARCHIVE_FORMAT = "novel-engine/canon-archive"
-FORMAT_VERSION = "5"
-# Every version this code can restore. Versions 3 and 4 remain readable unchanged.
-READABLE_VERSIONS = frozenset({"3", "4", "5"})
+FORMAT_VERSION = "6"
+# Every version this code can restore. Versions 3, 4 and 5 remain readable unchanged.
+READABLE_VERSIONS = frozenset({"3", "4", "5", "6"})
 # What an archive does not carry, in the author's words.
 LEFT_OUT = (
     "Drafts waiting for you to keep or discard: they are working material, not the story.",
@@ -358,10 +358,11 @@ class CanonArchiveService:
         self.dismissal_archive: Any = None
         # Scenes the author left out of their usual voice (CON-018); set by the container.
         self.voice: Any = None
-        # Archive format v5 stores (ADR-026, ADR-028); set by the container.
+        # Archive format v5/v6 stores (ADR-026, ADR-028, ADR-031); set by the container.
         self.comment_store: Any = None
         self.research_store: Any = None
         self.gpu_store: Any = None
+        self.character_voice_store: Any = None
 
     # ----------------------------------------------- authorized entry points
     async def _require_owner(self, scope: AccessScope, workspace_id: str, project_id: str) -> None:
@@ -917,6 +918,7 @@ class CanonArchiveService:
             comment_store=self.comment_store,
             research_store=self.research_store,
             gpu_store=self.gpu_store,
+            character_voice_store=self.character_voice_store,
             adapters=gpu_adapters,
             omitted_loras=omitted_loras,
             max_entries=MAX_ENTRIES,
@@ -1865,6 +1867,7 @@ class CanonArchiveService:
             comment_store=self.comment_store,
             research_store=self.research_store,
             gpu_store=self.gpu_store,
+            character_voice_store=self.character_voice_store,
         )
         if v5_counts:
             result.update(v5_counts)

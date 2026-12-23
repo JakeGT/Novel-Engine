@@ -14,20 +14,20 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
 
 ### Slice 3A-1 — Character voice domain, storage, migration, and Archive v6 (`WRT-001`)
 
-- [ ] **Domain (`backend/domain/character_voice.py`):**
+- [x] **Domain (`backend/domain/character_voice.py`):**
       - Define `CharacterVoiceProfile` (`speech_rules`: cadence, vocabulary, contractions, verbal_tics, never_does, notes; `branch_id`, optional `applies_from`/`applies_until` story-time bounds) and `CharacterVoiceSample` (`line`, `register_tag`, `partner_entity_id`, `note`, `origin`: `author|harvested|audition`, `status`: `proposed|kept|discarded`, `pinned`, optional `source_text_id`/`version_id`).
       - Pure selector `select_samples_for_scene(...)` ranking kept samples for active scene speakers (branch override > main, active at scene time, pinned + partner match + register match, capped at 3–4 samples per speaker).
-- [ ] **Migration (`0071_character_voices_and_beats`):**
+- [x] **Migration (`0071_character_voices_and_beats`):**
       - Add `character_voices`, `character_voice_samples`, and `scene_beat_sheets` tables (all scoped by `workspace_id`, `project_id`, `branch_id`).
       - Register all three tables in `backend/adapters/canon_tables.py` and `backend/seed/tenancy.py` so purge/deletion/reset cover them completely.
-- [ ] **Store & service (`backend/adapters/character_voice_store.py`, `backend/services/character_voice_service.py`):**
+- [x] **Store & service (`backend/adapters/character_voice_store.py`, `backend/services/character_voice_service.py`):**
       - In-memory and PostgreSQL stores behind a clean port protocol.
       - Direct author CRUD for voice profiles and samples (`PROJECT_WRITE`), with What-If branch inheritance and story-time filtering.
       - **Zero-token scene harvesting:** reuse `backend/domain/voice.py:attribute()` across the character's saved scenes to list attributable dialogue lines and pin chosen lines into `character_voice_samples` (`origin="harvested"`, `status="kept"`).
       - **AI Voice Auditions (`character-voice-audition/1`, `ModelRole.DRAFT`):** register prompt in `backend/domain/prompts.py` + snapshots. Supports solo situational auditions (4–6 candidate lines for chosen registers/prompts) and 2-character banter auditions (4–6 turn exchange returning attributable candidate lines for either speaker). Candidates are saved/returned as `proposed` and never enter drafting context until kept. Enforces send preview, spend confirmation, usage limits, and hosted safety.
-- [ ] **Archive v6 (`backend/services/archive_v5.py` → v6 support):**
+- [x] **Archive v6 (`backend/services/archive_v5.py` → v6 support):**
       - Export and restore `character_voices`, `character_voice_samples` (kept), and `scene_beat_sheets`, retaining full v1–v5 import compatibility.
-- [ ] **API (`backend/api/v1/character_voices.py`):**
+- [x] **API (`backend/api/v1/character_voices.py`):**
       - `GET /projects/{project_id}/entities/{entity_id}/voice` (GET — no CSRF write scope)
       - `PUT /projects/{project_id}/entities/{entity_id}/voice`
       - `POST /projects/{project_id}/entities/{entity_id}/voice/samples`
@@ -37,32 +37,32 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
 
 ### Slice 3A-2 — Voice context injection, `CheckPass.VOICE`, and Dual Dialogue Polish Pass (`WRT-001`)
 
-- [ ] **Context assembly (`backend/domain/context.py`, `backend/services/context_service.py`):**
+- [x] **Context assembly (`backend/domain/context.py`, `backend/services/context_service.py`):**
       - Add `ContextSection.CHARACTER_VOICES` in **Zone C (`ContextZone.ACTIVE`)**, bumping context policy to `scene-draft/5` and updating retrieval baseline if needed.
       - Emit compact voice blocks ONLY for characters present in the scene (`point_of_view` + `participant`), never suppressed by Zone B's recency cues.
       - Update `scene-draft/6` prompt in `backend/domain/prompts.py` with explicit anti-verbatim-copying rule (*match cadence, syntax, and register; never reuse sample lines verbatim*).
-- [ ] **Voice checking (`backend/domain/check_passes.py`, `backend/services/scene_checks.py`):**
+- [x] **Voice checking (`backend/domain/check_passes.py`, `backend/services/scene_checks.py`):**
       - Include `ContextSection.CHARACTER_VOICES` in `PASS_SECTIONS[CheckPass.VOICE]` so `check-voice` catches out-of-character dialogue against curated voice profiles.
-- [ ] **Dialogue / Voice Polish Pass (`dialogue-voice-polish/1`, `dialogue-voice-polish-patches/1`, `ModelRole.DRAFT`):**
+- [x] **Dialogue / Voice Polish Pass (`dialogue-voice-polish/1`, `dialogue-voice-polish-patches/1`, `ModelRole.DRAFT`):**
       - **Mode 1 (Drafting toggle):** add optional `polish_voices: bool = False` to `DraftRequest` and `draft_estimate`. Runs focused pass on drafted prose + active speakers' full voice profiles (stripping world-building lore) while preserving plot beats and canon facts.
-      - **Mode 2 (On-demand studio action):** `POST /projects/{project_id}/studio/scenes/{plan_id}/polish-voices` (and `/estimate`) creating surgical per-line/exchange `InlinePatch` proposals attached to an assistant thread so the author accepts or dismisses each line cleanly.
+      - **Mode 2 (On-demand studio action):** `POST /projects/{project_id}/plan/{plan_id}/studio/polish-voices` (and `/estimate`) creating surgical per-line/exchange `InlinePatch` proposals attached to an assistant thread so the author accepts or dismisses each line cleanly.
 
 ### Slice 3A-3 — Persisted Editable Beat Sheet & Incremental "Continue / Next Beat" Drafting (`WRT-002`)
 
-- [ ] **Beat sheet store & service (`backend/services/beat_sheet_service.py`, `studio_service.py`):**
+- [x] **Beat sheet store & service (`backend/services/beat_sheet_service.py`, `studio_service.py`):**
       - CRUD for per-scene `SceneBeatSheet` (`opening_bridge`, ordered `beats[]` with optional `speaker_registers` and `status`: `planned|drafted`, `show_details[]`, `keep_silent[]`).
-      - `POST /projects/{project_id}/studio/scenes/{plan_id}/beat-sheet/generate` (`scene-beat-plan/2`, `ModelRole.CHECK`) returning a draft beat sheet the author can edit/reorder/save before drafting.
-      - `GET` / `PUT /projects/{project_id}/studio/scenes/{plan_id}/beat-sheet`.
-- [ ] **Incremental "Continue / Next Beat" drafting (`scene-continue/1`, `ModelRole.DRAFT`):**
+      - `POST /projects/{project_id}/plan/{plan_id}/studio/beat-sheet/generate` (`scene-beat-plan/2`, `ModelRole.CHECK`) returning a draft beat sheet the author can edit/reorder/save before drafting.
+      - `GET` / `PUT` / `DELETE /projects/{project_id}/plan/{plan_id}/studio/beat-sheet`.
+- [x] **Incremental "Continue / Next Beat" drafting (`scene-continue/1`, `ModelRole.DRAFT`):**
       - Extend `DraftRequest` with `mode: Literal["whole", "continue"] = "whole"` and optional `target_beat_ids: list[str]`.
-      - In `continue` mode, pass the current saved scene's trailing paragraphs as the live continuation anchor in Zone C alongside remaining planned beats and `CHARACTER_VOICES`, streaming ~250–500 words (or requested length) as a waiting continuation draft (`draft.mode == "continue"`).
-      - Keeping a continuation draft appends cleanly (`saved + "\n\n" + draft.content`) as a new immutable `source_texts` version (with optimistic concurrency check on `expected_version_id`) and optionally marks targeted beats `drafted`.
-- [ ] **Frontend (`CharacterVoicePanel.tsx`, `EntryPage.tsx`, `BeatSheetPanel.tsx`, `StudioPage.tsx`, `StudioWork.tsx`):**
-      - Add Character Voice section on `EntryPage` (for `Character` entries) with voice rules editor, curated sample list, "Harvest from my scenes" picker, and "Audition voice" (solo + 2-character banter) drawer with per-line Keep/Edit/Discard.
-      - Add collapsible **Scene Beat Sheet** editor in `StudioPage` (generate, edit, add/remove, reorder, set register hints).
-      - Update `DraftForm` with **Whole scene** vs. **Continue / Next beat** mode toggle, `"Polish dialogue voices"` toggle, and **"Polish character voices"** surgical-diff button in the studio sidebar.
+      - In `continue` mode, pass the current saved scene's trailing paragraphs as the live continuation anchor in Zone C alongside remaining planned beats and `CHARACTER_VOICES`, streaming ~250–500 words (or requested length) as a waiting continuation draft (`draft.draft_mode == "continue"`).
+      - Keeping a continuation draft appends cleanly (`saved + "\n\n" + draft.content`) as a new immutable `source_texts` version (with optimistic concurrency check on `base_version_id`) and marks targeted beats `drafted`.
+- [x] **Frontend (`CharacterVoicePanel.tsx`, `EntryPage.tsx`, `BeatSheetPanel.tsx`, `StudioPage.tsx`, `StudioWork.tsx`):**
+      - Add Character Voice section on `EntryPage` (for `Character` entries) with voice rules editor, curated sample list, "Harvest from my scenes" picker, and "Audition voice" (solo + 2-character banter) drawer with per-line Keep/Discard.
+      - Add collapsible **Scene Beat Sheet** editor in `StudioPage` (generate, edit, add/remove, reorder, toggle planned/drafted).
+      - Update `DraftForm` with **Whole scene** vs. **Continue / Next beat** mode toggle, `"Polish character dialogue voices"` toggle, and **"Polish character voices"** surgical-diff button in the studio sidebar.
       - Sync OpenAPI snapshot & `frontend/src/api/schema.ts`.
-- [ ] **Tests & Gates (Wave 3A):**
+- [x] **Tests & Gates (Wave 3A):**
       - Unit tests: sample selection (branch/time/register/pinned), zero-token harvest attribution, beat sheet ordering, continuation append versioning, anti-secret leakage in auditions.
       - Prompt snapshot tests for `character-voice-audition/1`, `scene-draft/6`, `scene-beat-plan/2`, `scene-continue/1`, `dialogue-voice-polish/1`, `dialogue-voice-polish-patches/1`.
       - Contract, PostgreSQL migration (`0071`), Archive v6 round-trip, and Vitest + accessibility tests.

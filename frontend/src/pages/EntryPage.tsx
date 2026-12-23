@@ -13,6 +13,7 @@ import { CharacterArcs } from '../components/ArcPath'
 import { EntityForm } from '../components/EntityForm'
 import { EntryImportance } from '../components/EntryImportance'
 import { BeliefsPanel } from '../components/BeliefsPanel'
+import { CharacterVoicePanel } from '../components/CharacterVoicePanel'
 import { ClaimsPanel } from '../components/ClaimsPanel'
 import { TrustPanel } from '../components/TrustPanel'
 import { KnowledgePanel } from '../components/KnowledgePanel'
@@ -279,6 +280,7 @@ function EntryDetail({ entityId }: { entityId: string }) {
               <Details entity={entity} onEdit={editable ? () => setEditing(true) : undefined} />
               <FactsPanel entity={entity} />
               {entity.type === 'Character' && <BeliefsPanel entity={entity} />}
+              {entity.type === 'Character' && <CharacterVoicePanel entity={entity} editable={editable} />}
               <ClaimsPanel entity={entity} />
               {entity.type === 'Character' && <KnowledgePanel entity={entity} />}
               {entity.type === 'Character' && <TrustPanel entity={entity} />}

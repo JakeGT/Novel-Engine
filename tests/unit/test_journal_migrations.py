@@ -26,7 +26,7 @@ def test_canon_scope_migration_is_registered() -> None:
 
 
 def test_postgres_head_is_canon_journal() -> None:
-    assert postgres_head_revision() == "0070_check_pass_repetition"
+    assert postgres_head_revision() == "0071_character_voices_and_beats"
 
 
 def test_graph_layer_never_uses_elementid() -> None:

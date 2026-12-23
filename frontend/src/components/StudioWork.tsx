@@ -41,6 +41,7 @@ export function DraftForm({
   starting,
   error,
   busy,
+  hasSavedText = false,
 }: {
   planId: string
   choices: DraftChoices
@@ -52,22 +53,42 @@ export function DraftForm({
   error: unknown
   /** Other work for this scene is still going; one thing at a time. */
   busy: boolean
+  hasSavedText?: boolean
 }) {
   const { scope } = useProject()
+  const mode = choices.mode ?? 'whole'
+  const beatSheetQuery = useQuery({
+    queryKey: scopedKey(scope, 'beat-sheet', planId),
+    queryFn: () => api.getBeatSheet(scope, planId),
+    staleTime: 30_000,
+  })
+  const plannedBeats = (beatSheetQuery.data?.beats ?? []).filter((b) => b.status === 'planned')
   const estimate = useQuery({
-    queryKey: scopedKey(scope, 'draft-estimate', planId, choices.variants, choices.words, Boolean(choices.beat_plan)),
+    queryKey: scopedKey(
+      scope,
+      'draft-estimate',
+      planId,
+      choices.variants,
+      choices.words,
+      Boolean(choices.beat_plan),
+      mode,
+      Boolean(choices.polish_voices),
+    ),
     queryFn: () =>
       api.draftEstimate(scope, planId, {
         variants: choices.variants,
         words: choices.words,
         direction: '',
         ...(choices.beat_plan ? { beat_plan: true } : {}),
+        ...(mode === 'continue' ? { mode: 'continue' } : {}),
+        ...(choices.polish_voices ? { polish_voices: true } : {}),
       }),
     staleTime: 60_000,
   })
   const found = estimate.data
   const set = (part: Partial<DraftChoices>) => onChange({ ...choices, ...part })
   const many = choices.variants > 1
+  const selectedBeats = choices.target_beat_ids ?? []
 
   return (
     <section className="studio-ask stack" aria-labelledby="ask-heading">
@@ -77,6 +98,58 @@ export function DraftForm({
           Drafts wait beside your text. Nothing replaces your words unless you keep a draft.
         </p>
       </div>
+      <fieldset>
+        <legend>Drafting mode</legend>
+        <div className="segmented" role="group" aria-label="Drafting mode">
+          <button
+            type="button"
+            aria-pressed={mode === 'whole'}
+            onClick={() => set({ mode: 'whole', target_beat_ids: [] })}
+          >
+            Whole scene
+          </button>
+          <button
+            type="button"
+            disabled={!hasSavedText}
+            aria-pressed={mode === 'continue'}
+            onClick={() => set({ mode: 'continue', words: Math.min(choices.words, 400) })}
+          >
+            Continue / Next beat
+          </button>
+        </div>
+        <p className="hint">
+          {mode === 'continue'
+            ? 'Writes only the next paragraphs from the end of your saved prose so you can append them cleanly.'
+            : hasSavedText
+              ? 'Drafts a full take of the scene, or switch to Continue to write the next beat.'
+              : 'Write or keep an opening first to unlock Continue / Next beat mode.'}
+        </p>
+      </fieldset>
+      {mode === 'continue' && plannedBeats.length > 0 && (
+        <fieldset>
+          <legend>Next beat(s) to draft (optional)</legend>
+          <div className="stack tight">
+            {plannedBeats.map((beat) => {
+              const checked = selectedBeats.includes(beat.id)
+              return (
+                <label key={beat.id} className="check small">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event) => {
+                      const next = event.target.checked
+                        ? [...selectedBeats, beat.id]
+                        : selectedBeats.filter((b) => b !== beat.id)
+                      set({ target_beat_ids: next })
+                    }}
+                  />
+                  <span>{beat.text}</span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
+      )}
       <fieldset>
         <legend>How many drafts</legend>
         <div className="segmented" role="group" aria-label="How many drafts">
@@ -124,13 +197,23 @@ export function DraftForm({
           />
         )}
       </Field>
+      {mode === 'whole' && (
+        <label className="check small">
+          <input
+            type="checkbox"
+            checked={Boolean(choices.beat_plan)}
+            onChange={(event) => set({ beat_plan: event.target.checked })}
+          />
+          <span>Plan beats and detail focus first (fast pass before writing)</span>
+        </label>
+      )}
       <label className="check small">
         <input
           type="checkbox"
-          checked={Boolean(choices.beat_plan)}
-          onChange={(event) => set({ beat_plan: event.target.checked })}
+          checked={Boolean(choices.polish_voices)}
+          onChange={(event) => set({ polish_voices: event.target.checked })}
         />
-        <span>Plan beats and detail focus first (fast pass before writing)</span>
+        <span>Polish character dialogue voices after drafting</span>
       </label>
       <label className="check small">
         <input
@@ -165,7 +248,13 @@ export function DraftForm({
       <AssistantProblem error={error} />
       <div className="actions">
         <Button variant="primary" icon="spark" disabled={starting || busy} onClick={onStart}>
-          {starting ? 'Starting…' : many ? `Write ${choices.variants} drafts` : 'Write a draft'}
+          {starting
+            ? 'Starting…'
+            : mode === 'continue'
+              ? 'Write continuation'
+              : many
+                ? `Write ${choices.variants} drafts`
+                : 'Write a draft'}
         </Button>
         <Button variant="ghost" onClick={onClose}>
           Not now

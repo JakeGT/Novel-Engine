@@ -240,7 +240,7 @@ def test_archive_v5_manifest_only_and_include_loras_round_trip(
 
     # Default export omits binary LoRA weights and unkept visual draft blobs.
     manifest_archive = auth_client.post(f"/api/v1/projects/{prj}/archive/export").json()
-    assert manifest_archive["format_version"] == "5"
+    assert manifest_archive["format_version"] == "6"
     obj_keys = {obj["key"] for obj in manifest_archive["objects"]}
     assert info["weights_key"] not in obj_keys
     assert info["ready_draft_key"] not in obj_keys

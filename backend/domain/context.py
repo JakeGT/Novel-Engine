@@ -76,6 +76,8 @@ class ContextSection(StrEnum):
     NEARBY = "nearby"
     # Details the author intentionally spotlighted to weave into this scene (ADR-030).
     SPOTLIGHT = "spotlight"
+    # Curated speech rules and dialogue exemplars for active speakers in this scene (ADR-031).
+    CHARACTER_VOICES = "character_voices"
 
 
 SECTION_ZONE: dict[ContextSection, ContextZone] = {
@@ -94,6 +96,7 @@ SECTION_ZONE: dict[ContextSection, ContextZone] = {
     ContextSection.BEFORE: ContextZone.ACTIVE,
     ContextSection.PLAN: ContextZone.ACTIVE,
     ContextSection.SPOTLIGHT: ContextZone.ACTIVE,
+    ContextSection.CHARACTER_VOICES: ContextZone.ACTIVE,
     ContextSection.SCENE: ContextZone.ACTIVE,
 }
 
@@ -117,7 +120,7 @@ SPOTLIGHTABLE_SECTIONS: frozenset[ContextSection] = frozenset(
 # U-shaped attention ordering (Liu et al., "Lost in the Middle", TACL 2024; ADR-030):
 # Zone A (guardrails) sits at the top (high attention, stable & prefix-cacheable),
 # Zone B (passive reference) sits in the middle (lookup only, not a checklist),
-# Zone C (recent prose lead-in, spotlights, and the scene itself) sits at the end.
+# Zone C (recent prose lead-in, spotlights, active character voices, and the scene) sits at the end.
 SECTION_ORDER: tuple[ContextSection, ...] = (
     # Zone A: Continuity guardrails
     ContextSection.RULES,
@@ -137,6 +140,7 @@ SECTION_ORDER: tuple[ContextSection, ...] = (
     ContextSection.BEFORE,
     ContextSection.PLAN,
     ContextSection.SPOTLIGHT,
+    ContextSection.CHARACTER_VOICES,
     ContextSection.SCENE,
 )
 
@@ -157,6 +161,7 @@ SECTION_TITLES: dict[ContextSection, str] = {
     ContextSection.BEFORE: "How the scene before ends",
     ContextSection.NEARBY: "How other recent scenes end",
     ContextSection.SPOTLIGHT: "Bring into this scene (spotlighted by the author)",
+    ContextSection.CHARACTER_VOICES: "How the characters in this scene speak",
 }
 
 # The same sections as the author sees them: the titles above are written for the model,
@@ -207,7 +212,8 @@ class ContextPolicy:
 # (CTX-004, CTX-006, CTX-006A, CTX-007).
 # 4: three-zone guardrails/reference/active layout, spotlight pins, adaptive paragraph-
 # snapped BEFORE window, and cast narrative recency cues (ADR-030, CTX-014).
-SCENE_DRAFT_POLICY = ContextPolicy(version="scene-draft/4", default_budget=2500)
+# 5: active-scene CHARACTER_VOICES section in Zone C for present speakers (ADR-031, WRT-001).
+SCENE_DRAFT_POLICY = ContextPolicy(version="scene-draft/5", default_budget=2500)
 
 
 @dataclass(frozen=True)

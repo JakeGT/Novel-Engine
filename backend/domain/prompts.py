@@ -207,18 +207,50 @@ _SPECS = (
         # 3: the scene's conditions are given with its context (STY-005).
         # 4: the names of the pictures sent go inside the material's markers (CTX-013).
         # 5: explicit three-zone guardrails/reference/active guidance and optional beat plan (ADR-030).
-        5,
+        # 6: character voice profile/sample anti-verbatim-copying guidance in Zone C (ADR-031).
+        6,
         "A draft of one scene, in the author's voice, for them to keep or discard.",
         _S + "studio_service:draft_messages",
         role=ModelRole.DRAFT,
     ),
     PromptSpec(
-        "scene-beat-plan",
+        "scene-continue",
         1,
-        "A brief beat sequence and detail-focus guide prepared before drafting a scene (ADR-030).",
+        "An incremental continuation of the next beat(s) from the scene's saved prose (ADR-031).",
+        _S + "studio_service:continue_messages",
+        role=ModelRole.DRAFT,
+    ),
+    PromptSpec(
+        "scene-beat-plan",
+        # 2: optional per-beat speaker register hints feeding CHARACTER_VOICES selection (ADR-031).
+        2,
+        "A brief beat sequence and detail-focus guide prepared before drafting a scene (ADR-030, ADR-031).",
         _S + "studio_service:beat_plan_messages",
         _S + "studio_service:BeatPlan",
         role=ModelRole.CHECK,
+    ),
+    PromptSpec(
+        "character-voice-audition",
+        1,
+        "Solo situational or 2-character banter speech audition candidates for a character (ADR-031).",
+        _S + "character_voice_service:audition_messages",
+        _S + "character_voice_service:AuditionResult",
+        role=ModelRole.DRAFT,
+    ),
+    PromptSpec(
+        "dialogue-voice-polish",
+        1,
+        "Focused dialogue and close-POV voice polish pass over a drafted scene (ADR-031).",
+        _S + "character_voice_service:dialogue_polish_messages",
+        role=ModelRole.DRAFT,
+    ),
+    PromptSpec(
+        "dialogue-voice-polish-patches",
+        1,
+        "Surgical per-line dialogue voice polish inline patch proposals for a scene (ADR-031).",
+        _S + "character_voice_service:dialogue_polish_patches_messages",
+        _S + "character_voice_service:DialoguePolishPatches",
+        role=ModelRole.DRAFT,
     ),
     # A check of a scene, one pass each (CON-008); these replace "scene-review" (3).
     PromptSpec(

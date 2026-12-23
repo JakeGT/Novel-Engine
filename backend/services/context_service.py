@@ -405,6 +405,8 @@ class ContextService:
         # Kept summaries of scenes' prose (CTX-006); set after construction, because the
         # summaries are built with the studio.
         self.summaries: Any = None
+        # Per-character voice profiles, kept speech samples, and scene beat sheets (ADR-031).
+        self.character_voices: Any = None
         self._local_mode = local_mode
         # How a scene's context is put together; tests may give another version of it.
         self.policy: ContextPolicy = SCENE_DRAFT_POLICY
@@ -910,6 +912,75 @@ class ContextService:
                     hard=role in ("point_of_view", "place"),
                 )
             )
+
+        # Curated voice profiles and kept speech exemplars for active speakers (ADR-031).
+        if self.character_voices is not None:
+            from backend.domain.character_voice import (
+                SampleStatus,
+                format_character_voice_block,
+                resolve_voice_profile,
+                select_samples_for_scene,
+            )
+
+            active_branch_id = working_branch_id()
+            scene_moment = moment.lo if (moment is not None and math.isfinite(moment.lo)) else None
+            active_speakers = [
+                eid
+                for eid, role in cast.items()
+                if role in ("point_of_view", "participant") and entities[eid].type == "Character"
+            ]
+            if active_speakers:
+                sheet = await self.character_voices.get_beat_sheet(
+                    workspace_id, project_id, scene.id, branch_id=active_branch_id
+                )
+                for entity_id in active_speakers:
+                    entity = entities[entity_id]
+                    profiles = await self.character_voices.list_profiles(
+                        workspace_id, project_id, entity_id=entity_id
+                    )
+                    samples = await self.character_voices.list_samples(
+                        workspace_id,
+                        project_id,
+                        entity_id=entity_id,
+                        status=SampleStatus.KEPT,
+                    )
+                    profile = resolve_voice_profile(
+                        profiles, branch_id=active_branch_id, scene_moment=scene_moment
+                    )
+                    desired_registers: list[str] = []
+                    if sheet is not None:
+                        target_keys = {entity_id.lower(), entity.name.lower()}
+                        for beat in sheet.beats:
+                            for speaker_key, reg in beat.speaker_registers.items():
+                                if speaker_key.strip().lower() in target_keys:
+                                    desired_registers.append(reg)
+                    chosen_samples = select_samples_for_scene(
+                        samples,
+                        branch_id=active_branch_id,
+                        partner_ids=[sid for sid in active_speakers if sid != entity_id],
+                        desired_registers=desired_registers,
+                    )
+                    block = format_character_voice_block(
+                        entity.name, profile, chosen_samples, partner_names=names
+                    )
+                    if block:
+                        out.append(
+                            ContextItem(
+                                key=f"voice:{entity_id}",
+                                section=ContextSection.CHARACTER_VOICES,
+                                text=block,
+                                reason=(
+                                    f"How {entity.name} speaks in dialogue "
+                                    f"({len(chosen_samples)} example"
+                                    f"{'' if len(chosen_samples) == 1 else 's'})."
+                                ),
+                                authority="voice",
+                                record_type="character_voice",
+                                record_id=entity_id,
+                                score=20.0 if entity_id == pov else 16.0,
+                                hard=False,
+                            )
+                        )
 
         # What is true of them at the scene's time; secrets the viewpoint does not know apart.
         linked: dict[str, int] = {}

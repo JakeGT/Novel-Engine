@@ -555,5 +555,5 @@ def _gpu_media_capability(container: Container) -> dict[str, object]:
         "optional": True,
         "loras_available": container.lora_service is not None,
         "themes": [theme.value for theme in ThemeId],
-        "archive_format_version": "5",
+        "archive_format_version": "6",
     }

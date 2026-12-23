@@ -187,7 +187,7 @@ def build_diagnostics(
             "gpu_media": {
                 "supported": True,
                 "themes": ["anime-manga", "western-animation", "realism", "painterly"],
-                "archive_format_version": "5",
+                "archive_format_version": "6",
             },
         },
         "stores": {
