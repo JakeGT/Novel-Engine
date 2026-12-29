@@ -1338,8 +1338,20 @@ export const api = {
     send<PlanDriftReport>(scope, 'POST', '/pacing/plan-drift', body),
   estimateBetaReader: (scope: Scope, body: Schemas['BetaReaderRequest']) =>
     send<BetaReaderEstimate>(scope, 'POST', '/beta-reader/estimate', body),
-  startBetaReaderRun: (scope: Scope, body: Schemas['BetaReaderRequest']) =>
-    send<Schemas['BetaReaderStartResponse']>(scope, 'POST', '/beta-reader/runs', body),
+  startBetaReaderRun: (
+    scope: Scope,
+    body: Schemas['BetaReaderRequest'],
+    idempotencyKey?: string,
+  ) =>
+    request<Schemas['BetaReaderStartResponse']>(`${project(scope)}/beta-reader/runs`, {
+      method: 'POST',
+      workspaceId: scope.workspaceId,
+      headers: {
+        ...branchHeaders(scope),
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      },
+      json: body,
+    }),
   listBetaReaderRuns: (scope: Scope, limit = 30) =>
     get<Schemas['BetaReaderRunListResponse']>(scope, '/beta-reader/runs', { limit }),
   getBetaReaderRun: (scope: Scope, runId: string) =>
@@ -1348,30 +1360,60 @@ export const api = {
   manuscript: (
     scope: Scope,
     params: { grouping?: 'beats_as_chapters' | 'arcs_as_chapters' | 'scenes_as_chapters'; scene_break?: string } = {},
-  ) => get<ManuscriptData>(scope, '/manuscript', params),
+  ) => {
+    const search = new URLSearchParams()
+    if (params.grouping) search.set('grouping', params.grouping)
+    if (params.scene_break !== undefined) search.set('scene_break', params.scene_break)
+    const suffix = search.toString() ? `?${search.toString()}` : ''
+    return request<ManuscriptData>(`${project(scope)}/manuscript${suffix}`, {
+      workspaceId: scope.workspaceId,
+      headers: branchHeaders(scope),
+    })
+  },
   exportManuscript: async (
     scope: Scope,
     body: Partial<ManuscriptExportRequest> & { format: ManuscriptExportRequest['format'] },
   ): Promise<{ blob: Blob; filename: string }> => {
-    const headers = new Headers({ 'Content-Type': 'application/json', ...branchHeaders(scope) })
-    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
-    const csrf = readCookie(CSRF_COOKIE)
-    if (csrf) headers.set('X-CSRF-Token', csrf)
-    const response = await fetch(`${project(scope)}/manuscript/export`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers,
-      body: JSON.stringify(body),
-    })
+    const path = `${project(scope)}/manuscript/export`
+    const sendExport = () => {
+      const headers = new Headers({
+        Accept: 'application/octet-stream, application/json',
+        'Content-Type': 'application/json',
+        ...branchHeaders(scope),
+      })
+      if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
+      const csrf = readCookie(CSRF_COOKIE)
+      if (csrf) headers.set('X-CSRF-Token', csrf)
+      return fetch(path, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify(body),
+      })
+    }
+    let response = await sendExport()
+    while (response.status === 401 && shouldHoldFor401() && !UNHELD.has(path)) {
+      await waitForSignIn()
+      response = await sendExport()
+    }
+    if (response.ok) noteSignedIn()
     if (!response.ok) {
-      let detail = 'Could not export the manuscript.'
+      let detail = response.statusText || 'Could not export the manuscript.'
+      let code = ''
+      let fieldErrors: Record<string, string> = {}
       try {
-        const parsed = (await response.json()) as { detail?: string }
-        if (parsed.detail) detail = parsed.detail
+        const parsed = (await response.json()) as {
+          detail?: string
+          code?: string
+          field_errors?: Record<string, string>
+        }
+        detail = parsed.detail ?? detail
+        code = parsed.code ?? ''
+        fieldErrors = parsed.field_errors ?? {}
       } catch {
         // non-JSON error body
       }
-      throw new ApiError(response.status, detail)
+      throw new ApiError(response.status, detail, code, fieldErrors)
     }
     const disp = response.headers.get('Content-Disposition') ?? ''
     const match = disp.match(/filename="([^"]+)"/)
@@ -1381,14 +1423,22 @@ export const api = {
     }
   },
   /** Real-world research & parallel worldbuilding (ADR-032, WLD-001). */
-  getProjectResearchEnabled: (scope: Scope) =>
-    get<Schemas['ProjectResearchToggleModel']>(scope, '/research/settings'),
-  setProjectResearchEnabled: (scope: Scope, enabled: boolean) =>
-    send<Schemas['ProjectResearchToggleModel']>(scope, 'PUT', '/research/settings', { enabled }),
   estimateWorldResearch: (scope: Scope, body: Partial<Schemas['EstimateDossierRequest']>) =>
     send<Schemas['EstimateDossierModel']>(scope, 'POST', '/world-research/estimate', body),
-  startWorldDossier: (scope: Scope, body: Partial<Schemas['StartDossierRequest']>) =>
-    send<Schemas['StartDossierResponse']>(scope, 'POST', '/world-research/dossiers', body),
+  startWorldDossier: (
+    scope: Scope,
+    body: Partial<Schemas['StartDossierRequest']>,
+    idempotencyKey?: string,
+  ) =>
+    request<Schemas['StartDossierResponse']>(`${project(scope)}/world-research/dossiers`, {
+      method: 'POST',
+      workspaceId: scope.workspaceId,
+      headers: {
+        ...branchHeaders(scope),
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      },
+      json: body,
+    }),
   listWorldDossiers: (scope: Scope, limit = 50) =>
     get<Schemas['WorldDossierListModel']>(scope, '/world-research/dossiers', { limit }),
   getWorldDossier: (scope: Scope, dossierId: string) =>

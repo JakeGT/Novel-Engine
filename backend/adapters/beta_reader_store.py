@@ -96,7 +96,7 @@ def _row_note(r: Any) -> BetaReaderNote:
         predictions=_as_str_tuple(r[12]),
         confusion_points=_as_str_tuple(r[13]),
         highlights=_as_str_tuple(r[14]),
-        engagement_score=int(r[15] or 3),
+        engagement_score=3 if r[15] is None else int(r[15]),
         mental_model_snapshot=_as_dict(r[16]),
         created_at=r[17],
     )

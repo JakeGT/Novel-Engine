@@ -254,7 +254,7 @@ def test_book_pacing_and_opt_in_plan_drift_check(auth_client, fake_container) ->
     assert drift.status_code == 200, drift.text
     body = drift.json()
     assert body["scenes_checked"] == 2
-    assert body["prompt_version"] == "check-plan-drift/1"
+    assert body["prompt_version"] == "check-plan-drift/2"
     assert len(body["findings"]) == 1
     assert body["findings"][0]["kind"] == "summary_diverged"
 

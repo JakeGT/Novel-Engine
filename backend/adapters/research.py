@@ -181,7 +181,8 @@ class HttpResearchAdapter:
         else:
             title, plain = final_url, text_body.strip()
         excerpt = plain[:4000]
-        _, fenced = fence("WEB_EXCERPT", excerpt)
+        start, end = fence("WEB_EXCERPT", excerpt)
+        fenced = f"{start}\n{excerpt}\n{end}"
         return FetchedPage(
             url=final_url,
             title=title or final_url,

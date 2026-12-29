@@ -10328,8 +10328,9 @@ export interface components {
             /**
              * Mode
              * @default walking
+             * @enum {string}
              */
-            mode: string;
+            mode: "walking" | "coach" | "rail" | "car";
             /** @default gazetteer */
             reliability_tier: components["schemas"]["SourceReliabilityTier"];
             /**
@@ -10902,6 +10903,7 @@ export interface components {
             parallelism_mode: string;
             /** Prompt Tokens */
             prompt_tokens: number;
+            sending?: components["schemas"]["SendingModel"] | null;
             /** Total Tokens */
             total_tokens: number;
             /** Web Search Queries */
@@ -16112,8 +16114,9 @@ export interface components {
             /**
              * Travel Mode
              * @default walking
+             * @enum {string}
              */
-            travel_mode: string;
+            travel_mode: "walking" | "coach" | "rail" | "car";
         };
         /** StartDossierResponse */
         StartDossierResponse: {
@@ -31788,6 +31791,8 @@ export interface operations {
             query?: never;
             header?: {
                 "Idempotency-Key"?: string;
+                "X-Confirm-Tokens"?: number | null;
+                "X-Confirm-Sending"?: string | null;
             };
             path: {
                 project_id: string;
@@ -31921,7 +31926,10 @@ export interface operations {
     check_world_anachronisms_api_v1_projects__project_id__world_research_dossiers__dossier_id__check_anachronisms_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Confirm-Tokens"?: number | null;
+                "X-Confirm-Sending"?: string | null;
+            };
             path: {
                 project_id: string;
                 dossier_id: string;

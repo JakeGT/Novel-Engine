@@ -190,6 +190,9 @@ class PostgresCommentStore:
         target_kind: CommentTargetKind | None = None,
         target_id: str | None = None,
         branch_id: str | None = None,
+        all_branches: bool = False,
+        status: CommentStatus | None = None,
+        comment_kind: CommentKind | None = None,
     ) -> list[InlineComment]:
         clauses = ["workspace_id = :w", "project_id = :p"]
         params: dict[str, Any] = {"w": workspace_id, "p": project_id}
@@ -199,11 +202,18 @@ class PostgresCommentStore:
         if target_id is not None:
             clauses.append("target_id = :tid")
             params["tid"] = target_id
-        if branch_id is None:
-            clauses.append("branch_id IS NULL")
-        else:
-            clauses.append("(branch_id IS NULL OR branch_id = :bid)")
-            params["bid"] = branch_id
+        if not all_branches:
+            if branch_id is None:
+                clauses.append("branch_id IS NULL")
+            else:
+                clauses.append("(branch_id IS NULL OR branch_id = :bid)")
+                params["bid"] = branch_id
+        if status is not None:
+            clauses.append("status = :st")
+            params["st"] = status.value
+        if comment_kind is not None:
+            clauses.append("comment_kind = :ck")
+            params["ck"] = comment_kind.value
         where = " AND ".join(clauses)
         async with session_scope(self._factory) as session:
             rows = (
@@ -215,6 +225,88 @@ class PostgresCommentStore:
                 )
             ).fetchall()
         return [_row_comment(r) for r in rows]
+
+    async def reply_and_patch_counts(
+        self, workspace_id: str, project_id: str, comment_ids: list[str]
+    ) -> dict[str, tuple[int, int]]:
+        """Batch count (replies, proposed_patches) per comment_id in two aggregate queries."""
+        ids = list(dict.fromkeys(comment_ids))
+        if not ids:
+            return {}
+        reply_counts: dict[str, int] = {}
+        patch_counts: dict[str, int] = {}
+        async with session_scope(self._factory) as session:
+            r_rows = (
+                await session.execute(
+                    text(
+                        "SELECT comment_id, count(*) FROM comment_replies "
+                        "WHERE workspace_id = :w AND project_id = :p AND comment_id = ANY(:cids) "
+                        "GROUP BY comment_id"
+                    ),
+                    {"w": workspace_id, "p": project_id, "cids": ids},
+                )
+            ).fetchall()
+            for r in r_rows:
+                reply_counts[str(r[0])] = int(r[1])
+            p_rows = (
+                await session.execute(
+                    text(
+                        "SELECT comment_id, count(*) FROM inline_patches "
+                        "WHERE workspace_id = :w AND project_id = :p AND comment_id = ANY(:cids) "
+                        "AND status = 'proposed' GROUP BY comment_id"
+                    ),
+                    {"w": workspace_id, "p": project_id, "cids": ids},
+                )
+            ).fetchall()
+            for r in p_rows:
+                patch_counts[str(r[0])] = int(r[1])
+        return {cid: (reply_counts.get(cid, 0), patch_counts.get(cid, 0)) for cid in ids}
+
+    async def list_replies_for(
+        self, workspace_id: str, project_id: str, comment_ids: list[str]
+    ) -> dict[str, list[CommentReply]]:
+        ids = list(dict.fromkeys(comment_ids))
+        if not ids:
+            return {}
+        async with session_scope(self._factory) as session:
+            rows = (
+                await session.execute(
+                    text(
+                        f"SELECT {_REPLY_COLS} FROM comment_replies "
+                        "WHERE workspace_id = :w AND project_id = :p AND comment_id = ANY(:cids) "
+                        "ORDER BY comment_id, created_at ASC"
+                    ),
+                    {"w": workspace_id, "p": project_id, "cids": ids},
+                )
+            ).fetchall()
+        grouped: dict[str, list[CommentReply]] = {}
+        for r in rows:
+            rep = _row_reply(r)
+            grouped.setdefault(rep.comment_id, []).append(rep)
+        return grouped
+
+    async def list_patches_for(
+        self, workspace_id: str, project_id: str, comment_ids: list[str]
+    ) -> dict[str, list[InlinePatch]]:
+        ids = list(dict.fromkeys(comment_ids))
+        if not ids:
+            return {}
+        async with session_scope(self._factory) as session:
+            rows = (
+                await session.execute(
+                    text(
+                        f"SELECT {_PATCH_COLS} FROM inline_patches "
+                        "WHERE workspace_id = :w AND project_id = :p AND comment_id = ANY(:cids) "
+                        "ORDER BY comment_id, created_at ASC"
+                    ),
+                    {"w": workspace_id, "p": project_id, "cids": ids},
+                )
+            ).fetchall()
+        grouped: dict[str, list[InlinePatch]] = {}
+        for r in rows:
+            p = _row_patch(r)
+            grouped.setdefault(p.comment_id, []).append(p)
+        return grouped
 
     async def add_reply(self, reply: CommentReply) -> None:
         async with session_scope(self._factory) as session:
@@ -388,6 +480,9 @@ class InMemoryCommentStore:
         target_kind: CommentTargetKind | None = None,
         target_id: str | None = None,
         branch_id: str | None = None,
+        all_branches: bool = False,
+        status: CommentStatus | None = None,
+        comment_kind: CommentKind | None = None,
     ) -> list[InlineComment]:
         items = [
             c
@@ -396,10 +491,57 @@ class InMemoryCommentStore:
             and prj == project_id
             and (target_kind is None or c.target_kind is target_kind)
             and (target_id is None or c.target_id == target_id)
-            and (c.branch_id is None or c.branch_id == branch_id)
+            and (all_branches or c.branch_id is None or c.branch_id == branch_id)
+            and (status is None or c.status is status)
+            and (comment_kind is None or c.comment_kind is comment_kind)
         ]
         items.sort(key=lambda c: c.created_at)
         return items
+
+    async def reply_and_patch_counts(
+        self, workspace_id: str, project_id: str, comment_ids: list[str]
+    ) -> dict[str, tuple[int, int]]:
+        ids = list(dict.fromkeys(comment_ids))
+        if not ids:
+            return {}
+        id_set = set(ids)
+        patch_counts: dict[str, int] = {}
+        for (ws, prj, _), p in self._patches.items():
+            if (
+                ws == workspace_id
+                and prj == project_id
+                and p.comment_id in id_set
+                and p.status is PatchStatus.PROPOSED
+            ):
+                patch_counts[p.comment_id] = patch_counts.get(p.comment_id, 0) + 1
+        return {
+            cid: (
+                len(self._replies.get((workspace_id, project_id, cid), ())),
+                patch_counts.get(cid, 0),
+            )
+            for cid in ids
+        }
+
+    async def list_replies_for(
+        self, workspace_id: str, project_id: str, comment_ids: list[str]
+    ) -> dict[str, list[CommentReply]]:
+        return {
+            cid: list(self._replies.get((workspace_id, project_id, cid), ()))
+            for cid in dict.fromkeys(comment_ids)
+            if (workspace_id, project_id, cid) in self._replies
+        }
+
+    async def list_patches_for(
+        self, workspace_id: str, project_id: str, comment_ids: list[str]
+    ) -> dict[str, list[InlinePatch]]:
+        id_set = set(comment_ids)
+        grouped: dict[str, list[InlinePatch]] = {}
+        for (ws, prj, _), p in self._patches.items():
+            if ws == workspace_id and prj == project_id and p.comment_id in id_set:
+                grouped.setdefault(p.comment_id, []).append(p)
+        for items in grouped.values():
+            items.sort(key=lambda p: p.created_at)
+        return grouped
 
     async def add_reply(self, reply: CommentReply) -> None:
         key = (reply.workspace_id, reply.project_id, reply.comment_id)

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import text
@@ -17,17 +20,35 @@ from backend.domain.world_research import (
     WorldResearchDossier,
 )
 
+logger = logging.getLogger(__name__)
 
-def _decode_content(raw: Any) -> WorldDossierContent:
+_DOSSIER_COLS = (
+    "workspace_id, project_id, id, branch_id, anchor_query, era_genre_brief, "
+    "parallelism_mode, effort, status, drill_down_entity_id, job_id, proposal_id, "
+    "content, created_by, created_at, updated_at"
+)
+_MAPPING_COLS = (
+    "workspace_id, project_id, id, branch_id, dossier_id, canon_entity_id, "
+    "fictional_name, real_world_name, real_world_kind, osm_id, wikidata_id, "
+    "lat, lon, norm_x, norm_y, adaptation_notes, created_at, updated_at"
+)
+
+
+def _decode_content(raw: Any, *, dossier_id: str = "") -> WorldDossierContent:
     if isinstance(raw, WorldDossierContent):
-        return raw
+        return raw.model_copy(deep=True)
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
         except ValueError:
-            raw = {}
+            logger.warning("world_research.corrupt_json", extra={"dossier_id": dossier_id})
+            return WorldDossierContent(notices=["Stored dossier payload could not be parsed."])
     if isinstance(raw, dict):
-        return WorldDossierContent.model_validate(raw)
+        try:
+            return WorldDossierContent.model_validate(raw)
+        except Exception:  # noqa: BLE001 - isolate one corrupt row from breaking list_dossiers
+            logger.warning("world_research.invalid_content", extra={"dossier_id": dossier_id})
+            return WorldDossierContent(notices=["Stored dossier payload failed validation."])
     return WorldDossierContent()
 
 
@@ -50,7 +71,6 @@ class PostgresWorldResearchStore:
                         :prop, CAST(:content AS jsonb), :cb, :ca, :ua
                     )
                     ON CONFLICT (workspace_id, project_id, id) DO UPDATE SET
-                        branch_id = EXCLUDED.branch_id,
                         anchor_query = EXCLUDED.anchor_query,
                         era_genre_brief = EXCLUDED.era_genre_brief,
                         parallelism_mode = EXCLUDED.parallelism_mode,
@@ -84,10 +104,11 @@ class PostgresWorldResearchStore:
             )
 
     def _row_to_dossier(self, r: Any) -> WorldResearchDossier:
+        did = str(r[2])
         return WorldResearchDossier(
             workspace_id=str(r[0]),
             project_id=str(r[1]),
-            id=str(r[2]),
+            id=did,
             branch_id=str(r[3]) if r[3] is not None else None,
             anchor_query=str(r[4]),
             era_genre_brief=str(r[5] or ""),
@@ -97,7 +118,7 @@ class PostgresWorldResearchStore:
             drill_down_entity_id=str(r[9]) if r[9] is not None else None,
             job_id=str(r[10]) if r[10] is not None else None,
             proposal_id=str(r[11]) if r[11] is not None else None,
-            content=_decode_content(r[12]),
+            content=_decode_content(r[12], dossier_id=did),
             created_by=str(r[13]) if r[13] is not None else None,
             created_at=r[14],
             updated_at=r[15],
@@ -110,10 +131,7 @@ class PostgresWorldResearchStore:
             r = (
                 await session.execute(
                     text(
-                        "SELECT workspace_id, project_id, id, branch_id, anchor_query, era_genre_brief, "
-                        "parallelism_mode, effort, status, drill_down_entity_id, job_id, proposal_id, "
-                        "content, created_by, created_at, updated_at "
-                        "FROM world_research_dossiers "
+                        f"SELECT {_DOSSIER_COLS} FROM world_research_dossiers "
                         "WHERE workspace_id = :w AND project_id = :p AND id = :id"
                     ),
                     {"w": workspace_id, "p": project_id, "id": dossier_id},
@@ -135,10 +153,7 @@ class PostgresWorldResearchStore:
                 rows = (
                     await session.execute(
                         text(
-                            "SELECT workspace_id, project_id, id, branch_id, anchor_query, era_genre_brief, "
-                            "parallelism_mode, effort, status, drill_down_entity_id, job_id, proposal_id, "
-                            "content, created_by, created_at, updated_at "
-                            "FROM world_research_dossiers "
+                            f"SELECT {_DOSSIER_COLS} FROM world_research_dossiers "
                             "WHERE workspace_id = :w AND project_id = :p "
                             "ORDER BY updated_at DESC, id DESC LIMIT :limit"
                         ),
@@ -149,10 +164,7 @@ class PostgresWorldResearchStore:
                 rows = (
                     await session.execute(
                         text(
-                            "SELECT workspace_id, project_id, id, branch_id, anchor_query, era_genre_brief, "
-                            "parallelism_mode, effort, status, drill_down_entity_id, job_id, proposal_id, "
-                            "content, created_by, created_at, updated_at "
-                            "FROM world_research_dossiers "
+                            f"SELECT {_DOSSIER_COLS} FROM world_research_dossiers "
                             "WHERE workspace_id = :w AND project_id = :p AND branch_id IS NULL "
                             "ORDER BY updated_at DESC, id DESC LIMIT :limit"
                         ),
@@ -163,10 +175,7 @@ class PostgresWorldResearchStore:
                 rows = (
                     await session.execute(
                         text(
-                            "SELECT workspace_id, project_id, id, branch_id, anchor_query, era_genre_brief, "
-                            "parallelism_mode, effort, status, drill_down_entity_id, job_id, proposal_id, "
-                            "content, created_by, created_at, updated_at "
-                            "FROM world_research_dossiers "
+                            f"SELECT {_DOSSIER_COLS} FROM world_research_dossiers "
                             "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b "
                             "ORDER BY updated_at DESC, id DESC LIMIT :limit"
                         ),
@@ -193,55 +202,65 @@ class PostgresWorldResearchStore:
             )
         return bool(res.rowcount)
 
+    @staticmethod
+    def _mapping_params(mapping: WorldParallelMapping) -> dict[str, Any]:
+        return {
+            "w": mapping.workspace_id,
+            "p": mapping.project_id,
+            "id": mapping.id,
+            "b": mapping.branch_id,
+            "did": mapping.dossier_id,
+            "eid": mapping.canon_entity_id,
+            "fname": mapping.fictional_name,
+            "rname": mapping.real_world_name,
+            "rkind": mapping.real_world_kind,
+            "osm": mapping.osm_id,
+            "wd": mapping.wikidata_id,
+            "lat": mapping.lat,
+            "lon": mapping.lon,
+            "nx": mapping.norm_x,
+            "ny": mapping.norm_y,
+            "notes": mapping.adaptation_notes,
+            "ca": mapping.created_at,
+            "ua": mapping.updated_at,
+        }
+
+    _UPSERT_MAPPING_SQL = text(
+        """
+        INSERT INTO world_parallel_mappings (
+            workspace_id, project_id, id, branch_id, dossier_id, canon_entity_id,
+            fictional_name, real_world_name, real_world_kind, osm_id, wikidata_id,
+            lat, lon, norm_x, norm_y, adaptation_notes, created_at, updated_at
+        ) VALUES (
+            :w, :p, :id, :b, :did, :eid,
+            :fname, :rname, :rkind, :osm, :wd,
+            :lat, :lon, :nx, :ny, :notes, :ca, :ua
+        )
+        ON CONFLICT (workspace_id, project_id, id) DO UPDATE SET
+            fictional_name = EXCLUDED.fictional_name,
+            real_world_name = EXCLUDED.real_world_name,
+            real_world_kind = EXCLUDED.real_world_kind,
+            osm_id = EXCLUDED.osm_id,
+            wikidata_id = EXCLUDED.wikidata_id,
+            lat = EXCLUDED.lat,
+            lon = EXCLUDED.lon,
+            norm_x = EXCLUDED.norm_x,
+            norm_y = EXCLUDED.norm_y,
+            adaptation_notes = EXCLUDED.adaptation_notes,
+            updated_at = EXCLUDED.updated_at
+        """
+    )
+
     async def save_mapping(self, mapping: WorldParallelMapping) -> None:
         async with session_scope(self._factory) as session:
-            await session.execute(
-                text(
-                    """
-                    INSERT INTO world_parallel_mappings (
-                        workspace_id, project_id, id, branch_id, dossier_id, canon_entity_id,
-                        fictional_name, real_world_name, real_world_kind, osm_id, wikidata_id,
-                        lat, lon, norm_x, norm_y, adaptation_notes, created_at, updated_at
-                    ) VALUES (
-                        :w, :p, :id, :b, :did, :eid,
-                        :fname, :rname, :rkind, :osm, :wd,
-                        :lat, :lon, :nx, :ny, :notes, :ca, :ua
-                    )
-                    ON CONFLICT (workspace_id, project_id, id) DO UPDATE SET
-                        fictional_name = EXCLUDED.fictional_name,
-                        real_world_name = EXCLUDED.real_world_name,
-                        real_world_kind = EXCLUDED.real_world_kind,
-                        osm_id = EXCLUDED.osm_id,
-                        wikidata_id = EXCLUDED.wikidata_id,
-                        lat = EXCLUDED.lat,
-                        lon = EXCLUDED.lon,
-                        norm_x = EXCLUDED.norm_x,
-                        norm_y = EXCLUDED.norm_y,
-                        adaptation_notes = EXCLUDED.adaptation_notes,
-                        updated_at = EXCLUDED.updated_at
-                    """
-                ),
-                {
-                    "w": mapping.workspace_id,
-                    "p": mapping.project_id,
-                    "id": mapping.id,
-                    "b": mapping.branch_id,
-                    "did": mapping.dossier_id,
-                    "eid": mapping.canon_entity_id,
-                    "fname": mapping.fictional_name,
-                    "rname": mapping.real_world_name,
-                    "rkind": mapping.real_world_kind,
-                    "osm": mapping.osm_id,
-                    "wd": mapping.wikidata_id,
-                    "lat": mapping.lat,
-                    "lon": mapping.lon,
-                    "nx": mapping.norm_x,
-                    "ny": mapping.norm_y,
-                    "notes": mapping.adaptation_notes,
-                    "ca": mapping.created_at,
-                    "ua": mapping.updated_at,
-                },
-            )
+            await session.execute(self._UPSERT_MAPPING_SQL, self._mapping_params(mapping))
+
+    async def save_mappings(self, mappings: Sequence[WorldParallelMapping]) -> None:
+        if not mappings:
+            return
+        async with session_scope(self._factory) as session:
+            for mapping in mappings:
+                await session.execute(self._UPSERT_MAPPING_SQL, self._mapping_params(mapping))
 
     def _row_to_mapping(self, r: Any) -> WorldParallelMapping:
         return WorldParallelMapping(
@@ -286,11 +305,8 @@ class PostgresWorldResearchStore:
             clauses.append("dossier_id = :did")
             params["did"] = dossier_id
         sql = (
-            "SELECT workspace_id, project_id, id, branch_id, dossier_id, canon_entity_id, "
-            "fictional_name, real_world_name, real_world_kind, osm_id, wikidata_id, "
-            "lat, lon, norm_x, norm_y, adaptation_notes, created_at, updated_at "
-            f"FROM world_parallel_mappings WHERE {' AND '.join(clauses)} "
-            "ORDER BY created_at ASC, id ASC"
+            f"SELECT {_MAPPING_COLS} FROM world_parallel_mappings "
+            f"WHERE {' AND '.join(clauses)} ORDER BY created_at ASC, id ASC"
         )
         async with session_scope(self._factory) as session:
             rows = (await session.execute(text(sql), params)).fetchall()
@@ -304,11 +320,32 @@ class PostgresWorldResearchStore:
         *,
         branch_id: str | None = None,
     ) -> WorldParallelMapping | None:
-        items = await self.list_mappings(workspace_id, project_id, branch_id=branch_id)
-        for m in reversed(items):
-            if m.canon_entity_id == canon_entity_id:
-                return m
-        return None
+        """Indexed entity lookup on active branch with main-branch fallback for inherited entities."""
+        async with session_scope(self._factory) as session:
+            row = (
+                await session.execute(
+                    text(
+                        f"SELECT {_MAPPING_COLS} FROM world_parallel_mappings "
+                        "WHERE workspace_id = :w AND project_id = :p "
+                        "AND canon_entity_id = :eid AND branch_id IS NOT DISTINCT FROM :b "
+                        "ORDER BY created_at DESC, id DESC LIMIT 1"
+                    ),
+                    {"w": workspace_id, "p": project_id, "eid": canon_entity_id, "b": branch_id},
+                )
+            ).fetchone()
+            if row is None and branch_id is not None:
+                row = (
+                    await session.execute(
+                        text(
+                            f"SELECT {_MAPPING_COLS} FROM world_parallel_mappings "
+                            "WHERE workspace_id = :w AND project_id = :p "
+                            "AND canon_entity_id = :eid AND branch_id IS NULL "
+                            "ORDER BY created_at DESC, id DESC LIMIT 1"
+                        ),
+                        {"w": workspace_id, "p": project_id, "eid": canon_entity_id},
+                    )
+                ).fetchone()
+        return self._row_to_mapping(row) if row is not None else None
 
 
 class InMemoryWorldResearchStore:
@@ -316,13 +353,23 @@ class InMemoryWorldResearchStore:
         self._dossiers: dict[tuple[str, str, str], WorldResearchDossier] = {}
         self._mappings: dict[tuple[str, str, str], WorldParallelMapping] = {}
 
+    @staticmethod
+    def _clone_dossier(d: WorldResearchDossier) -> WorldResearchDossier:
+        return replace(d, content=d.content.model_copy(deep=True))
+
     async def save_dossier(self, dossier: WorldResearchDossier) -> None:
-        self._dossiers[(dossier.workspace_id, dossier.project_id, dossier.id)] = dossier
+        key = (dossier.workspace_id, dossier.project_id, dossier.id)
+        existing = self._dossiers.get(key)
+        cloned = self._clone_dossier(dossier)
+        if existing is not None:
+            cloned = replace(cloned, branch_id=existing.branch_id, created_at=existing.created_at)
+        self._dossiers[key] = cloned
 
     async def get_dossier(
         self, workspace_id: str, project_id: str, dossier_id: str
     ) -> WorldResearchDossier | None:
-        return self._dossiers.get((workspace_id, project_id, dossier_id))
+        found = self._dossiers.get((workspace_id, project_id, dossier_id))
+        return self._clone_dossier(found) if found is not None else None
 
     async def list_dossiers(
         self,
@@ -334,7 +381,7 @@ class InMemoryWorldResearchStore:
         limit: int = 50,
     ) -> list[WorldResearchDossier]:
         items = [
-            d
+            self._clone_dossier(d)
             for (w, p, _), d in self._dossiers.items()
             if w == workspace_id and p == project_id and (all_branches or d.branch_id == branch_id)
         ]
@@ -351,7 +398,22 @@ class InMemoryWorldResearchStore:
         return self._dossiers.pop((workspace_id, project_id, dossier_id), None) is not None
 
     async def save_mapping(self, mapping: WorldParallelMapping) -> None:
-        self._mappings[(mapping.workspace_id, mapping.project_id, mapping.id)] = mapping
+        key = (mapping.workspace_id, mapping.project_id, mapping.id)
+        existing = self._mappings.get(key)
+        if existing is not None:
+            self._mappings[key] = replace(
+                mapping,
+                branch_id=existing.branch_id,
+                dossier_id=existing.dossier_id,
+                canon_entity_id=existing.canon_entity_id,
+                created_at=existing.created_at,
+            )
+        else:
+            self._mappings[key] = mapping
+
+    async def save_mappings(self, mappings: Sequence[WorldParallelMapping]) -> None:
+        for mapping in mappings:
+            await self.save_mapping(mapping)
 
     async def list_mappings(
         self,
@@ -385,6 +447,11 @@ class InMemoryWorldResearchStore:
         for m in reversed(items):
             if m.canon_entity_id == canon_entity_id:
                 return m
+        if branch_id is not None:
+            main_items = await self.list_mappings(workspace_id, project_id, branch_id=None)
+            for m in reversed(main_items):
+                if m.canon_entity_id == canon_entity_id:
+                    return m
         return None
 
 

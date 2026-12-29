@@ -69,6 +69,11 @@ describe('ManuscriptPage', () => {
     expect(await screen.findByText(/Pre-flight check:/)).toBeInTheDocument()
     expect(screen.getByLabelText('Export format')).toBeInTheDocument()
 
+    await user.type(screen.getByLabelText('Epigraph (optional)'), 'All tides return to stone.')
+    expect(
+      await screen.findByText('All tides return to stone.', { selector: 'blockquote' }),
+    ).toBeInTheDocument()
+
     await expectAccessible(container)
   })
 })

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_container
@@ -37,6 +37,7 @@ from backend.services.character_voice_service import (
     MAX_AUDITION_SITUATION_CHARS,
     CharacterVoiceService,
     HarvestedLine,
+    SimpleEstimate,
 )
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["character-voices"])
@@ -102,8 +103,8 @@ class VoiceBundleModel(BaseModel):
 class SaveVoiceProfileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     speech_rules: SpeechRulesModel
-    applies_from: float | None = None
-    applies_until: float | None = None
+    applies_from: float | None = Field(default=None, allow_inf_nan=False)
+    applies_until: float | None = Field(default=None, allow_inf_nan=False)
     profile_id: str | None = Field(default=None, max_length=120)
 
 
@@ -147,7 +148,9 @@ class HarvestResponse(BaseModel):
 
 class AuditionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    registers: list[str] = Field(default_factory=list, max_length=6)
+    registers: list[Annotated[str, StringConstraints(max_length=MAX_REGISTER_TAG_CHARS)]] = Field(
+        default_factory=list, max_length=6
+    )
     situation: str = Field(default="", max_length=MAX_AUDITION_SITUATION_CHARS)
     partner_entity_id: str | None = Field(default=None, max_length=120)
 
@@ -163,7 +166,10 @@ class SceneBeatModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(default="", max_length=80)
     text: str = Field(min_length=1, max_length=MAX_BEAT_TEXT_CHARS)
-    speaker_registers: dict[str, str] = Field(default_factory=dict)
+    speaker_registers: dict[
+        Annotated[str, StringConstraints(max_length=120)],
+        Annotated[str, StringConstraints(max_length=MAX_REGISTER_TAG_CHARS)],
+    ] = Field(default_factory=dict, max_length=12)
     status: BeatStatus = BeatStatus.PLANNED
 
 
@@ -280,13 +286,13 @@ def _sheet_model(sheet: SceneBeatSheet) -> SceneBeatSheetModel:
     )
 
 
-def _estimate_model(est: object) -> EstimateModel:
-    sending = getattr(est, "sending", None)
+def _estimate_model(est: SimpleEstimate) -> EstimateModel:
+    sending = est.sending
     return EstimateModel(
-        prompt_tokens=getattr(est, "prompt_tokens", 0),
-        completion_tokens=getattr(est, "completion_tokens", 0),
-        total_tokens=getattr(est, "total", 0),
-        context_words=getattr(est, "context_words", 0),
+        prompt_tokens=est.prompt_tokens,
+        completion_tokens=est.completion_tokens,
+        total_tokens=est.total,
+        context_words=est.context_words,
         sending=SendingModel(**sending.as_dict()) if sending is not None else None,
     )
 
@@ -598,4 +604,4 @@ async def polish_scene_voices(
     )
 
 
-__all__ = ["Literal", "router"]
+__all__ = ["router"]

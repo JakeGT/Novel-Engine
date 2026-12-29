@@ -1,6 +1,6 @@
 # Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
 id: dialogue-voice-polish-patches
-version: 1
+version: 2
 
 ##### case: surgical patches
 
@@ -69,7 +69,7 @@ Propose surgical dialogue polish patches now.
       "type": "object"
     }
   },
-  "description": "Structured output for dialogue-voice-polish-patches/1.",
+  "description": "Structured output for dialogue-voice-polish-patches.",
   "properties": {
     "patches": {
       "description": "Up to 10 surgical dialogue replacements where speech drifts from a character's voice profile",

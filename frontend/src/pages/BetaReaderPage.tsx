@@ -1,8 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type BetaLens } from '../api/client'
-import { Badge, Button, EmptyState, ErrorNotice, Field, Loading } from '../components/ui'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorNotice,
+  Field,
+  Loading,
+  ReadOnlyNotice,
+} from '../components/ui'
+import { newRequestKey } from '../lib/studio'
+import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 const LENS_OPTIONS: { value: BetaLens; label: string; help: string }[] = [
@@ -28,18 +38,66 @@ const LENS_OPTIONS: { value: BetaLens; label: string; help: string }[] = [
   },
 ]
 
+const LENS_LABEL: Record<string, string> = Object.fromEntries(
+  LENS_OPTIONS.map((opt) => [opt.value, opt.label]),
+)
+
+const STATUS_LABEL: Record<string, string> = {
+  queued: 'Queued',
+  running: 'Reading',
+  completed: 'Finished',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+}
+
 interface TakeawayEntry {
   fact_or_reveal: string
-  scene_number?: number | null
+  scene_number: number | null
   explanation: string
 }
 
 interface TakeawayShape {
-  missed_reveals?: TakeawayEntry[]
-  telegraphed_twists?: TakeawayEntry[]
-  landed_reveals?: TakeawayEntry[]
-  unintended_confusions?: string[]
-  overall_verdict?: string
+  missed_reveals: TakeawayEntry[]
+  telegraphed_twists: TakeawayEntry[]
+  landed_reveals: TakeawayEntry[]
+  unintended_confusions: string[]
+  overall_verdict: string
+}
+
+function asEntries(value: unknown): TakeawayEntry[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => ({
+      fact_or_reveal: typeof item.fact_or_reveal === 'string' ? item.fact_or_reveal : '',
+      scene_number: typeof item.scene_number === 'number' ? item.scene_number : null,
+      explanation: typeof item.explanation === 'string' ? item.explanation : '',
+    }))
+    .filter((entry) => entry.fact_or_reveal || entry.explanation)
+}
+
+function asStrings(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+}
+
+function parseTakeaway(raw: unknown): TakeawayShape | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const parsed: TakeawayShape = {
+    missed_reveals: asEntries(obj.missed_reveals),
+    telegraphed_twists: asEntries(obj.telegraphed_twists),
+    landed_reveals: asEntries(obj.landed_reveals),
+    unintended_confusions: asStrings(obj.unintended_confusions),
+    overall_verdict: typeof obj.overall_verdict === 'string' ? obj.overall_verdict : '',
+  }
+  const hasAnything =
+    parsed.overall_verdict.length > 0 ||
+    parsed.missed_reveals.length > 0 ||
+    parsed.telegraphed_twists.length > 0 ||
+    parsed.landed_reveals.length > 0 ||
+    parsed.unintended_confusions.length > 0
+  return hasAnything ? parsed : null
 }
 
 /**
@@ -52,6 +110,7 @@ export function BetaReaderPage() {
   const client = useQueryClient()
   const base = `/projects/${scope.projectId}`
 
+  const requestKeyRef = useRef<string>(newRequestKey())
   const [scopeKind, setScopeKind] = useState<'whole' | 'arc' | 'beat' | 'range'>('whole')
   const [scopeId, setScopeId] = useState('')
   const [startScene, setStartScene] = useState('1')
@@ -68,6 +127,7 @@ export function BetaReaderPage() {
     queryKey: scopedKey(scope, 'beta-reader-runs'),
     queryFn: () => api.listBetaReaderRuns(scope),
     refetchInterval: (query) => {
+      if (query.state.status === 'error') return false
       const active = (query.state.data?.items ?? []).some(
         (r) => r.status === 'queued' || r.status === 'running',
       )
@@ -76,13 +136,14 @@ export function BetaReaderPage() {
   })
 
   const runs = runsQuery.data?.items ?? []
-  const activeRunId = selectedRunId ?? runs[0]?.id ?? null
+  const activeRunId = runs.find((r) => r.id === selectedRunId)?.id ?? runs[0]?.id ?? null
 
   const detailQuery = useQuery({
     queryKey: scopedKey(scope, 'beta-reader-run', activeRunId ?? ''),
     queryFn: () => api.getBetaReaderRun(scope, activeRunId as string),
     enabled: Boolean(activeRunId),
     refetchInterval: (query) => {
+      if (query.state.status === 'error') return false
       const st = query.state.data?.run.status
       return st === 'queued' || st === 'running' ? 3_000 : false
     },
@@ -92,11 +153,15 @@ export function BetaReaderPage() {
     (item) => item.kind === (scopeKind === 'arc' ? 'arc' : 'beat'),
   )
 
+  const startNum = Math.max(1, Number(startScene) || 1)
+  const endNum = Math.max(1, Number(endScene) || 1)
+  const rangeInvalid = scopeKind === 'range' && startNum > endNum
+
   const buildPayload = () => ({
     scope_kind: scopeKind,
     scope_id: scopeKind === 'arc' || scopeKind === 'beat' ? scopeId || parts[0]?.id || null : null,
-    start_scene: scopeKind === 'range' ? Math.max(1, Number(startScene) || 1) : null,
-    end_scene: scopeKind === 'range' ? Math.max(1, Number(endScene) || 1) : null,
+    start_scene: scopeKind === 'range' ? startNum : null,
+    end_scene: scopeKind === 'range' ? endNum : null,
     lens,
     custom_lens: customLens.trim(),
   })
@@ -106,15 +171,30 @@ export function BetaReaderPage() {
   })
 
   const startRun = useMutation({
-    mutationFn: () => api.startBetaReaderRun(scope, buildPayload()),
+    mutationFn: () => api.startBetaReaderRun(scope, buildPayload(), requestKeyRef.current),
     onSuccess: (res) => {
+      requestKeyRef.current = newRequestKey()
       setSelectedRunId(res.run.id)
       void client.invalidateQueries({ queryKey: scopedKey(scope, 'beta-reader-runs') })
     },
   })
 
+  const cancelRun = useMutation({
+    mutationFn: (jobId: string) => api.cancelJob(scope, jobId),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: scopedKey(scope, 'beta-reader-runs') })
+      if (activeRunId) {
+        void client.invalidateQueries({
+          queryKey: scopedKey(scope, 'beta-reader-run', activeRunId),
+        })
+      }
+    },
+  })
+
   const detail = detailQuery.data
-  const takeaway = (detail?.run.takeaway_report ?? null) as TakeawayShape | null
+  const takeaway = parseTakeaway(detail?.run.takeaway_report)
+  const activeIsRunning =
+    detail?.run.status === 'queued' || detail?.run.status === 'running'
 
   return (
     <div className="stack">
@@ -128,10 +208,18 @@ export function BetaReaderPage() {
         </div>
       </header>
 
-      {canWrite && (
+      <ErrorNotice error={outlineQuery.error} prefix="Could not load story plan" />
+      <ErrorNotice error={runsQuery.error} prefix="Could not load beta readings" />
+      <ErrorNotice error={detailQuery.error} prefix="Could not load reading details" />
+
+      {!canWrite ? (
+        <section className="card">
+          <ReadOnlyNotice canWrite={canWrite} />
+        </section>
+      ) : (
         <section className="card stack tight" aria-labelledby="launch-beta-heading">
           <h2 id="launch-beta-heading">Start a spoiler-free reading pass</h2>
-          <div className="two-col">
+          <div className="grid-2">
             <Field label="What to read">
               {(props) => (
                 <select
@@ -189,29 +277,36 @@ export function BetaReaderPage() {
           )}
 
           {scopeKind === 'range' && (
-            <div className="two-col">
-              <Field label="Start scene">
-                {(props) => (
-                  <input
-                    {...props}
-                    type="number"
-                    min={1}
-                    value={startScene}
-                    onChange={(e) => setStartScene(e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="End scene">
-                {(props) => (
-                  <input
-                    {...props}
-                    type="number"
-                    min={1}
-                    value={endScene}
-                    onChange={(e) => setEndScene(e.target.value)}
-                  />
-                )}
-              </Field>
+            <div className="stack tight">
+              <div className="grid-2">
+                <Field label="Start scene">
+                  {(props) => (
+                    <input
+                      {...props}
+                      type="number"
+                      min={1}
+                      value={startScene}
+                      onChange={(e) => setStartScene(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="End scene">
+                  {(props) => (
+                    <input
+                      {...props}
+                      type="number"
+                      min={1}
+                      value={endScene}
+                      onChange={(e) => setEndScene(e.target.value)}
+                    />
+                  )}
+                </Field>
+              </div>
+              {rangeInvalid && (
+                <p className="error-text" role="alert">
+                  Start scene must be less than or equal to end scene.
+                </p>
+              )}
             </div>
           )}
 
@@ -233,7 +328,7 @@ export function BetaReaderPage() {
             <Button
               size="sm"
               variant="ghost"
-              disabled={estimate.isPending}
+              disabled={estimate.isPending || rangeInvalid}
               onClick={() => estimate.mutate()}
             >
               {estimate.isPending ? 'Estimating…' : 'Estimate tokens'}
@@ -242,7 +337,7 @@ export function BetaReaderPage() {
               size="sm"
               variant="primary"
               icon="spark"
-              disabled={startRun.isPending}
+              disabled={startRun.isPending || rangeInvalid}
               onClick={() => startRun.mutate()}
             >
               {startRun.isPending ? 'Starting…' : 'Run beta reader'}
@@ -250,7 +345,7 @@ export function BetaReaderPage() {
           </div>
           {estimate.data && (
             <p className="notice plain" role="status">
-              Will read {estimate.data.written_scenes} written scenes (
+              Will read {plural(estimate.data.written_scenes, 'written scene')} (
               {estimate.data.words.toLocaleString()} words, ~
               {estimate.data.total_tokens.toLocaleString()} tokens).
             </p>
@@ -271,15 +366,17 @@ export function BetaReaderPage() {
         <div className="stack">
           <section className="card stack tight" aria-labelledby="beta-history-heading">
             <h2 id="beta-history-heading">Saved readings</h2>
-            <div className="actions" style={{ flexWrap: 'wrap' }}>
+            <div className="actions" role="group" aria-label="Choose a saved reading">
               {runs.map((r) => (
                 <Button
                   key={r.id}
                   size="sm"
                   variant={r.id === activeRunId ? 'primary' : 'ghost'}
+                  aria-pressed={r.id === activeRunId}
                   onClick={() => setSelectedRunId(r.id)}
                 >
-                  {r.lens.replace('_', ' ')} · {r.scenes_completed}/{r.scene_count} scenes ({r.status})
+                  {LENS_LABEL[r.lens] ?? r.lens} · {r.scenes_completed}/
+                  {plural(r.scene_count, 'scene')} ({STATUS_LABEL[r.status] ?? r.status})
                 </Button>
               ))}
             </div>
@@ -288,30 +385,44 @@ export function BetaReaderPage() {
           {detail && (
             <div className="stack">
               <section className="card stack tight" aria-labelledby="beta-summary-heading">
-                <div className="row between">
+                <div className="row spread">
                   <h2 id="beta-summary-heading">Reading verdict &amp; reveal check</h2>
-                  <Badge
-                    tone={
-                      detail.run.status === 'completed'
-                        ? 'ok'
-                        : detail.run.status === 'failed'
-                          ? 'warn'
-                          : 'neutral'
-                    }
-                  >
-                    {detail.run.status} ({detail.run.scenes_completed}/{detail.run.scene_count})
-                  </Badge>
+                  <div className="actions">
+                    <Badge
+                      tone={
+                        detail.run.status === 'completed'
+                          ? 'ok'
+                          : detail.run.status === 'failed'
+                            ? 'warn'
+                            : 'neutral'
+                      }
+                    >
+                      {STATUS_LABEL[detail.run.status] ?? detail.run.status} (
+                      {detail.run.scenes_completed}/{detail.run.scene_count})
+                    </Badge>
+                    {canWrite && activeIsRunning && detail.run.job_id && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={cancelRun.isPending}
+                        onClick={() => cancelRun.mutate(detail.run.job_id as string)}
+                      >
+                        {cancelRun.isPending ? 'Stopping…' : 'Stop reading'}
+                      </Button>
+                    )}
+                  </div>
                 </div>
+                <ErrorNotice error={cancelRun.error} prefix="Could not stop reading" />
 
                 {takeaway ? (
                   <div className="stack tight">
                     {takeaway.overall_verdict && <p>{takeaway.overall_verdict}</p>}
 
-                    {(takeaway.missed_reveals?.length ?? 0) > 0 && (
+                    {takeaway.missed_reveals.length > 0 && (
                       <div className="card quiet stack tight">
                         <h3 className="small">Missed reveals</h3>
-                        <ul>
-                          {takeaway.missed_reveals?.map((item, i) => (
+                        <ul className="stack tight">
+                          {takeaway.missed_reveals.map((item, i) => (
                             <li key={i}>
                               <strong>{item.fact_or_reveal}</strong>
                               {item.scene_number ? ` (Scene ${item.scene_number})` : ''}:{' '}
@@ -322,11 +433,11 @@ export function BetaReaderPage() {
                       </div>
                     )}
 
-                    {(takeaway.telegraphed_twists?.length ?? 0) > 0 && (
+                    {takeaway.telegraphed_twists.length > 0 && (
                       <div className="card quiet stack tight">
                         <h3 className="small">Telegraphed twists (guessed early)</h3>
-                        <ul>
-                          {takeaway.telegraphed_twists?.map((item, i) => (
+                        <ul className="stack tight">
+                          {takeaway.telegraphed_twists.map((item, i) => (
                             <li key={i}>
                               <strong>{item.fact_or_reveal}</strong>
                               {item.scene_number ? ` (Scene ${item.scene_number})` : ''}:{' '}
@@ -337,11 +448,11 @@ export function BetaReaderPage() {
                       </div>
                     )}
 
-                    {(takeaway.landed_reveals?.length ?? 0) > 0 && (
+                    {takeaway.landed_reveals.length > 0 && (
                       <div className="card quiet stack tight">
                         <h3 className="small">Landed reveals</h3>
-                        <ul>
-                          {takeaway.landed_reveals?.map((item, i) => (
+                        <ul className="stack tight">
+                          {takeaway.landed_reveals.map((item, i) => (
                             <li key={i}>
                               <strong>{item.fact_or_reveal}</strong>: {item.explanation}
                             </li>
@@ -349,10 +460,21 @@ export function BetaReaderPage() {
                         </ul>
                       </div>
                     )}
+
+                    {takeaway.unintended_confusions.length > 0 && (
+                      <div className="card quiet stack tight">
+                        <h3 className="small">Unintended confusions</h3>
+                        <ul className="stack tight">
+                          {takeaway.unintended_confusions.map((line, i) => (
+                            <li key={i}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="muted small">
-                    {detail.run.status === 'running' || detail.run.status === 'queued'
+                    {activeIsRunning
                       ? 'Reading scenes in order… the reveal comparison appears once every scene finishes.'
                       : 'No takeaway comparison recorded for this reading.'}
                   </p>
@@ -367,7 +489,7 @@ export function BetaReaderPage() {
                   <div className="stack tight">
                     {(detail.notes ?? []).map((note) => (
                       <article key={note.id} className="card quiet stack tight">
-                        <div className="row between">
+                        <div className="row spread">
                           <div>
                             <strong>
                               Scene {note.scene_number}: {note.scene_title}
@@ -378,24 +500,27 @@ export function BetaReaderPage() {
                             Open in Studio
                           </Link>
                         </div>
-                        <p style={{ margin: 0 }}>{note.summary_reaction}</p>
+                        <p>{note.summary_reaction}</p>
                         {note.emotional_arc && (
-                          <p className="muted small" style={{ margin: 0 }}>
-                            Emotional beat: {note.emotional_arc}
+                          <p className="muted small">Emotional beat: {note.emotional_arc}</p>
+                        )}
+                        {(note.highlights?.length ?? 0) > 0 && (
+                          <p className="small">
+                            <strong>Highlights:</strong> {note.highlights?.join(' · ')}
                           </p>
                         )}
                         {(note.questions_raised?.length ?? 0) > 0 && (
-                          <p className="small" style={{ margin: 0 }}>
+                          <p className="small">
                             <strong>Questions:</strong> {note.questions_raised?.join(' · ')}
                           </p>
                         )}
                         {(note.predictions?.length ?? 0) > 0 && (
-                          <p className="small" style={{ margin: 0 }}>
+                          <p className="small">
                             <strong>Predictions:</strong> {note.predictions?.join(' · ')}
                           </p>
                         )}
                         {(note.confusion_points?.length ?? 0) > 0 && (
-                          <p className="small" style={{ margin: 0 }}>
+                          <p className="small">
                             <strong>Confusions:</strong> {note.confusion_points?.join(' · ')}
                           </p>
                         )}

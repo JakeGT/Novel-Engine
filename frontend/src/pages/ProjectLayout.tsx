@@ -460,6 +460,11 @@ export function ProjectLayout() {
                 Timeline
               </NavItem>
             )}
+            {menu.shown('worldresearch') && (
+              <NavItem to={`${base}/world-research`} icon="pin">
+                World research
+              </NavItem>
+            )}
             {menu.shown('whatifs') && (
               <NavItem to={`${base}/what-ifs`} icon="branch">
                 What-ifs
@@ -659,7 +664,10 @@ export function ProjectLayout() {
           )}
           <PageError home={base}>
             <Suspense fallback={<Loading>Loading…</Loading>}>
-              <Outlet context={context} />
+              <Outlet
+                key={`${scope.workspaceId ?? 'local'}:${projectId}:${whatIf?.id ?? 'main'}`}
+                context={context}
+              />
             </Suspense>
           </PageError>
         </main>

@@ -87,6 +87,10 @@ describe('Wave 3B author workflow pages', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Edit inbox' })).toBeInTheDocument()
     expect(await screen.findByText('[TK: check brass lock]')).toBeInTheDocument()
     expect(screen.getByText('Plant the cellar key earlier.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Jump to passage' })).toHaveAttribute(
+      'href',
+      '/projects/prj_1/plan/pln_1/write?at=10-30',
+    )
 
     await user.click(screen.getByRole('button', { name: 'Resolve' }))
     expect(api.find('POST', '/comments/cmt_1/resolve')).toHaveLength(1)

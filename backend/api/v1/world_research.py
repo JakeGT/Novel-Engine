@@ -8,8 +8,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import get_project_scope, require_project_scope
+from backend.api.auth import (
+    get_project_scope,
+    require_project_read_csrf,
+    require_project_scope,
+)
 from backend.api.dependencies import get_container
+from backend.api.v1.assistant_settings import confirmed_tokens
+from backend.api.v1.studio import SendingModel
 from backend.container import Container
 from backend.domain.identity import AccessScope
 from backend.domain.visuals import ThemeId
@@ -19,6 +25,7 @@ from backend.domain.world_research import (
     AnachronismIssue,
     ParallelismMode,
     ResearchEffort,
+    TravelMode,
     WorldDossierContent,
     WorldParallelMapping,
     WorldResearchDossier,
@@ -68,6 +75,7 @@ class EstimateDossierModel(BaseModel):
     completion_tokens: int
     total_tokens: int
     notices: list[str] = Field(default_factory=list)
+    sending: SendingModel | None = None
 
 
 class StartDossierRequest(BaseModel):
@@ -79,11 +87,11 @@ class StartDossierRequest(BaseModel):
     effort: ResearchEffort = ResearchEffort.QUICK
     drill_down_entity_id: str | None = Field(default=None, max_length=120)
     focus: str = Field(default="", max_length=140)
-    travel_mode: str = Field(default="walking", max_length=30)
+    travel_mode: TravelMode = "walking"
     manual_excerpts: list[ManualExcerptInput] = Field(
         default_factory=list, max_length=MAX_MANUAL_EXCERPTS
     )
-    confirmed_tokens: int | None = Field(default=None, ge=0)
+    confirmed_tokens: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
 class UpdateDossierRequest(BaseModel):
@@ -236,7 +244,7 @@ def _mapping_model(m: WorldParallelMapping) -> ParallelMappingModel:
 async def estimate_world_research(
     project_id: str,
     body: EstimateDossierRequest,
-    scope: AccessScope = Depends(get_project_scope),
+    scope: AccessScope = Depends(require_project_read_csrf),
     service: WorldResearchService = Depends(_service),
 ) -> EstimateDossierModel:
     est = await service.estimate(
@@ -262,6 +270,7 @@ async def estimate_world_research(
         completion_tokens=est.completion_tokens,
         total_tokens=est.total,
         notices=list(est.notices),
+        sending=SendingModel(**est.sending.as_dict()) if est.sending is not None else None,
     )
 
 
@@ -269,10 +278,12 @@ async def estimate_world_research(
 async def start_world_dossier(
     project_id: str,
     body: StartDossierRequest,
-    idempotency_key: str = Header(default="", alias="Idempotency-Key"),
+    idempotency_key: str = Header(default="", alias="Idempotency-Key", max_length=200),
+    confirmed_header: int | None = Depends(confirmed_tokens),
     scope: AccessScope = Depends(require_project_scope),
     service: WorldResearchService = Depends(_service),
 ) -> StartDossierResponse:
+    confirmed = confirmed_header if confirmed_header is not None else body.confirmed_tokens
     dossier, job = await service.start_dossier(
         scope,
         scope.workspace_id or "",
@@ -285,7 +296,7 @@ async def start_world_dossier(
         focus=body.focus,
         travel_mode=body.travel_mode,
         manual_excerpts=[e.model_dump() for e in body.manual_excerpts],
-        confirmed_tokens=body.confirmed_tokens,
+        confirmed_tokens=confirmed,
         idempotency_key=idempotency_key,
     )
     return StartDossierResponse(dossier=_dossier_model(dossier), job_id=job.id)
@@ -403,6 +414,7 @@ async def check_world_anachronisms(
     project_id: str,
     dossier_id: str,
     body: CheckAnachronismsRequest,
+    confirmed: int | None = Depends(confirmed_tokens),
     scope: AccessScope = Depends(require_project_scope),
     service: WorldResearchService = Depends(_service),
 ) -> AnachronismReportModel:
@@ -413,6 +425,7 @@ async def check_world_anachronisms(
         dossier_id,
         plan_id=body.plan_id,
         text=body.text,
+        confirmed_tokens=confirmed,
     )
     return AnachronismReportModel(summary=report.summary, issues=list(report.issues))
 

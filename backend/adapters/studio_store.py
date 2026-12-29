@@ -357,6 +357,29 @@ class PostgresStudioStore:
             ).all()
         return [_finding(row) for row in rows]
 
+    async def findings_for_targets(
+        self, *, workspace_id: str, project_id: str, target_kind: str, target_ids: list[str]
+    ) -> dict[str, list[AssistantFinding]]:
+        ids = list(dict.fromkeys(target_ids))
+        if not ids:
+            return {}
+        async with session_scope(self._session_factory) as db:
+            rows = (
+                await db.execute(
+                    text(
+                        _FINDING + " WHERE workspace_id = :w AND project_id = :p "
+                        "AND target_kind = :kind AND target_id = ANY(:targets) "
+                        "ORDER BY target_id, start_char NULLS LAST"
+                    ),
+                    {"w": workspace_id, "p": project_id, "kind": target_kind, "targets": ids},
+                )
+            ).all()
+        grouped: dict[str, list[AssistantFinding]] = {}
+        for row in rows:
+            finding = _finding(row)
+            grouped.setdefault(finding.target_id, []).append(finding)
+        return grouped
+
     async def findings_for_job(
         self, *, workspace_id: str, project_id: str, job_id: str
     ) -> list[AssistantFinding]:

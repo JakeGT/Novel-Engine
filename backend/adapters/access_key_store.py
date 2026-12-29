@@ -26,6 +26,8 @@ _TOUCH_SECONDS = 60
 
 
 def _decode_scopes(raw: Any, may_suggest: bool) -> Any:
+    from backend.domain.access_keys import AccessKeyScope
+
     if raw is None:
         return normalize_scopes(None, may_suggest=may_suggest)
     if isinstance(raw, str):
@@ -34,7 +36,9 @@ def _decode_scopes(raw: Any, may_suggest: bool) -> Any:
         except ValueError:
             raw = None
     if isinstance(raw, list):
-        return normalize_scopes(raw, may_suggest=may_suggest)
+        valid_values = {s.value for s in AccessKeyScope}
+        known = [item for item in raw if isinstance(item, str) and item in valid_values]
+        return normalize_scopes(known or None, may_suggest=may_suggest)
     return normalize_scopes(None, may_suggest=may_suggest)
 
 

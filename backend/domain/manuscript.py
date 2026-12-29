@@ -124,6 +124,23 @@ def _split_paragraphs(prose: str) -> tuple[str, ...]:
     return tuple(" ".join(chunk.split()) for chunk in chunks if chunk.strip())
 
 
+_XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
+
+
+def _strip_xml_illegal(text: str) -> str:
+    """Remove XML 1.0 illegal control characters and unpaired surrogates."""
+    return _XML_ILLEGAL_RE.sub("", text)
+
+
+def _clean_front_matter(fm: FrontMatter) -> FrontMatter:
+    return FrontMatter(
+        title=_strip_xml_illegal(fm.title).strip() or "Untitled Manuscript",
+        subtitle=_strip_xml_illegal(fm.subtitle).strip(),
+        author_name=_strip_xml_illegal(fm.author_name).strip(),
+        epigraph=_strip_xml_illegal(fm.epigraph).strip(),
+    )
+
+
 def compile_manuscript(
     scenes: Sequence[ManuscriptSceneInput],
     *,
@@ -134,33 +151,42 @@ def compile_manuscript(
     scene_break: str = "* * *",
     include_unwritten: bool = False,
 ) -> CompiledManuscript:
-    """Compile reading-order scenes into chapters with mark stripping and [TK] pre-flight."""
+    """Compile reading-order scenes into chapters with mark stripping and [TK] pre-flight.
+
+    ``CompiledScene.tk_markers`` offsets are computed against ``CompiledScene.plain_prose``
+    (or against unmarked prose prior to stripping when ``tk_mode == 'strip'``).
+    """
+    clean_fm = _clean_front_matter(front_matter)
     compiled_scenes: list[CompiledScene] = []
     total_tk = 0
 
     for item in scenes:
-        raw = (item.raw_content or "").strip()
+        raw = _strip_xml_illegal(item.raw_content or "").strip()
         if not raw and not include_unwritten:
             continue
         unmarked = strip_story_marks(raw)
-        markers = tuple(scan_tk_markers(unmarked))
-        total_tk += len(markers)
+        raw_markers = tuple(scan_tk_markers(unmarked))
+        total_tk += len(raw_markers)
         prose = strip_tk_markers(unmarked) if tk_mode == "strip" else unmarked
         paragraphs = _split_paragraphs(prose)
+        if not paragraphs and not include_unwritten:
+            continue
+        plain_prose = "\n\n".join(paragraphs)
+        markers = () if tk_mode == "strip" else tuple(scan_tk_markers(plain_prose))
         words = sum(len(p.split()) for p in paragraphs)
         compiled_scenes.append(
             CompiledScene(
                 plan_id=item.plan_id,
                 scene_number=item.scene_number,
-                title=item.title,
+                title=_strip_xml_illegal(item.title),
                 arc_id=item.arc_id,
-                arc_title=item.arc_title,
+                arc_title=_strip_xml_illegal(item.arc_title) if item.arc_title else None,
                 beat_id=item.beat_id,
-                beat_title=item.beat_title,
-                pov_name=item.pov_name,
+                beat_title=_strip_xml_illegal(item.beat_title) if item.beat_title else None,
+                pov_name=_strip_xml_illegal(item.pov_name) if item.pov_name else None,
                 source_id=item.source_id,
                 version_id=item.version_id,
-                plain_prose="\n\n".join(paragraphs),
+                plain_prose=plain_prose,
                 paragraphs=paragraphs,
                 words=words,
                 tk_markers=markers,
@@ -173,8 +199,6 @@ def compile_manuscript(
             "Resolve them in the Edit inbox or choose Keep/Strip placeholders."
         )
 
-    # Determine effective grouping: if beats_as_chapters is selected but no scene has a beat,
-    # fall back cleanly to scenes_as_chapters so chapters aren't collapsed into one bucket.
     has_beats = any(s.beat_id for s in compiled_scenes)
     has_arcs = any(s.arc_id for s in compiled_scenes)
     effective_grouping: ChapterGrouping = grouping
@@ -183,7 +207,6 @@ def compile_manuscript(
     elif grouping == "arcs_as_chapters" and not has_arcs:
         effective_grouping = "scenes_as_chapters"
 
-    # Preserve reading order by grouping contiguous runs sharing the same chapter key.
     grouped: list[tuple[str, str | None, list[CompiledScene]]] = []
     current_key: str | None = None
     for sc in compiled_scenes:
@@ -222,7 +245,7 @@ def compile_manuscript(
     clean_break = scene_break if scene_break in ("* * *", "#", "") else "* * *"
 
     return CompiledManuscript(
-        front_matter=front_matter,
+        front_matter=clean_fm,
         branch_id=branch_id,
         grouping=effective_grouping,
         scene_break=clean_break,
@@ -249,7 +272,7 @@ def safe_export_filename(title: str, fmt: ExportFormat) -> str:
 
 def export_markdown(manuscript: CompiledManuscript) -> bytes:
     """Render manuscript as clean Markdown with front matter, parts, chapters, and scene breaks."""
-    fm = manuscript.front_matter
+    fm = _clean_front_matter(manuscript.front_matter)
     lines: list[str] = [f"# {fm.title}"]
     if fm.subtitle:
         lines.append(f"*{fm.subtitle}*")
@@ -295,10 +318,9 @@ def export_docx(
     from docx.shared import Inches, Pt
 
     doc = Document()
-    fm = manuscript.front_matter
+    fm = _clean_front_matter(manuscript.front_matter)
     is_shunn = preset == "shunn"
 
-    # Page margins & typography
     for section in doc.sections:
         section.top_margin = Inches(1.0)
         section.bottom_margin = Inches(1.0)
@@ -319,7 +341,6 @@ def export_docx(
     normal_style.paragraph_format.line_spacing = 2.0 if is_shunn else 1.4
     normal_style.paragraph_format.space_after = Pt(0 if is_shunn else 6)
 
-    # Title page
     if is_shunn:
         rounded_words = int(round(manuscript.total_words / 100.0) * 100)
         wc_para = doc.add_paragraph(f"Approx. {rounded_words:,} words")
@@ -358,15 +379,18 @@ def export_docx(
         if ch.part_title and ch.part_title != last_part:
             part_p = doc.add_paragraph()
             part_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p_run = part_p.add_run(ch.part_title.upper())
+            p_run = part_p.add_run(_strip_xml_illegal(ch.part_title).upper())
             p_run.bold = True
             p_run.font.size = Pt(12 if is_shunn else 14)
             last_part = ch.part_title
 
         ch_p = doc.add_paragraph()
         ch_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        ch_title_clean = _strip_xml_illegal(ch.title)
         ch_label = (
-            f"CHAPTER {ch.number}\n{ch.title}" if is_shunn else f"Chapter {ch.number}: {ch.title}"
+            f"CHAPTER {ch.number}\n{ch_title_clean}"
+            if is_shunn
+            else f"Chapter {ch.number}: {ch_title_clean}"
         )
         c_run = ch_p.add_run(ch_label)
         c_run.bold = True
@@ -380,7 +404,7 @@ def export_docx(
                 if break_symbol:
                     sb_p.add_run(break_symbol)
             for p_idx, para in enumerate(sc.paragraphs):
-                p = doc.add_paragraph(para)
+                p = doc.add_paragraph(_strip_xml_illegal(para))
                 if is_shunn:
                     p.paragraph_format.first_line_indent = Inches(0.5)
                     p.paragraph_format.line_spacing = 2.0
@@ -401,13 +425,21 @@ def export_docx(
 
 
 def _xhtml_escape(text: str) -> str:
-    return xml_utils.escape(text, {'"': "&quot;", "'": "&#39;"})
+    return xml_utils.escape(_strip_xml_illegal(text), {'"': "&quot;", "'": "&#39;"})
 
 
-def export_epub(manuscript: CompiledManuscript) -> bytes:
+def export_epub(manuscript: CompiledManuscript, *, book_seed: str = "") -> bytes:
     """Render a valid EPUB 3 archive (stdlib zipfile; uncompressed ``mimetype`` entry first)."""
-    fm = manuscript.front_matter
-    book_uuid = f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, f'novel-engine:{fm.title}')}"
+    fm = _clean_front_matter(manuscript.front_matter)
+    seed_bits = "|".join(
+        [
+            book_seed or "novel-engine",
+            manuscript.branch_id or "main",
+            fm.title,
+            fm.author_name,
+        ]
+    )
+    book_uuid = f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, seed_bits)}"
     modified = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     css = (
@@ -436,7 +468,10 @@ def export_epub(manuscript: CompiledManuscript) -> bytes:
     if fm.author_name:
         title_body.append(f'<p class="first">{_xhtml_escape(fm.author_name)}</p>')
     if fm.epigraph:
-        title_body.append(f'<blockquote class="epigraph">{_xhtml_escape(fm.epigraph)}</blockquote>')
+        ep_lines = "<br/>".join(_xhtml_escape(ln) for ln in fm.epigraph.splitlines())
+        title_body.append(
+            f'<blockquote class="epigraph"><p class="first">{ep_lines}</p></blockquote>'
+        )
     title_body.append("</div>")
 
     title_xhtml = (
@@ -530,7 +565,6 @@ def export_epub(manuscript: CompiledManuscript) -> bytes:
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        # EPUB 3 spec requires 'mimetype' to be first, uncompressed, with no extra fields.
         zf.writestr("mimetype", b"application/epub+zip", compress_type=zipfile.ZIP_STORED)
         zf.writestr("META-INF/container.xml", container_xml.encode("utf-8"), zipfile.ZIP_DEFLATED)
         zf.writestr("OEBPS/content.opf", content_opf.encode("utf-8"), zipfile.ZIP_DEFLATED)
@@ -561,20 +595,30 @@ _LATEX_RE = re.compile(r"([\\{}$%&#_~^])")
 
 
 def escape_latex(text: str) -> str:
-    """Escape all 10 LaTeX special characters and normalize common typography."""
-    escaped = _LATEX_RE.sub(lambda m: _LATEX_ESCAPES[m.group(1)], text)
+    """Escape all 10 LaTeX special characters, strip control chars, and normalize typography."""
+    cleaned = _strip_xml_illegal(text)
+    escaped = _LATEX_RE.sub(lambda m: _LATEX_ESCAPES[m.group(1)], cleaned)
     escaped = escaped.replace("—", "---").replace("–", "--")
+    escaped = escaped.replace("…", r"\ldots{}")
+    escaped = escaped.replace("\u00a0", "~")
+    escaped = escaped.replace("«", "<<").replace("»", ">>")
     escaped = escaped.replace("“", "``").replace("”", "''")
     escaped = escaped.replace("‘", "`").replace("’", "'")
     return escaped
+
+
+def _escape_latex_inline(text: str) -> str:
+    """Single-line LaTeX escape for macro arguments like ``\\title`` and ``\\chapter``."""
+    return escape_latex(" ".join(text.split()))
 
 
 def export_latex(
     manuscript: CompiledManuscript, *, document_class: LatexDocClass = "book"
 ) -> bytes:
     """Render manuscript as a clean typesetting-ready LaTeX ``.tex`` source."""
-    fm = manuscript.front_matter
-    sb_symbol = escape_latex(manuscript.scene_break) if manuscript.scene_break else ""
+    doc_cls = document_class if document_class in ("book", "memoir") else "book"
+    fm = _clean_front_matter(manuscript.front_matter)
+    sb_symbol = _escape_latex_inline(manuscript.scene_break) if manuscript.scene_break else ""
     sb_macro = (
         rf"\newcommand{{\scenebreak}}{{\par\bigskip\begin{{center}}{sb_symbol}\end{{center}}\bigskip\noindent}}"
         if sb_symbol
@@ -582,24 +626,29 @@ def export_latex(
     )
 
     lines: list[str] = [
-        rf"\documentclass[11pt,openany]{{{document_class}}}",
+        rf"\documentclass[11pt,openany]{{{doc_cls}}}",
         r"\usepackage[utf8]{inputenc}",
         r"\usepackage[T1]{fontenc}",
         r"\usepackage{lmodern}",
-        r"\usepackage[margin=1in]{geometry}",
-        r"\usepackage{microtype}",
-        sb_macro,
-        "",
-        rf"\title{{{escape_latex(fm.title)}"
-        + (rf" \\ \large {escape_latex(fm.subtitle)}" if fm.subtitle else "")
-        + "}",
-        rf"\author{{{escape_latex(fm.author_name)}}}",
-        r"\date{}",
-        "",
-        r"\begin{document}",
-        r"\frontmatter",
-        r"\maketitle",
     ]
+    if doc_cls == "book":
+        lines.append(r"\usepackage[margin=1in]{geometry}")
+    lines.extend(
+        [
+            r"\usepackage{microtype}",
+            sb_macro,
+            "",
+            rf"\title{{{_escape_latex_inline(fm.title)}"
+            + (rf" \\ \large {_escape_latex_inline(fm.subtitle)}" if fm.subtitle else "")
+            + "}",
+            rf"\author{{{_escape_latex_inline(fm.author_name)}}}",
+            r"\date{}",
+            "",
+            r"\begin{document}",
+            r"\frontmatter",
+            r"\maketitle",
+        ]
+    )
     if fm.epigraph:
         lines.extend(
             [
@@ -613,10 +662,10 @@ def export_latex(
     last_part: str | None = None
     for ch in manuscript.chapters:
         if ch.part_title and ch.part_title != last_part:
-            lines.append(rf"\part{{{escape_latex(ch.part_title)}}}")
+            lines.append(rf"\part{{{_escape_latex_inline(ch.part_title)}}}")
             lines.append("")
             last_part = ch.part_title
-        lines.append(rf"\chapter{{{escape_latex(ch.title)}}}")
+        lines.append(rf"\chapter{{{_escape_latex_inline(ch.title)}}}")
         lines.append("")
         for s_idx, sc in enumerate(ch.scenes):
             if s_idx > 0:

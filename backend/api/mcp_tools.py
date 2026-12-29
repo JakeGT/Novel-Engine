@@ -1,30 +1,36 @@
-"""The tools another assistant can call through the MCP endpoint (QRY-003, ADR-024).
+"""The tools another assistant can call through the MCP endpoint (QRY-003, ADR-024, ADR-033).
 
-Every tool is a thin call into the same application services the web app uses, and
-its answer is built by the same response models as the HTTP API, so an assistant and
-the app always see the same thing. No tool reads storage directly.
+Every tool is a thin, strictly typed call into the same application services the web app uses,
+and its answer is built by the same response models as the HTTP API, so an assistant and the
+app always see the same thing. No tool reads storage directly.
 
-Who is calling comes only from the access key, checked on this request: the key's
-workspace, the story it is for (or every story its holder can read there), and the
-holder's role right now. A ``story`` argument can only narrow that, never widen it.
-A ``what_if`` argument reads in one of that story's what-ifs.
-
-One tool writes, and only when the key may suggest changes and its holder may still
-change the story: ``suggest_changes`` puts one proposal in the review queue. It
-never commits, approves, or touches rules, review settings or who may do what;
-there is no tool for any of those.
+Who is calling comes only from the access key, checked on this request: the key's workspace,
+the story it is for (or every story its holder can read there), the key's granted scopes, and
+the holder's live role right now. A ``story`` argument can only narrow that, never widen it.
+A ``what_if`` argument scopes reads and writes to one of that story's what-ifs.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 
+from backend.api.mcp_common import (
+    BaseArgs,
+    ScopedStoryArgs,
+    Tool,
+    ToolCall,
+    dump_model,
+    is_local_mode,
+    resolve_story,
+    working_line,
+)
+from backend.api.mcp_tools_admin import ADMIN_TOOLS
+from backend.api.mcp_tools_jobs import JOB_TOOLS
+from backend.api.mcp_tools_read import EXTENDED_READ_TOOLS
+from backend.api.mcp_tools_studio import STUDIO_TOOLS
 from backend.api.v1 import canon_history as history_api
 from backend.api.v1 import canon_mutations as mutations_api
 from backend.api.v1 import story_time as time_api
@@ -33,11 +39,9 @@ from backend.api.v1.canon_entities import CanonEntityModel
 from backend.api.v1.plan import OpenItemModel
 from backend.api.v1.plan import _model as plan_item_model
 from backend.domain.access_keys import AccessKeyScope
-from backend.domain.branching import working_in
 from backend.domain.canon.assertions import Belief, Fact
 from backend.domain.drafting import word_count
-from backend.domain.errors import ForbiddenError, NotFoundError, ValidationError
-from backend.domain.identity import AccessScope
+from backend.domain.errors import ForbiddenError, ValidationError
 from backend.domain.journal import MutationStatus
 from backend.domain.operations import CanonOperation
 from backend.domain.tenancy import Permission
@@ -48,37 +52,11 @@ MAX_SUGGESTED_CHANGES = 50
 MAX_FACTS = 200
 
 
-@dataclass
-class ToolCall:
-    container: Any
-    caller: MachineCaller
-    arguments: BaseModel
-    correlation_id: str = ""
-    progress: Callable[[float, float | None, str], Awaitable[None]] | None = None
-
-
-class _Args(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class _StoryArgs(_Args):
-    story: str | None = Field(
-        default=None,
-        max_length=200,
-        description=("The story's id, from list_stories. Leave out when the key is for one story."),
-    )
-    what_if: str | None = Field(
-        default=None,
-        max_length=200,
-        description="Read in one of the story's what-ifs instead of the main story.",
-    )
-
-
-class NoArgs(_Args):
+class NoArgs(BaseArgs):
     pass
 
 
-class SearchArgs(_StoryArgs):
+class SearchArgs(ScopedStoryArgs):
     query: str = Field(min_length=1, max_length=200, description="A name or part of one.")
     type: str | None = Field(
         default=None, max_length=60, description="Only this kind, such as Character or Place."
@@ -86,7 +64,7 @@ class SearchArgs(_StoryArgs):
     limit: int = Field(default=20, ge=1, le=50)
 
 
-class EntryArgs(_StoryArgs):
+class EntryArgs(ScopedStoryArgs):
     entry_id: str = Field(min_length=1, max_length=200)
     as_known_by: str | None = Field(
         default=None,
@@ -99,29 +77,30 @@ class EntryArgs(_StoryArgs):
     )
 
 
-class StoryArgs(_StoryArgs):
+class StoryArgs(ScopedStoryArgs):
     pass
 
 
-class SceneArgs(_StoryArgs):
+class SceneArgs(ScopedStoryArgs):
     scene_id: str = Field(min_length=1, max_length=200, description="A scene's id in the plan.")
 
 
-class TimelineArgs(_StoryArgs):
+class TimelineArgs(ScopedStoryArgs):
     at: float | None = Field(
         default=None,
         ge=-1e12,
         le=1e12,
+        allow_inf_nan=False,
         description="A moment in story time: what is true then, and what has happened by then.",
     )
 
 
-class HistoryArgs(_StoryArgs):
+class HistoryArgs(ScopedStoryArgs):
     record_type: Literal["entity", "fact", "belief", "event", "asset_link"]
     record_id: str = Field(min_length=1, max_length=200)
 
 
-class SuggestArgs(_StoryArgs):
+class SuggestArgs(ScopedStoryArgs):
     changes: list[dict[str, Any]] = Field(
         min_length=1,
         max_length=MAX_SUGGESTED_CHANGES,
@@ -141,71 +120,13 @@ class SuggestArgs(_StoryArgs):
 _OPERATIONS: TypeAdapter[list[CanonOperation]] = TypeAdapter(list[CanonOperation])
 
 
-# ---------------------------------------------------------------------- scope
-
-
-def _local(call: ToolCall) -> bool:
-    return not call.container.settings.is_hosted
-
-
-async def _story(call: ToolCall, permission: Permission = Permission.PROJECT_READ) -> AccessScope:
-    """The story this call reads, proven against the key and the holder's access now."""
-    key = call.caller.key
-    asked = getattr(call.arguments, "story", None) or None
-    settings = call.container.settings
-    if key.project_id is not None:
-        if asked is not None and asked != key.project_id:
-            raise NotFoundError("That story was not found.")
-        project_id = key.project_id
-    elif asked is not None:
-        project_id = asked
-    elif _local(call):
-        project_id = settings.AUTH_LOCAL_PROJECT_ID
-    else:
-        raise ValidationError("Say which story: list_stories gives their ids.")
-    scope = call.caller.scope(project_id, call.correlation_id)
-    if _local(call):
-        if project_id != settings.AUTH_LOCAL_PROJECT_ID:
-            raise NotFoundError("That story was not found.")
-    else:
-        await call.container.tenancy_service.require_project(
-            scope, key.workspace_id, project_id, permission
-        )
-    return scope
-
-
-@asynccontextmanager
-async def _line(call: ToolCall, scope: AccessScope) -> AsyncIterator[None]:
-    """Read in the what-if asked for, once it is proven to be this story's."""
-    branch_id = getattr(call.arguments, "what_if", None) or None
-    if branch_id is None:
-        with working_in(None):
-            yield
-        return
-    branch = await call.container.journal.get_branch(
-        workspace_id=scope.workspace_id or "",
-        project_id=scope.project_id or "",
-        branch_id=branch_id,
-    )
-    if branch is None:
-        raise NotFoundError("That what-if was not found.")
-    with working_in(None if branch.is_root else branch.id):
-        yield
-
-
-def _dump(model: BaseModel | dict[str, Any]) -> dict[str, Any]:
-    if isinstance(model, BaseModel):
-        return model.model_dump(mode="json")
-    return TypeAdapter(dict[str, Any]).dump_python(model, mode="json")
-
-
-# ---------------------------------------------------------------------- tools
+# ---------------------------------------------------------------------- core tools
 
 
 async def list_stories(call: ToolCall) -> dict[str, Any]:
     key = call.caller.key
     settings = call.container.settings
-    if _local(call):
+    if is_local_mode(call):
         return {"stories": [{"id": settings.AUTH_LOCAL_PROJECT_ID, "name": "Your story"}]}
     scope = call.caller.scope(None, call.correlation_id)
     projects = await call.container.tenancy_service.list_projects(scope, key.workspace_id)
@@ -217,8 +138,8 @@ async def list_stories(call: ToolCall) -> dict[str, Any]:
 async def search_entries(call: ToolCall) -> dict[str, Any]:
     args = call.arguments
     assert isinstance(args, SearchArgs)
-    scope = await _story(call)
-    async with _line(call, scope):
+    scope = await resolve_story(call)
+    async with working_line(call, scope):
         found = await call.container.canon_entity_service.search(
             scope,
             scope.workspace_id or "",
@@ -230,7 +151,7 @@ async def search_entries(call: ToolCall) -> dict[str, Any]:
         )
     return {
         "story": scope.project_id,
-        "entries": [_dump(CanonEntityModel.model_validate(entity)) for entity in found],
+        "entries": [dump_model(CanonEntityModel.model_validate(entity)) for entity in found],
     }
 
 
@@ -243,14 +164,14 @@ def _mentions(record: Fact | Belief, entity_id: str) -> bool:
 async def read_entry(call: ToolCall) -> dict[str, Any]:
     args = call.arguments
     assert isinstance(args, EntryArgs)
-    scope = await _story(call)
+    scope = await resolve_story(call)
     workspace_id, project_id = scope.workspace_id or "", scope.project_id or ""
     container = call.container
-    async with _line(call, scope):
+    async with working_line(call, scope):
         entity = await container.canon_entity_service.get(
             scope, workspace_id, project_id, args.entry_id
         )
-        entry = _dump(CanonEntityModel.model_validate(entity))
+        entry = dump_model(CanonEntityModel.model_validate(entity))
         if args.as_known_by is None:
             facts = await container.canon_assertion_service.list_facts(
                 scope, workspace_id, project_id, subject_id=entity.id, limit=MAX_FACTS
@@ -271,8 +192,8 @@ async def read_entry(call: ToolCall) -> dict[str, Any]:
                 "story": project_id,
                 "seen_as": "the author: everything recorded",
                 "entry": entry,
-                "facts": [_dump(_fact_model(fact)) for fact in facts],
-                "beliefs": [_dump(_belief_model(belief)) for belief in beliefs],
+                "facts": [dump_model(_fact_model(fact)) for fact in facts],
+                "beliefs": [dump_model(_belief_model(belief)) for belief in beliefs],
             }
         # A character's point of view: the same reading as "What they know" in the app.
         known = await container.knowledge_service.character(
@@ -289,9 +210,9 @@ async def read_entry(call: ToolCall) -> dict[str, Any]:
         "story": project_id,
         "seen_as": f"what {args.as_known_by} knows or believes",
         "entry": named,
-        "facts": [{**_dump(_fact_model(fact)), "known_because": how} for fact, how in knows],
+        "facts": [{**dump_model(_fact_model(fact)), "known_because": how} for fact, how in knows],
         # What they believe, true or not: telling which would say what they do not know.
-        "beliefs": [_dump(_belief_model(belief)) for belief in believed],
+        "beliefs": [dump_model(_belief_model(belief)) for belief in believed],
         "left_out": (
             "The entry's details and other names, secrets this character does not know, and "
             "facts nothing says they know. A point of view reads the story as it stands now: "
@@ -301,16 +222,16 @@ async def read_entry(call: ToolCall) -> dict[str, Any]:
 
 
 async def list_plan(call: ToolCall) -> dict[str, Any]:
-    scope = await _story(call)
-    async with _line(call, scope):
+    scope = await resolve_story(call)
+    async with working_line(call, scope):
         reading = await call.container.plan_service.outline(
             scope, scope.workspace_id or "", scope.project_id or ""
         )
     return {
         "story": scope.project_id,
-        "items": [_dump(plan_item_model(item)) for item in reading.items],
+        "items": [dump_model(plan_item_model(item)) for item in reading.items],
         "open": [
-            _dump(
+            dump_model(
                 OpenItemModel(
                     plan_id=item.plan_id, code=item.code, message=item.message, kind=item.kind
                 )
@@ -323,15 +244,15 @@ async def list_plan(call: ToolCall) -> dict[str, Any]:
 async def read_scene(call: ToolCall) -> dict[str, Any]:
     args = call.arguments
     assert isinstance(args, SceneArgs)
-    scope = await _story(call)
-    async with _line(call, scope):
+    scope = await resolve_story(call)
+    async with working_line(call, scope):
         state = await call.container.studio_service.state(
             scope, scope.workspace_id or "", scope.project_id or "", args.scene_id
         )
     current = state.current
     return {
         "story": scope.project_id,
-        "scene": _dump(plan_item_model(state.scene)),
+        "scene": dump_model(plan_item_model(state.scene)),
         "text": None
         if current is None
         else {
@@ -346,9 +267,9 @@ async def read_scene(call: ToolCall) -> dict[str, Any]:
 async def timeline(call: ToolCall) -> dict[str, Any]:
     args = call.arguments
     assert isinstance(args, TimelineArgs)
-    scope = await _story(call)
+    scope = await resolve_story(call)
     service = call.container.story_time_service
-    async with _line(call, scope):
+    async with working_line(call, scope):
         if args.at is None:
             answer: BaseModel = await time_api.get_timeline(
                 scope.project_id or "", scope=scope, service=service
@@ -357,15 +278,15 @@ async def timeline(call: ToolCall) -> dict[str, Any]:
             answer = await time_api.get_moment(
                 scope.project_id or "", at=args.at, scope=scope, service=service
             )
-    return {"story": scope.project_id, **_dump(answer)}
+    return {"story": scope.project_id, **dump_model(answer)}
 
 
 async def record_history(call: ToolCall) -> dict[str, Any]:
     args = call.arguments
     assert isinstance(args, HistoryArgs)
-    scope = await _story(call)
+    scope = await resolve_story(call)
     history = call.container.canon_history_service
-    async with _line(call, scope):
+    async with working_line(call, scope):
         provenance = await history_api.record_provenance(
             scope.project_id or "", args.record_type, args.record_id, scope=scope, history=history
         )
@@ -378,8 +299,8 @@ async def record_history(call: ToolCall) -> dict[str, Any]:
 
 
 async def open_reviews(call: ToolCall) -> dict[str, Any]:
-    scope = await _story(call)
-    async with _line(call, scope):
+    scope = await resolve_story(call)
+    async with working_line(call, scope):
         waiting = await mutations_api.list_mutations(
             scope.project_id or "",
             status=MutationStatus.NEEDS_REVIEW,
@@ -388,7 +309,7 @@ async def open_reviews(call: ToolCall) -> dict[str, Any]:
             scope=scope,
             service=call.container.mutation_service,
         )
-    return {"story": scope.project_id, "waiting": _dump(waiting)["items"]}
+    return {"story": scope.project_id, "waiting": dump_model(waiting)["items"]}
 
 
 async def suggest_changes(call: ToolCall) -> dict[str, Any]:
@@ -402,11 +323,11 @@ async def suggest_changes(call: ToolCall) -> dict[str, Any]:
         first = error.errors()[0]
         where = ".".join(str(part) for part in first.get("loc", ()))
         raise ValidationError(f"A change is not in the right form ({where}).") from None
-    scope = await _story(call, Permission.PROJECT_WRITE)
+    scope = await resolve_story(call, Permission.PROJECT_WRITE)
     container = call.container
     mutations = container.mutation_service
     workspace_id, project_id = scope.workspace_id or "", scope.project_id or ""
-    async with _line(call, scope):
+    async with working_line(call, scope):
         branch = await container.journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
@@ -420,8 +341,6 @@ async def suggest_changes(call: ToolCall) -> dict[str, Any]:
             operations=operations,
             expected_head=head,
         )
-        # The key's id (never the key) so each suggestion can be traced to the key that
-        # made it: the runbook says how to list one key's suggestions.
         reason = f"suggested by a connected assistant (key {call.caller.key.id})"
         if args.note.strip():
             reason = f"{reason}: {args.note.strip()}"
@@ -439,36 +358,6 @@ async def suggest_changes(call: ToolCall) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------- registry
-
-
-@dataclass(frozen=True)
-class Tool:
-    name: str
-    title: str
-    description: str
-    arguments: type[BaseModel]
-    run: Callable[[ToolCall], Awaitable[dict[str, Any]]]
-    writes: bool = False
-    scope: AccessKeyScope = AccessKeyScope.READ_ONLY
-    streams_progress: bool = False
-
-    def definition(self) -> dict[str, Any]:
-        schema = self.arguments.model_json_schema()
-        schema.pop("title", None)
-        return {
-            "name": self.name,
-            "title": self.title,
-            "description": self.description,
-            "inputSchema": schema,
-            "annotations": {
-                "title": self.title,
-                "readOnlyHint": not self.writes,
-                "destructiveHint": self.scope is AccessKeyScope.COMMIT_CANON,
-                "idempotentHint": not self.writes,
-                "openWorldHint": self.name
-                in ("web_research_search", "web_research_fetch", "run_world_research_dossier"),
-            },
-        }
 
 
 READ_TOOLS: tuple[Tool, ...] = (
@@ -544,16 +433,14 @@ SUGGEST_TOOL = Tool(
     scope=AccessKeyScope.SUGGEST_CANON,
 )
 
-
-def _build_all_tools() -> tuple[Tool, ...]:
-    from backend.api.mcp_tools_extended import build_extended_tools
-
-    extended: tuple[Tool, ...] = build_extended_tools(Tool, _story, _line)
-    ordered = (*READ_TOOLS, SUGGEST_TOOL, *extended)
-    return ordered
-
-
-ORDERED_TOOLS: tuple[Tool, ...] = _build_all_tools()
+ORDERED_TOOLS: tuple[Tool, ...] = (
+    *READ_TOOLS,
+    SUGGEST_TOOL,
+    *EXTENDED_READ_TOOLS,
+    *STUDIO_TOOLS,
+    *JOB_TOOLS,
+    *ADMIN_TOOLS,
+)
 ALL_TOOLS: dict[str, Tool] = {tool.name: tool for tool in ORDERED_TOOLS}
 
 

@@ -311,6 +311,29 @@ class PostgresSourceStore:
             ).all()
         return {str(row[0]): str(row[1]) for row in rows}
 
+    async def latest_versions_for(
+        self, *, workspace_id: str, project_id: str, source_ids: list[str]
+    ) -> dict[str, SourceVersion]:
+        """Newest version of each active source text in one query (no historical revisions)."""
+        ids = list(dict.fromkeys(source_ids))
+        if not ids:
+            return {}
+        vcols = ", ".join(f"v.{col.strip()}" for col in _VERSION_COLUMNS.split(","))
+        async with session_scope(self._session_factory) as db:
+            rows = (
+                await db.execute(
+                    text(
+                        f"SELECT DISTINCT ON (v.source_id) {vcols} "
+                        "FROM source_versions v JOIN source_texts s ON " + _OWN + " "
+                        "WHERE v.workspace_id = :ws AND v.project_id = :pj "
+                        "AND v.source_id = ANY(:ids) AND s.removed_at IS NULL "
+                        "ORDER BY v.source_id, v.number DESC"
+                    ),
+                    {"ws": workspace_id, "pj": project_id, "ids": ids},
+                )
+            ).all()
+        return {str(row[3]): _version(row) for row in rows}
+
     async def remove_source(self, *, workspace_id: str, project_id: str, source_id: str) -> None:
         """Erase the words, keep a title-only marker so old evidence can say where it led."""
         async with session_scope(self._session_factory) as db:

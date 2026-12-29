@@ -3045,6 +3045,7 @@
           },
           "registers": {
             "items": {
+              "maxLength": 60,
               "type": "string"
             },
             "maxItems": 6,
@@ -9017,7 +9018,12 @@
           },
           "mode": {
             "default": "walking",
-            "maxLength": 30,
+            "enum": [
+              "walking",
+              "coach",
+              "rail",
+              "car"
+            ],
             "title": "Mode",
             "type": "string"
           },
@@ -9679,6 +9685,8 @@
           },
           "target_beat_ids": {
             "items": {
+              "maxLength": 80,
+              "minLength": 1,
               "type": "string"
             },
             "maxItems": 20,
@@ -10210,6 +10218,16 @@
           "prompt_tokens": {
             "title": "Prompt Tokens",
             "type": "integer"
+          },
+          "sending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendingModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_tokens": {
             "title": "Total Tokens",
@@ -22129,7 +22147,12 @@
           },
           "speaker_registers": {
             "additionalProperties": {
+              "maxLength": 60,
               "type": "string"
+            },
+            "maxProperties": 12,
+            "propertyNames": {
+              "maxLength": 120
             },
             "title": "Speaker Registers",
             "type": "object"
@@ -24975,6 +24998,7 @@
           "confirmed_tokens": {
             "anyOf": [
               {
+                "maximum": 10000000.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -25026,7 +25050,12 @@
           },
           "travel_mode": {
             "default": "walking",
-            "maxLength": 30,
+            "enum": [
+              "walking",
+              "coach",
+              "rail",
+              "car"
+            ],
             "title": "Travel Mode",
             "type": "string"
           }
@@ -37665,6 +37694,7 @@
             "required": false,
             "schema": {
               "default": "",
+              "maxLength": 200,
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -53687,8 +53717,45 @@
             "required": false,
             "schema": {
               "default": "",
+              "maxLength": 200,
               "title": "Idempotency-Key",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Tokens",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100000000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Tokens"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Sending",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Sending"
             }
           }
         ],
@@ -53902,6 +53969,42 @@
             "schema": {
               "title": "Dossier Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Tokens",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100000000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Tokens"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Confirm-Sending",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Confirm-Sending"
             }
           }
         ],

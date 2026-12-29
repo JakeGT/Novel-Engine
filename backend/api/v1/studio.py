@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -267,7 +267,9 @@ class DraftRequest(BaseModel):
     verify_and_repair: bool = False
     beat_plan: bool = False
     mode: Literal["whole", "continue"] = "whole"
-    target_beat_ids: list[str] = Field(default_factory=list, max_length=20)
+    target_beat_ids: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(
+        default_factory=list, max_length=20
+    )
     polish_voices: bool = False
 
 

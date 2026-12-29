@@ -477,8 +477,9 @@ legend {
 
 .panel {
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-s);
   background: var(--surface-2);
+  padding: 1rem 1.25rem;
 }
 
 .spread {
@@ -5162,6 +5163,31 @@ textarea.mono {
   font-size: 0.9em;
 }
 
+.manuscript-epigraph {
+  margin: 0 auto 1.5rem;
+  max-width: 44ch;
+  text-align: center;
+  font-style: italic;
+  color: var(--ink-2);
+}
+
+.world-map-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  padding: 0.5rem;
+  background: var(--surface-2);
+}
+
+.world-map-node:focus-visible {
+  outline: none;
+}
+
+.world-map-node:focus-visible .world-map-halo {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-opacity: 1;
+}
+
 @media (max-width: 56rem) {
   .manuscript-layout {
     grid-template-columns: 1fr;
@@ -5197,6 +5223,8 @@ textarea.mono {
   }
 
   .manuscript-paper {
+    border-top: 0 !important;
+    padding: 0 !important;
     max-width: none;
     font-size: 12pt;
     line-height: 1.6;

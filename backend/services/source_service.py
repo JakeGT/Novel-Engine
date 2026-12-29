@@ -720,6 +720,16 @@ class SourceService:
             workspace_id=workspace_id, project_id=project_id, version_id=source.latest_version_id
         )
 
+    async def latest_versions_for(
+        self, workspace_id: str, project_id: str, source_ids: list[str]
+    ) -> dict[str, SourceVersion]:
+        """Batch-load the newest version of each requested active source text."""
+        if not source_ids:
+            return {}
+        return await self._store.latest_versions_for(  # type: ignore[attr-defined,no-any-return]
+            workspace_id=workspace_id, project_id=project_id, source_ids=source_ids
+        )
+
     async def read(
         self,
         scope: AccessScope,

@@ -253,10 +253,11 @@ def test_granular_scopes_studio_manage_projects_and_owner_commit_canon_provenanc
         {
             "scene_id": scene_id,
             "opening_bridge": "Cold mist lifts off the stones.",
-            "beats": [{"id": "b1", "summary": "Ines checks the mooring chain."}],
+            "beats": [{"id": "b1", "text": "Ines checks the mooring chain."}],
         },
     )
     assert beat["isError"] is False, beat
+    assert beat["structuredContent"]["beats"] == 1
 
     voice = _call(
         auth_client,
@@ -485,7 +486,7 @@ def test_mcp_resources_pov_filtering_and_prompts(auth_client, fake_container) ->
     project_id = _project(fake_container)
     base = f"/api/v1/projects/{project_id}"
 
-    # Create a character with secret aliases & attributes and a secret fact
+    # Create a known character with secret aliases & attributes, plus an unmet secret character
     made = auth_client.post(
         f"{base}/entities",
         json={
@@ -497,8 +498,37 @@ def test_mcp_resources_pov_filtering_and_prompts(auth_client, fake_container) ->
         },
     )
     assert made.status_code == 201
+    hollis_id = made.json()["id"]
+    unmet = auth_client.post(
+        f"{base}/entities",
+        json={
+            "type": "Character",
+            "name": "The Whisperer",
+            "aliases": ["Hidden Broker"],
+            "expected_revision": 2,
+        },
+    )
+    assert unmet.status_code == 201
+    belief = auth_client.post(
+        f"{base}/beliefs",
+        json={
+            "holder_entity_id": names["Captain Rooke"],
+            "proposition": {
+                "subject_id": hollis_id,
+                "predicate": "KNOWS",
+                "object": {
+                    "kind": "entity_ref",
+                    "entity_id": names["Ines Varga"],
+                    "project_id": project_id,
+                },
+            },
+            "source_ref": "author",
+            "expected_revision": 3,
+        },
+    )
+    assert belief.status_code == 201, belief.text
     scene = auth_client.post(
-        f"{base}/plan", json={"kind": "scene", "title": "Opening", "expected_revision": 2}
+        f"{base}/plan", json={"kind": "scene", "title": "Opening", "expected_revision": 4}
     ).json()
     auth_client.put(
         f"{base}/plan/{scene['id']}/studio/text",
@@ -520,7 +550,7 @@ def test_mcp_resources_pov_filtering_and_prompts(auth_client, fake_container) ->
     ]
     assert any("{dossier_id}" in t["uriTemplate"] for t in templates)
 
-    # Read POV-filtered bible resource -> MUST NOT leak "Night Thief" or "stole the ledger"!
+    # Read POV-filtered bible resource -> MUST include Mr. Hollis, MUST NOT leak secrets or unmet characters!
     pov_bible = _rpc(
         auth_client,
         key,
@@ -530,6 +560,7 @@ def test_mcp_resources_pov_filtering_and_prompts(auth_client, fake_container) ->
     assert "Mr. Hollis" in pov_bible
     assert "Night Thief" not in pov_bible
     assert "stole the ledger" not in pov_bible
+    assert "The Whisperer" not in pov_bible
 
     # Read manuscript & revision-inbox resources
     manuscript = _rpc(

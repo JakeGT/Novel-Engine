@@ -168,17 +168,56 @@ function baseMocks(overrides: Record<string, unknown> = {}) {
 }
 
 describe('WorldResearchPage', () => {
-  it('renders schematic SVG map, reliability tiers, review seeding, and passes a11y + plain-language checks', async () => {
-    baseMocks()
+  it('renders accessible SVG map, blocks unsafe citation URLs, enforces save-before-seed, and passes a11y checks', async () => {
+    const withUnsafeCitation = {
+      ...SAMPLE_DOSSIER,
+      content: {
+        ...SAMPLE_DOSSIER.content,
+        citations: [
+          ...SAMPLE_DOSSIER.content.citations,
+          {
+            url: 'javascript:alert(1)',
+            title: 'Bad scheme link',
+            provider: 'untrusted',
+            reliability_tier: 'local_lore',
+            excerpt: '',
+          },
+        ],
+      },
+    }
+    baseMocks({ 'GET /world-research/dossiers': { items: [withUnsafeCitation] } })
     const user = userEvent.setup()
     const { container } = renderInProject(<WorldResearchPage />)
 
     expect(await screen.findByRole('heading', { name: 'World research' })).toBeInTheDocument()
     expect(
-      await screen.findByRole('img', { name: /Schematic district and route map for Exeter, Devon/i }),
+      await screen.findByRole('group', { name: /Schematic district and route map for Exeter, Devon/i }),
     ).toBeInTheDocument()
-    expect(screen.getByDisplayValue('Redwater Quay')).toBeInTheDocument()
-    expect(screen.getByText('Mill-leat fog bells')).toBeInTheDocument()
+
+    // Keyboard activation of a map marker updates the inspected summary
+    const bellNode = screen.getByRole('button', { name: 'Inspect Bell Close' })
+    bellNode.focus()
+    await user.keyboard('{Enter}')
+    expect(bellNode).toHaveAttribute('aria-pressed', 'true')
+
+    // Unsafe citation scheme renders as plain text, not an anchor tag
+    expect(screen.getByText('Bad scheme link').closest('a')).toBeNull()
+    const wikiLink = screen.getByRole('link', { name: 'Wikipedia: Exeter' })
+    expect(wikiLink).toHaveAttribute('rel', 'noopener noreferrer')
+
+    // Dirty edits disable Send to Review until saved
+    const storyNameInput = screen.getByDisplayValue('Redwater Quay')
+    await user.type(storyNameInput, ' Basin')
+    expect(screen.getByRole('button', { name: 'Send to Review' })).toBeDisabled()
+    await user.clear(storyNameInput)
+    await user.type(storyNameInput, 'Redwater Quay')
+    // Save dossier edits clears dirty flag and unlocks Send to Review
+    baseMocks({
+      'GET /world-research/dossiers': { items: [withUnsafeCitation] },
+      'PATCH /world-research/dossiers/wrd_01': withUnsafeCitation,
+    })
+    await user.click(screen.getByRole('button', { name: 'Save dossier edits' }))
+    expect(await screen.findByRole('button', { name: 'Send to Review' })).toBeEnabled()
 
     // Seed to Review
     await user.click(screen.getByRole('button', { name: 'Send to Review' }))
@@ -191,5 +230,14 @@ describe('WorldResearchPage', () => {
     await waitFor(async () => {
       await expectAccessible(container)
     })
+  })
+
+  it('hides world builder controls for read-only viewers', async () => {
+    baseMocks()
+    renderInProject(<WorldResearchPage />, { context: { canWrite: false } })
+
+    expect(await screen.findByRole('heading', { name: 'World research' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start research' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send to Review' })).not.toBeInTheDocument()
   })
 })

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import get_project_scope, require_project_scope
+from backend.api.auth import get_project_scope, require_project_read_csrf
 from backend.api.dependencies import get_container
 from backend.container import Container
 from backend.domain.identity import AccessScope
@@ -161,7 +161,7 @@ async def get_manuscript(
 async def export_manuscript(
     project_id: str,
     body: ExportManuscriptRequest,
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(require_project_read_csrf),
     service: ManuscriptService = Depends(get_manuscript_service),
 ) -> Response:
     payload, media_type, filename = await service.export(

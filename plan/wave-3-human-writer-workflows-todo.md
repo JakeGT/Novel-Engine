@@ -200,7 +200,7 @@ All automated tests (`make check`, `make test-integration`) stay 100% hermetic u
 - [x] **Dependency:** add `mcp` via `uv add mcp` (refreshing `uv.lock`).
 - [x] **Transport (`backend/api/mcp.py`, `backend/api/mcp_server.py`):**
       - Mount stateful Streamable HTTP + SSE MCP server at `/mcp` via the official `mcp` Python SDK, streaming `notifications/progress` events for long-running jobs backed by `JobService` (emitting resumable `job_id` immediately so SSE disconnects never lose work), while keeping backwards-compatible stateless single-POST JSON-RPC support and retaining browser `Origin` validation, 1 MB cap, per-request key re-verification, and content-free call counting.
-- [x] **Tools, Resources & Prompts (`backend/api/mcp_tools.py`, `backend/api/mcp_tools_extended.py`, `backend/api/mcp_resources.py`):**
+- [x] **Tools, Resources & Prompts (`backend/api/mcp_tools.py`, `backend/api/mcp_common.py`, `backend/api/mcp_tools_{read,studio,jobs,admin}.py`, `backend/api/mcp_resources.py`):**
       - Retain all 9 existing ADR-024 tools unchanged.
       - Add full workflow tool parity across canon, projects, studio/drafting/patches/comments, Wave 3A–3D workflows (voices, beats, `[TK]` inbox, pacing, beta reader, manuscript export, world research dossiers), web research, checks/audits/subagent audits, What-If branching/sandboxes, image drafts/LoRA status, jobs (`list_jobs`, `get_job_status`, `cancel_job`), and owner-only `review_proposal` / `commit_proposal` / `revert_commit`.
       - Add read-only **MCP Resources** (`novel://stories`, `bible`, `plan`, `manuscript`, `revision-inbox`, `dossiers/{id}`) and **MCP Prompts** (`bootstrap-parallel-world`, `draft-scene-with-voices`, `revise-chapter-pass`).

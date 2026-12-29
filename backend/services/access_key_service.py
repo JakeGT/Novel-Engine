@@ -111,6 +111,7 @@ class AccessKeyService:
         calls_per_minute: int = DEFAULT_CALLS_PER_MINUTE,
         failed_per_minute: int = FAILED_ATTEMPTS_PER_MINUTE,
         now: Callable[[], datetime] = utcnow,
+        on_revoke: Callable[[str], object] | None = None,
     ) -> None:
         self._store = store
         self._tenancy = tenancy
@@ -120,6 +121,7 @@ class AccessKeyService:
         self._calls_per_minute = calls_per_minute
         self._failed_per_minute = failed_per_minute
         self._now = now
+        self._on_revoke = on_revoke
         # Removing someone from a workspace withdraws their keys there at once (ADR-024).
         tenancy.attach_member_keys(self)
 
@@ -260,6 +262,8 @@ class AccessKeyService:
             RevokedBecause.HOLDER if key.user_id == scope.actor_user_id else RevokedBecause.OWNER
         )
         if await self._store.revoke(key_id=key.id, reason=reason.value, at=self._now()):
+            if self._on_revoke is not None:
+                self._on_revoke(key.id)
             await self._tenancy.record_workspace_audit(
                 scope,
                 workspace_id=workspace_id,
@@ -286,6 +290,8 @@ class AccessKeyService:
             at=self._now(),
         )
         for key_id in withdrawn:
+            if self._on_revoke is not None:
+                self._on_revoke(key_id)
             await self._tenancy.record_workspace_audit(
                 scope,
                 workspace_id=workspace_id,
@@ -312,6 +318,8 @@ class AccessKeyService:
 
     async def _withdraw(self, key: AccessKey, reason: RevokedBecause) -> None:
         if await self._store.revoke(key_id=key.id, reason=reason.value, at=self._now()):
+            if self._on_revoke is not None:
+                self._on_revoke(key.id)
             await self._tenancy.record_workspace_audit(
                 AccessScope(actor_user_id=key.user_id, auth_mode=self._mode),
                 workspace_id=key.workspace_id,

@@ -292,6 +292,12 @@ class CanonHistoryService:
                             decision=decision.decision,
                             actor_user_id=decision.actor_user_id if show_actors else None,
                             note=decision.note if show_actors else None,
+                            machine_approved=bool(getattr(decision, "machine_approved", False)),
+                            approved_by_key_id=(
+                                getattr(decision, "approved_by_key_id", None)
+                                if show_actors
+                                else None
+                            ),
                             created_at=decision.created_at,
                         )
                         for decision in context["decisions"]

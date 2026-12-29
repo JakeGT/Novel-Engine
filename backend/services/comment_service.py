@@ -194,21 +194,38 @@ class CommentService:
             target_id=target_id,
             branch_id=branch_id,
         )
+        cids = [c.id for c in comments]
+        replies_map = await self._store.list_replies_for(workspace_id, project_id, cids)
+        patches_map = await self._store.list_patches_for(workspace_id, project_id, cids)
+        entity_cache: Any = None
+        if target_kind is CommentTargetKind.ENTITY and any(c.target_field for c in comments):
+            entity_cache = await self._reader.get_entity(
+                workspace_id=workspace_id, project_id=project_id, entity_id=target_id
+            )
         threads: list[CommentThread] = []
         for comment in comments:
-            replies = tuple(await self._store.list_replies(workspace_id, project_id, comment.id))
-            patches = tuple(await self._store.list_patches(workspace_id, project_id, comment.id))
+            replies = tuple(replies_map.get(comment.id, ()))
+            patches = tuple(patches_map.get(comment.id, ()))
             surface_text = content
             if target_kind is CommentTargetKind.ENTITY and comment.target_field:
-                entity = await self._reader.get_entity(
-                    workspace_id=workspace_id, project_id=project_id, entity_id=target_id
-                )
                 surface_text = (
-                    str(entity.attributes.get(comment.target_field) or "") if entity else ""
+                    str(entity_cache.attributes.get(comment.target_field) or "")
+                    if entity_cache
+                    else ""
                 )
-            located = relocate_anchor(surface_text, comment.anchor) if surface_text else None
+            is_anchored_note = comment.comment_kind is not CommentKind.RIPPLE and bool(
+                comment.anchor.quote.strip()
+            )
+            located = (
+                relocate_anchor(surface_text, comment.anchor)
+                if (surface_text and is_anchored_note)
+                else None
+            )
             orphaned = (
-                located is None and comment.status is CommentStatus.OPEN and bool(surface_text)
+                is_anchored_note
+                and located is None
+                and comment.status is CommentStatus.OPEN
+                and bool(surface_text)
             )
             threads.append(
                 CommentThread(
@@ -294,6 +311,39 @@ class CommentService:
                 pass
         return threads
 
+    async def list_project_comments(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        *,
+        target_kind: CommentTargetKind | None = None,
+        target_id: str | None = None,
+        status: CommentStatus | None = None,
+    ) -> list[CommentThread]:
+        """List stored comment threads across the project with optional filters."""
+        await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
+        branch_id = await self._branch_id(workspace_id, project_id)
+        comments = await self._store.list_comments(
+            workspace_id,
+            project_id,
+            target_kind=target_kind,
+            target_id=target_id,
+            branch_id=branch_id,
+            status=status,
+        )
+        cids = [c.id for c in comments]
+        replies_map = await self._store.list_replies_for(workspace_id, project_id, cids)
+        patches_map = await self._store.list_patches_for(workspace_id, project_id, cids)
+        return [
+            CommentThread(
+                comment=c,
+                replies=tuple(replies_map.get(c.id, ())),
+                patches=tuple(patches_map.get(c.id, ())),
+            )
+            for c in comments
+        ]
+
     async def create_comment(
         self,
         scope: AccessScope,
@@ -310,15 +360,23 @@ class CommentService:
         comment_kind: CommentKind = CommentKind.NOTE,
         origin_target_kind: CommentTargetKind | None = None,
         origin_target_id: str | None = None,
+        author_kind: CommentAuthorKind = CommentAuthorKind.AUTHOR,
     ) -> InlineComment:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         cleaned_body = body.strip()
         if not cleaned_body:
             raise ValidationError("Write a comment first.")
+        clean_origin_id = origin_target_id.strip() if origin_target_id else None
+        if (origin_target_kind is None) != (clean_origin_id is None):
+            raise ValidationError(
+                "Provide both origin_target_kind and origin_target_id together, or omit both."
+            )
         content, version_id, field = await self._resolve_surface(
             scope, workspace_id, project_id, target_kind, target_id, target_field
         )
-        if start is not None and end is not None and content:
+        if comment_kind is CommentKind.RIPPLE and not quote.strip() and start is None:
+            anchor = make_anchor("", version_id, 0, 0)
+        elif start is not None and end is not None and content:
             anchor = make_anchor(content, version_id, start, end)
         elif quote and content:
             idx = content.find(quote)
@@ -343,16 +401,78 @@ class CommentService:
             target_id=target_id,
             target_field=field,
             anchor=anchor,
-            author_kind=CommentAuthorKind.AUTHOR,
-            author_user_id=scope.actor_user_id,
+            author_kind=author_kind,
+            author_user_id=(
+                scope.actor_user_id if author_kind is CommentAuthorKind.AUTHOR else None
+            ),
             body=cleaned_body,
             status=CommentStatus.OPEN,
             comment_kind=comment_kind,
             origin_target_kind=origin_target_kind,
-            origin_target_id=origin_target_id.strip() if origin_target_id else None,
+            origin_target_id=clean_origin_id,
         )
         await self._store.save_comment(comment)
         return comment
+
+    async def propose_patch(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        *,
+        scene_id: str,
+        quote: str,
+        replacement: str,
+        reason: str = "",
+        author_kind: CommentAuthorKind = CommentAuthorKind.ASSISTANT,
+    ) -> tuple[InlineComment, InlinePatch]:
+        """Validate ``quote`` against the scene's saved prose and queue an InlinePatch for review."""
+        await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        if not quote:
+            raise ValidationError("Provide the exact quote from the scene to replace.")
+        content, version_id, _ = await self._resolve_surface(
+            scope, workspace_id, project_id, CommentTargetKind.SCENE, scene_id, ""
+        )
+        if not content:
+            raise ValidationError("This scene has no saved prose to patch yet.")
+        idx = content.find(quote)
+        if idx < 0:
+            raise ValidationError("That quote was not found in the scene's current text.")
+        anchor = make_anchor(content, version_id, idx, idx + len(quote))
+        branch_id = await self._branch_id(workspace_id, project_id)
+        body = reason.strip() or "Suggested prose patch"
+        comment = InlineComment(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            id=f"cmt_{uuid7()}",
+            branch_id=branch_id,
+            target_kind=CommentTargetKind.SCENE,
+            target_id=scene_id,
+            target_field="",
+            anchor=anchor,
+            author_kind=author_kind,
+            author_user_id=(
+                scope.actor_user_id if author_kind is CommentAuthorKind.AUTHOR else None
+            ),
+            body=body,
+            status=CommentStatus.OPEN,
+        )
+        await self._store.save_comment(comment)
+        patch = InlinePatch(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            id=f"pch_{uuid7()}",
+            comment_id=comment.id,
+            target_kind=CommentTargetKind.SCENE,
+            target_id=scene_id,
+            target_field="",
+            anchor=anchor,
+            replacement=replacement,
+            reason=body,
+            status=PatchStatus.PROPOSED,
+        )
+        await self._store.save_patch(patch)
+        return comment, patch
 
     async def reply(
         self,

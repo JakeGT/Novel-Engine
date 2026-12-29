@@ -157,6 +157,7 @@ const base = {
   'GET /links': { items: [] },
   'GET /pictures': { items: [] },
   'GET /checks/runs': { items: [] },
+  'GET /plan/pln_s/studio/beat-sheet': null,
 }
 const route = { path: 'plan/:planId/write', at: 'plan/pln_s/write' }
 

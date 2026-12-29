@@ -479,6 +479,8 @@ export function AccessKeys({
               <input
                 type="checkbox"
                 checked={confirmCommit}
+                aria-invalid={commitUnconfirmed}
+                aria-describedby={commitUnconfirmed ? 'commit-confirm-error' : undefined}
                 onChange={(event) => setConfirmCommit(event.target.checked)}
               />
               <span>
@@ -486,7 +488,7 @@ export function AccessKeys({
               </span>
             </label>
             {commitUnconfirmed && (
-              <p className="error-text" role="alert">
+              <p id="commit-confirm-error" className="error-text" role="alert">
                 Confirm that you want this key to approve and commit canon changes.
               </p>
             )}
@@ -527,8 +529,8 @@ export function AccessKeys({
           </div>
           <p>
             To connect an assistant, add this to its MCP settings (in Claude Desktop, Claude Code,
-            Cursor and most others it goes under <code>mcpServers</code> — works with both stateful
-            SSE streaming and single requests):
+            Cursor and most others it goes under <code>mcpServers</code> — works with live updates
+            and single requests):
           </p>
           <Field label="Settings for your assistant">
             {(props) => (
@@ -545,6 +547,9 @@ export function AccessKeys({
           <div className="actions">
             <Button onClick={() => void copy('config', clientConfig(made.key))}>
               {copied === 'config' ? 'Settings copied' : 'Copy settings'}
+            </Button>
+            <Button variant="ghost" onClick={() => setMade(null)}>
+              Done, hide key
             </Button>
           </div>
         </div>

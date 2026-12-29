@@ -54,6 +54,12 @@ export function CommandPalette({ scope, canWrite, onClose, onNewEntry, onGodHand
     { key: 'p-home', label: 'Home', icon: 'home', run: go(base) },
     { key: 'p-bible', label: 'Story bible', icon: 'book', run: go(`${base}/bible`) },
     { key: 'p-review', label: 'Review suggested changes', icon: 'inbox', run: go(`${base}/review`) },
+    { key: 'p-plan', label: 'Story plan', icon: 'layers', run: go(`${base}/plan`) },
+    { key: 'p-manuscript', label: 'Manuscript', icon: 'book', run: go(`${base}/manuscript`) },
+    { key: 'p-revision', label: 'Edit inbox', icon: 'flag', run: go(`${base}/revision-inbox`) },
+    { key: 'p-pacing', label: 'Pacing & outline', icon: 'timeline', run: go(`${base}/pacing`) },
+    { key: 'p-beta', label: 'Beta reader', icon: 'eye', run: go(`${base}/beta-reader`) },
+    { key: 'p-world', label: 'World research', icon: 'pin', run: go(`${base}/world-research`) },
     { key: 'p-history', label: 'History', icon: 'clock', run: go(`${base}/history`) },
     { key: 'p-customize', label: 'Types and fields', icon: 'sliders', run: go(`${base}/customize`) },
   ]

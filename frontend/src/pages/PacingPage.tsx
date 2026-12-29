@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type PlanDriftReport } from '../api/client'
 import { Badge, Button, EmptyState, ErrorNotice, Loading } from '../components/ui'
+import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 const OUTCOME_LABEL: Record<string, string> = {
@@ -10,6 +11,14 @@ const OUTCOME_LABEL: Record<string, string> = {
   no: 'No',
   yes_but: 'Yes, but',
   no_and: 'No, and',
+}
+
+const PACE_LABEL: Record<string, string> = {
+  unwritten: 'Unwritten',
+  action: 'Brisk action',
+  dialogue: 'Dialogue-driven',
+  reflective: 'Reflective',
+  balanced: 'Balanced',
 }
 
 /**
@@ -75,25 +84,25 @@ export function PacingPage() {
 
       {estimateDrift.data && (
         <p className="notice plain" role="status">
-          Plan-vs-prose drift check will read {estimateDrift.data.scenes_included} written scenes (~
+          Plan-vs-prose drift check will read {plural(estimateDrift.data.scenes_included, 'written scene')} (~
           {estimateDrift.data.total_tokens.toLocaleString()} tokens).
         </p>
       )}
 
       {driftReport && (
         <section className="card stack tight" aria-labelledby="plan-drift-heading">
-          <div className="row between">
+          <div className="row spread">
             <h2 id="plan-drift-heading">Plan vs. prose drift report</h2>
-            <Badge tone="neutral">{driftReport.scenes_checked} scenes checked</Badge>
+            <Badge tone="neutral">{plural(driftReport.scenes_checked, 'scene')} checked</Badge>
           </div>
           <p>{driftReport.summary}</p>
           {(driftReport.findings ?? []).length === 0 ? (
             <p className="muted small">No notable drift found between your plan and written scenes.</p>
           ) : (
-            <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            <ul className="stack tight">
               {(driftReport.findings ?? []).map((f, idx) => (
                 <li key={`${f.plan_id}-${idx}`} className="card quiet stack tight">
-                  <div className="row between">
+                  <div className="row spread">
                     <strong>
                       Scene {f.scene_number}: {f.scene_title}
                     </strong>
@@ -101,12 +110,8 @@ export function PacingPage() {
                       Open in Studio
                     </Link>
                   </div>
-                  <p style={{ margin: 0 }}>{f.message}</p>
-                  {f.suggestion && (
-                    <p className="muted small" style={{ margin: 0 }}>
-                      Suggestion: {f.suggestion}
-                    </p>
-                  )}
+                  <p>{f.message}</p>
+                  {f.suggestion && <p className="muted small">Suggestion: {f.suggestion}</p>}
                 </li>
               ))}
             </ul>
@@ -186,22 +191,27 @@ export function PacingPage() {
                   const pct = Math.round(pov.word_share * 100)
                   return (
                     <div key={pov.name} className="stack tight">
-                      <div className="row between">
+                      <div className="row spread">
                         <span>
                           <strong>{pov.name}</strong>{' '}
                           <span className="muted small">
-                            ({pov.scene_count} scenes · {pov.word_count.toLocaleString()} words ·{' '}
-                            {pct}%)
+                            ({plural(pov.scene_count, 'scene')} · {pov.word_count.toLocaleString()}{' '}
+                            words · {pct}%)
                           </span>
                         </span>
                         {pov.gap_warning && (
-                          <Badge tone="warn">Away for {pov.max_gap_scenes} scenes</Badge>
+                          <Badge tone="warn">Away for {plural(pov.max_gap_scenes, 'scene')}</Badge>
                         )}
                       </div>
                       <div
+                        role="progressbar"
+                        aria-valuenow={pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${pov.name} share of words: ${pct}%`}
                         style={{
                           height: '8px',
-                          background: 'var(--border)',
+                          background: 'var(--line)',
                           borderRadius: '4px',
                           overflow: 'hidden',
                         }}
@@ -224,61 +234,62 @@ export function PacingPage() {
           <section className="card stack tight" aria-labelledby="reverse-outline-heading">
             <h2 id="reverse-outline-heading">Reverse outline</h2>
             <div style={{ overflowX: 'auto' }}>
-              <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <table className="diff-table">
+                <caption className="sr-only">Reverse outline by scene</caption>
                 <thead>
                   <tr>
-                    <th style={{ textAlign: 'left', padding: '0.5rem' }}>Scene</th>
-                    <th style={{ textAlign: 'left', padding: '0.5rem' }}>Viewpoint</th>
-                    <th style={{ textAlign: 'right', padding: '0.5rem' }}>Words</th>
-                    <th style={{ textAlign: 'left', padding: '0.5rem' }}>Rhythm</th>
-                    <th style={{ textAlign: 'left', padding: '0.5rem' }}>Outcome</th>
-                    <th style={{ textAlign: 'left', padding: '0.5rem' }}>Planned</th>
-                    <th style={{ textAlign: 'left', padding: '0.5rem' }}>Written reality</th>
+                    <th scope="col">Scene</th>
+                    <th scope="col">Viewpoint</th>
+                    <th scope="col" style={{ textAlign: 'right' }}>
+                      Words
+                    </th>
+                    <th scope="col">Rhythm</th>
+                    <th scope="col">Outcome</th>
+                    <th scope="col">Planned</th>
+                    <th scope="col">Written reality</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(data.scenes ?? []).map((scene) => (
-                    <tr key={scene.plan_id} style={{ borderTop: '1px solid var(--border)' }}>
-                      <td style={{ padding: '0.5rem', verticalAlign: 'top' }}>
+                    <tr key={scene.plan_id}>
+                      <td>
                         <Link to={`${base}/plan/${scene.plan_id}/write`}>
                           <strong>
                             {scene.scene_number}. {scene.title}
                           </strong>
                         </Link>
-                        {scene.arc_title && (
-                          <div className="muted small">{scene.arc_title}</div>
-                        )}
+                        {scene.arc_title && <div className="muted small">{scene.arc_title}</div>}
                         {(scene.tk_count ?? 0) > 0 && (
                           <Badge tone="warn">{scene.tk_count} [TK]</Badge>
                         )}
                       </td>
-                      <td style={{ padding: '0.5rem', verticalAlign: 'top' }}>
-                        {scene.pov_name ?? <span className="muted">—</span>}
-                      </td>
-                      <td style={{ padding: '0.5rem', textAlign: 'right', verticalAlign: 'top' }}>
+                      <td>{scene.pov_name ?? <span className="muted">—</span>}</td>
+                      <td style={{ textAlign: 'right' }}>
                         {scene.written ? scene.words.toLocaleString() : '—'}
                       </td>
-                      <td style={{ padding: '0.5rem', verticalAlign: 'top' }}>
-                        <Badge tone="neutral">{scene.pace_tag}</Badge>
+                      <td>
+                        <Badge tone="neutral">
+                          {PACE_LABEL[scene.pace_tag] ?? scene.pace_tag}
+                        </Badge>
                         {scene.written && (
                           <div className="muted small">
                             {Math.round(scene.dialogue_share * 100)}% dialogue
                           </div>
                         )}
                       </td>
-                      <td style={{ padding: '0.5rem', verticalAlign: 'top' }}>
+                      <td>
                         {scene.outcome ? (
                           OUTCOME_LABEL[scene.outcome] ?? scene.outcome
                         ) : (
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td style={{ padding: '0.5rem', verticalAlign: 'top', maxWidth: '240px' }}>
+                      <td style={{ maxWidth: '240px' }}>
                         {scene.planned_summary || scene.planned_goal || (
                           <span className="muted">No plan note</span>
                         )}
                       </td>
-                      <td style={{ padding: '0.5rem', verticalAlign: 'top', maxWidth: '260px' }}>
+                      <td style={{ maxWidth: '260px' }}>
                         {scene.written ? (
                           scene.written_summary
                         ) : (

@@ -1,6 +1,6 @@
 # Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
 id: character-voice-audition
-version: 1
+version: 2
 
 ##### case: solo audition
 
@@ -8,7 +8,7 @@ version: 1
 You are a fiction dialogue coach helping an author discover how their characters speak.
 
 Rules:
-- Write 5 distinct candidate spoken lines for Mara Voss across these registers: casual, under_pressure, lying. Each line should be 1 to 3 sentences, playable aloud, with distinct rhythm, syntax, and diction.
+- Write 5 distinct candidate spoken lines for the character in the fenced material covering the requested registers listed in the material. Each line should be 1 to 3 sentences, playable aloud, with distinct rhythm, syntax, and diction.
 - Follow every speech rule (cadence, vocabulary, contractions, verbal tics, and what the character never does).
 - Return ONLY spoken words in each candidate's `line` field (no quotation marks, no stage directions, no 'he said' tags).
 - Do not copy existing sample lines verbatim; show fresh phrasing in the same voice.
@@ -23,12 +23,15 @@ Harbour inspector, pragmatic and guarded.
 Mara Voss:
   Rules — cadence: clipped; never: apologizes unnecessarily.
 
+## Requested registers
+casual, under_pressure, lying
+
 ## Existing kept samples (do not repeat verbatim)
 - "Save the speech for the magistrate."
-<<<END MATERIAL-1>>>
 
-Situation or prompt:
+## Audition situation
 Caught searching a dockyard ledger after dark.
+<<<END MATERIAL-1>>>
 
 Produce the audition candidate lines now.
 
@@ -38,7 +41,7 @@ Produce the audition candidate lines now.
 You are a fiction dialogue coach helping an author discover how their characters speak.
 
 Rules:
-- Write a crisp 4-to-6-turn dialogue banter exchange between Mara Voss and Tobin so the author can audition their chemistry and keep standout lines as voice references. Alternate speakers cleanly and label each turn with the exact speaker name.
+- Write a crisp 4-to-6-turn dialogue banter exchange between the two characters in the fenced material so the author can audition their chemistry and keep standout lines as voice references. Alternate speakers cleanly and label each turn with the exact speaker name.
 - Follow every speech rule (cadence, vocabulary, contractions, verbal tics, and what the character never does).
 - Return ONLY spoken words in each candidate's `line` field (no quotation marks, no stage directions, no 'he said' tags).
 - Do not copy existing sample lines verbatim; show fresh phrasing in the same voice.
@@ -59,10 +62,10 @@ Smuggler with dry wit.
 ## Speech rules for Tobin
 Tobin:
   Rules — cadence: unhurried; verbal tics: calls people friend.
-<<<END MATERIAL-1>>>
 
-Situation or prompt:
+## Audition situation
 Arguing over who locks the customs gate.
+<<<END MATERIAL-1>>>
 
 Produce the audition candidate lines now.
 
@@ -102,7 +105,7 @@ Produce the audition candidate lines now.
       "type": "object"
     }
   },
-  "description": "Structured output for character-voice-audition/1.",
+  "description": "Structured output for character-voice-audition.",
   "properties": {
     "candidates": {
       "description": "4 to 6 candidate spoken lines (or 4 to 6 turns in a 2-character banter exchange)",

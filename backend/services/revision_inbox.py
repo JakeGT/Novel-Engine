@@ -7,11 +7,10 @@ from datetime import datetime
 from typing import Any, Literal
 
 from backend.domain.comments import CommentKind, CommentStatus, CommentTargetKind, InlineComment
-from backend.domain.errors import NotFoundError
 from backend.domain.identity import AccessScope
-from backend.domain.knowledge import reading_order
 from backend.domain.tenancy import Permission
 from backend.domain.tk_markers import scan_tk_markers
+from backend.services.story_scenes import load_reading_order_scenes
 
 InboxStatusFilter = Literal["open", "resolved", "all"]
 InboxKindFilter = Literal["all", "tk", "ripple", "comment"]
@@ -106,42 +105,31 @@ class RevisionInboxService:
         kind: InboxKindFilter = "all",
     ) -> RevisionInboxReport:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        branch = await self._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
+        loaded = await load_reading_order_scenes(
+            reader=self._reader,
+            journal=self._journal,
+            studio_store=self._studio_store,
+            sources=self._sources,
+            workspace_id=workspace_id,
+            project_id=project_id,
         )
-        branch_id = None if branch.is_root else branch.id
-
-        plan_items = await self._reader.list_plan_items(
-            workspace_id=workspace_id, project_id=project_id
-        )
-        ordered_scenes = reading_order(plan_items)
-        plan_by_id = {item.id: item for item in plan_items}
-        scene_index = {scene.id: idx for idx, scene in enumerate(ordered_scenes, start=1)}
-
-        manuscripts = dict(
-            await self._studio_store.manuscripts_for(
-                workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-            )
-        )
+        branch_id = loaded.branch_id
+        plan_by_id = loaded.items_by_id
+        scene_index = {sc.item.id: sc.scene_number for sc in loaded.scenes}
 
         tk_items: list[TkInboxItem] = []
-        for idx, scene in enumerate(ordered_scenes, start=1):
-            source_id = manuscripts.get(scene.id)
-            if not source_id:
+        for sc in loaded.scenes:
+            if sc.source_id is None or sc.version is None:
                 continue
-            try:
-                _, current, _ = await self._sources.version(workspace_id, project_id, source_id)
-            except NotFoundError:
-                continue
-            for m_idx, marker in enumerate(scan_tk_markers(current.content or ""), start=1):
+            for m_idx, marker in enumerate(scan_tk_markers(sc.raw_content), start=1):
                 tk_items.append(
                     TkInboxItem(
-                        id=f"tk:{scene.id}:{marker.start}:{m_idx}",
-                        plan_id=scene.id,
-                        scene_number=idx,
-                        scene_title=scene.title,
-                        source_id=source_id,
-                        version_id=current.id,
+                        id=f"tk:{sc.item.id}:{marker.start}:{m_idx}",
+                        plan_id=sc.item.id,
+                        scene_number=sc.scene_number,
+                        scene_title=sc.item.title,
+                        source_id=sc.source_id,
+                        version_id=sc.version.id,
                         start=marker.start,
                         end=marker.end,
                         line_number=marker.line_number,
@@ -151,18 +139,64 @@ class RevisionInboxService:
                     )
                 )
 
-        entities = await self._reader.list_entities(
-            workspace_id=workspace_id, project_id=project_id, include_retired=True, limit=1000
+        all_comments: list[InlineComment] = await self._comment_store.list_comments(
+            workspace_id, project_id, branch_id=branch_id
         )
-        entity_names = {e.id: e.name for e in entities}
+        open_ripple_count = sum(
+            1
+            for c in all_comments
+            if c.comment_kind is CommentKind.RIPPLE and c.status is CommentStatus.OPEN
+        )
+        open_comment_count = sum(
+            1
+            for c in all_comments
+            if c.comment_kind is CommentKind.NOTE and c.status is CommentStatus.OPEN
+        )
+        resolved_count = sum(1 for c in all_comments if c.status is CommentStatus.RESOLVED)
+
+        if kind == "tk":
+            return RevisionInboxReport(
+                branch_id=branch_id,
+                tk_count=len(tk_items),
+                open_ripple_count=open_ripple_count,
+                open_comment_count=open_comment_count,
+                resolved_count=resolved_count,
+                tk_markers=tuple(tk_items) if status != "resolved" else (),
+                ripple_notes=(),
+                comments=(),
+            )
+
+        filtered_comments = [
+            c
+            for c in all_comments
+            if (status == "all")
+            or (status == "open" and c.status is CommentStatus.OPEN)
+            or (status == "resolved" and c.status is CommentStatus.RESOLVED)
+        ]
+        if kind == "ripple":
+            filtered_comments = [
+                c for c in filtered_comments if c.comment_kind is CommentKind.RIPPLE
+            ]
+        elif kind == "comment":
+            filtered_comments = [c for c in filtered_comments if c.comment_kind is CommentKind.NOTE]
+
+        entity_names: dict[str, str] = {}
         source_titles: dict[str, str] = {}
-        try:
-            for src in await self._sources.list_sources(
-                workspace_id=workspace_id, project_id=project_id
-            ):
-                source_titles[src.id] = src.title
-        except Exception:  # noqa: BLE001
-            pass
+        if filtered_comments:
+            entities = await self._reader.list_entities(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                include_retired=True,
+                limit=5000,
+            )
+            entity_names = {e.id: e.name for e in entities}
+            if hasattr(self._sources, "all_texts"):
+                for src in await self._sources.all_texts(workspace_id, project_id):
+                    source_titles[src.id] = src.title
+
+        counts_by_comment = await self._comment_store.reply_and_patch_counts(
+            workspace_id, project_id, [c.id for c in filtered_comments]
+        )
 
         def _label_for(tk: CommentTargetKind | None, tid: str | None) -> str | None:
             if tk is None or not tid:
@@ -176,32 +210,10 @@ class RevisionInboxService:
                 return source_titles.get(tid, tid)
             return tid
 
-        all_comments: list[InlineComment] = await self._comment_store.list_comments(
-            workspace_id, project_id, branch_id=branch_id
-        )
-
-        open_ripple_count = sum(
-            1
-            for c in all_comments
-            if c.comment_kind is CommentKind.RIPPLE and c.status is CommentStatus.OPEN
-        )
-        open_comment_count = sum(
-            1
-            for c in all_comments
-            if c.comment_kind is CommentKind.NOTE and c.status is CommentStatus.OPEN
-        )
-        resolved_count = sum(1 for c in all_comments if c.status is CommentStatus.RESOLVED)
-
         ripples: list[CommentInboxItem] = []
         notes: list[CommentInboxItem] = []
-        for c in all_comments:
-            if status == "open" and c.status is not CommentStatus.OPEN:
-                continue
-            if status == "resolved" and c.status is not CommentStatus.RESOLVED:
-                continue
-            replies = await self._comment_store.list_replies(workspace_id, project_id, c.id)
-            patches = await self._comment_store.list_patches(workspace_id, project_id, c.id)
-            open_patches = sum(1 for p in patches if p.status.value == "proposed")
+        for c in filtered_comments:
+            reply_count, open_patches = counts_by_comment.get(c.id, (0, 0))
             s_num = (
                 scene_index.get(c.target_id) if c.target_kind is CommentTargetKind.SCENE else None
             )
@@ -220,7 +232,7 @@ class RevisionInboxService:
                 quote=c.anchor.quote,
                 start=c.anchor.start,
                 end=c.anchor.end,
-                reply_count=len(replies),
+                reply_count=reply_count,
                 open_patch_count=open_patches,
                 created_at=c.created_at,
                 updated_at=c.updated_at,

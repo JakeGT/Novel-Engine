@@ -1800,8 +1800,19 @@ class StudioService:
                 workspace_id=workspace_id, project_id=project_id, entity_id=context.point_of_view
             )
             pov = entity.name if entity is not None else None
-        reads = context.manifest.words + INSTRUCTION_WORDS + len(voice.split())
+        draft_mode = str(payload.get("mode") or "whole")
+        wants_polish = bool(payload.get("polish_voices") and self.character_voices is not None)
+        reads = (
+            context.manifest.words
+            + INSTRUCTION_WORDS
+            + len(voice.split())
+            + (450 if draft_mode == "continue" else 0)
+        )
         per_draft = math.ceil(reads * TOKENS_PER_WORD) + math.ceil(words * TOKENS_PER_WORD)
+        if wants_polish:
+            per_draft += math.ceil((words + 350) * TOKENS_PER_WORD) + math.ceil(
+                words * TOKENS_PER_WORD
+            )
 
         def call_key(number: int) -> str:
             # One key per call and per attempt: a run taken over never collides with the
@@ -1821,7 +1832,6 @@ class StudioService:
                 await self.sending(scope, workspace_id, now, role="draft"),
                 doing="Writing these drafts" if variants > 1 else "Writing this draft",
             )
-        draft_mode = str(payload.get("mode") or "whole")
         target_beats = tuple(str(b) for b in (payload.get("target_beat_ids") or ()) if str(b))
         beat_plan_text = ""
         saved_sheet = None
@@ -1830,12 +1840,18 @@ class StudioService:
                 scope, workspace_id, project_id, payload["plan_id"]
             )
         if saved_sheet is not None and saved_sheet.beats:
-            from backend.domain.character_voice import format_beat_sheet_for_prompt
+            from backend.domain.character_voice import BeatStatus, format_beat_sheet_for_prompt
 
+            if draft_mode == "continue" and not target_beats:
+                target_beats = tuple(
+                    b.id
+                    for b in saved_sheet.beats
+                    if b.status is BeatStatus.PLANNED and b.text.strip()
+                )
             beat_plan_text = format_beat_sheet_for_prompt(
                 saved_sheet,
                 target_beat_ids=target_beats or None,
-                only_planned=draft_mode == "continue" and not target_beats,
+                only_planned=draft_mode == "continue" and not payload.get("target_beat_ids"),
             )
         elif payload.get("beat_plan") and draft_mode == "whole":
             await ctx.step("Planning beats and detail focus", 8)
@@ -1943,6 +1959,11 @@ class StudioService:
         last_agent_run_id: str | None = None
         streams = self.streams
         read_tokens = math.ceil(reads * TOKENS_PER_WORD)
+        polish_voices_block = ""
+        if wants_polish and self.character_voices is not None:
+            polish_voices_block, _ = await self.character_voices.active_voices_block_for_scene(
+                workspace_id, project_id, payload["plan_id"]
+            )
         for index, number in enumerate(to_make):
             stage = f"Writing draft {number} of {variants}" if variants > 1 else "Writing the draft"
             await ctx.step(stage, 10 + int(85 * (number - 1) / variants))
@@ -2101,20 +2122,18 @@ class StudioService:
             )
             content = clean_draft(response.text)
             if not content:
-                # An empty answer is not a draft; nothing is stored from it.
+                await self._end_streams(job)
                 raise AIInvalidOutputError("the provider returned no prose")
-            if payload.get("polish_voices") and self.character_voices is not None:
-                voices_block, _ = await self.character_voices.active_voices_block_for_scene(
-                    workspace_id, project_id, payload["plan_id"]
-                )
-                if voices_block.strip():
-                    from backend.services.character_voice_service import dialogue_polish_messages
+            if polish_voices_block.strip():
+                try:
+                    from backend.services.character_voice_prompts import dialogue_polish_messages
 
-                    await ctx.step("Polishing character dialogue voices", 92)
+                    polish_progress = min(95, 10 + int(85 * (number - 0.15) / variants))
+                    await ctx.step("Polishing character dialogue voices", polish_progress)
                     polish_key = f"{job.id}:{job.attempts}:{number}:polish-voices"
                     polish_msgs = dialogue_polish_messages(
                         prose=content,
-                        character_voices=voices_block,
+                        character_voices=polish_voices_block,
                         author_voice=voice,
                         pov=pov,
                     )
@@ -2145,6 +2164,9 @@ class StudioService:
                     cleaned_polish = clean_draft(polished.text)
                     if cleaned_polish:
                         content = cleaned_polish
+                except BaseException:
+                    await self._end_streams(job)
+                    raise
             await self._store.add_draft(
                 SceneDraft(
                     workspace_id=workspace_id,

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from backend.domain.canon.plans import PlanItem, PlanKind
-from backend.domain.errors import NotFoundError, ValidationError
+from backend.domain.errors import ValidationError
 from backend.domain.identity import AccessScope
-from backend.domain.knowledge import reading_order
 from backend.domain.manuscript import (
     MIME_TYPES,
     ChapterGrouping,
@@ -25,6 +25,27 @@ from backend.domain.manuscript import (
     safe_export_filename,
 )
 from backend.domain.tenancy import Permission
+from backend.services.story_scenes import load_reading_order_scenes
+
+
+def _render_export(
+    compiled: CompiledManuscript,
+    export_format: ExportFormat,
+    *,
+    latex_class: LatexDocClass,
+    book_seed: str,
+) -> bytes:
+    if export_format == "markdown":
+        return export_markdown(compiled)
+    if export_format == "docx":
+        return export_docx(compiled, preset="clean")
+    if export_format == "docx_manuscript":
+        return export_docx(compiled, preset="shunn")
+    if export_format == "epub":
+        return export_epub(compiled, book_seed=book_seed)
+    if export_format == "latex":
+        return export_latex(compiled, document_class=latex_class)
+    raise ValidationError(f"Unsupported export format: {export_format}")
 
 
 class ManuscriptService:
@@ -90,80 +111,44 @@ class ManuscriptService:
         include_unwritten: bool = False,
     ) -> CompiledManuscript:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        branch = await self._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
+        loaded = await load_reading_order_scenes(
+            reader=self._reader,
+            journal=self._journal,
+            studio_store=self._studio_store,
+            sources=self._sources,
+            workspace_id=workspace_id,
+            project_id=project_id,
         )
-        branch_id = None if branch.is_root else branch.id
-
-        plan_items = await self._reader.list_plan_items(
-            workspace_id=workspace_id, project_id=project_id
-        )
-        plan_by_id = {item.id: item for item in plan_items}
-        ordered_scenes = reading_order(plan_items)
-
         entities = await self._reader.list_entities(
-            workspace_id=workspace_id, project_id=project_id, include_retired=True, limit=1000
+            workspace_id=workspace_id, project_id=project_id, include_retired=True, limit=5000
         )
         entity_names = {e.id: e.name for e in entities}
 
-        manuscripts = dict(
-            await self._studio_store.manuscripts_for(
-                workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-            )
-        )
-
-        def _ancestors(scene: PlanItem) -> tuple[PlanItem | None, PlanItem | None]:
-            arc: PlanItem | None = None
-            beat: PlanItem | None = None
-            seen: set[str] = set()
-            pid = scene.parent_id
-            while pid and pid not in seen:
-                seen.add(pid)
-                parent = plan_by_id.get(pid)
-                if parent is None:
-                    break
-                if parent.kind is PlanKind.BEAT and beat is None:
-                    beat = parent
-                elif parent.kind is PlanKind.ARC and arc is None:
-                    arc = parent
-                pid = parent.parent_id
-            return arc, beat
-
         scene_inputs: list[ManuscriptSceneInput] = []
-        for idx, scene in enumerate(ordered_scenes, start=1):
-            arc, beat = _ancestors(scene)
-            pov_id = next(iter(scene.refs_as("point_of_view")), None)
+        for sc in loaded.scenes:
+            pov_id = next(iter(sc.item.refs_as("point_of_view")), None)
             pov_name = entity_names.get(pov_id, pov_id) if pov_id else None
-            source_id = manuscripts.get(scene.id)
-            version_id: str | None = None
-            raw_content = ""
-            if source_id:
-                try:
-                    _, current, _ = await self._sources.version(workspace_id, project_id, source_id)
-                    version_id = current.id
-                    raw_content = current.content or ""
-                except NotFoundError:
-                    raw_content = ""
             scene_inputs.append(
                 ManuscriptSceneInput(
-                    plan_id=scene.id,
-                    scene_number=idx,
-                    title=scene.title,
-                    arc_id=arc.id if arc else None,
-                    arc_title=arc.title if arc else None,
-                    beat_id=beat.id if beat else None,
-                    beat_title=beat.title if beat else None,
+                    plan_id=sc.item.id,
+                    scene_number=sc.scene_number,
+                    title=sc.item.title,
+                    arc_id=sc.arc_id,
+                    arc_title=sc.arc_title,
+                    beat_id=sc.beat_id,
+                    beat_title=sc.beat_title,
                     pov_name=pov_name,
-                    source_id=source_id,
-                    version_id=version_id,
-                    raw_content=raw_content,
+                    source_id=sc.source_id,
+                    version_id=sc.version_id,
+                    raw_content=sc.raw_content,
                 )
             )
 
         resolved_title = (title or "").strip() or await self._default_title(
-            scope, workspace_id, project_id, plan_items
+            scope, workspace_id, project_id, list(loaded.items_by_id.values())
         )
-        return compile_manuscript(
+        return await asyncio.to_thread(
+            compile_manuscript,
             scene_inputs,
             front_matter=FrontMatter(
                 title=resolved_title,
@@ -171,12 +156,54 @@ class ManuscriptService:
                 author_name=author_name.strip(),
                 epigraph=epigraph.strip(),
             ),
-            branch_id=branch_id,
+            branch_id=loaded.branch_id,
             grouping=grouping,
             tk_mode=tk_mode,
             scene_break=scene_break,
             include_unwritten=include_unwritten,
         )
+
+    async def export_with_meta(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        *,
+        export_format: ExportFormat,
+        grouping: ChapterGrouping = "beats_as_chapters",
+        tk_mode: TkExportMode = "keep",
+        scene_break: str = "* * *",
+        title: str | None = None,
+        subtitle: str = "",
+        author_name: str = "",
+        epigraph: str = "",
+        latex_class: LatexDocClass = "book",
+    ) -> tuple[bytes, str, str, CompiledManuscript]:
+        compiled = await self.compile(
+            scope,
+            workspace_id,
+            project_id,
+            grouping=grouping,
+            tk_mode=tk_mode,
+            scene_break=scene_break,
+            title=title,
+            subtitle=subtitle,
+            author_name=author_name,
+            epigraph=epigraph,
+            include_unwritten=False,
+        )
+        if compiled.written_scenes == 0:
+            raise ValidationError("Write at least one scene before exporting your manuscript.")
+
+        payload = await asyncio.to_thread(
+            _render_export,
+            compiled,
+            export_format,
+            latex_class=latex_class,
+            book_seed=f"{workspace_id}:{project_id}",
+        )
+        filename = safe_export_filename(compiled.front_matter.title, export_format)
+        return payload, MIME_TYPES[export_format], filename, compiled
 
     async def export(
         self,
@@ -194,10 +221,11 @@ class ManuscriptService:
         epigraph: str = "",
         latex_class: LatexDocClass = "book",
     ) -> tuple[bytes, str, str]:
-        compiled = await self.compile(
+        payload, media_type, filename, _ = await self.export_with_meta(
             scope,
             workspace_id,
             project_id,
+            export_format=export_format,
             grouping=grouping,
             tk_mode=tk_mode,
             scene_break=scene_break,
@@ -205,26 +233,9 @@ class ManuscriptService:
             subtitle=subtitle,
             author_name=author_name,
             epigraph=epigraph,
-            include_unwritten=False,
+            latex_class=latex_class,
         )
-        if compiled.written_scenes == 0:
-            raise ValidationError("Write at least one scene before exporting your manuscript.")
-
-        if export_format == "markdown":
-            payload = export_markdown(compiled)
-        elif export_format == "docx":
-            payload = export_docx(compiled, preset="clean")
-        elif export_format == "docx_manuscript":
-            payload = export_docx(compiled, preset="shunn")
-        elif export_format == "epub":
-            payload = export_epub(compiled)
-        elif export_format == "latex":
-            payload = export_latex(compiled, document_class=latex_class)
-        else:
-            raise ValidationError(f"Unsupported export format: {export_format}")
-
-        filename = safe_export_filename(compiled.front_matter.title, export_format)
-        return payload, MIME_TYPES[export_format], filename
+        return payload, media_type, filename
 
 
 __all__ = ["ManuscriptService"]

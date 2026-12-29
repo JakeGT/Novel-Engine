@@ -215,13 +215,19 @@ class SceneBeatSheet:
 
 
 def _applies_at(
-    applies_from: float | None, applies_until: float | None, moment: float | None
+    applies_from: float | None,
+    applies_until: float | None,
+    moment: float | None,
+    *,
+    moment_hi: float | None = None,
 ) -> bool:
-    if moment is None:
+    if moment is None and moment_hi is None:
         return True
-    if applies_from is not None and moment < applies_from:
+    lo = moment if moment is not None else moment_hi
+    hi = moment_hi if moment_hi is not None else moment
+    if lo is not None and applies_until is not None and lo > applies_until:
         return False
-    if applies_until is not None and moment > applies_until:
+    if hi is not None and applies_from is not None and hi < applies_from:
         return False
     return True
 
@@ -231,35 +237,36 @@ def resolve_voice_profile(
     *,
     branch_id: str | None = None,
     scene_moment: float | None = None,
+    scene_moment_end: float | None = None,
 ) -> CharacterVoiceProfile | None:
     """Pick the active voice profile for one character.
 
     Resolution order:
     1. Branch-matching profiles outrank main-branch (``branch_id is None``) profiles.
-    2. When ``scene_moment`` is known, timed profiles covering that moment outrank
-       untimed defaults; timed profiles outside the moment are ignored.
+    2. When ``scene_moment`` (or ``scene_moment_end``) is known, timed profiles covering that
+       moment outrank untimed defaults; timed profiles outside the moment are ignored.
+       When no scene moment is known, untimed default profiles strictly outrank time-bounded
+       profiles so future-arc profiles never leak into undated/early scenes.
     3. Most recently updated wins ties deterministically.
     """
+    has_moment = scene_moment is not None or scene_moment_end is not None
     eligible = [
         p
         for p in profiles
         if (p.branch_id == branch_id or p.branch_id is None)
-        and _applies_at(p.applies_from, p.applies_until, scene_moment)
+        and _applies_at(p.applies_from, p.applies_until, scene_moment, moment_hi=scene_moment_end)
     ]
     if not eligible:
         return None
 
     def rank(profile: CharacterVoiceProfile) -> tuple[int, int, datetime, str]:
         branch_match = 1 if (branch_id is not None and profile.branch_id == branch_id) else 0
-        timed_specific = (
-            1
-            if (
-                scene_moment is not None
-                and (profile.applies_from is not None or profile.applies_until is not None)
-            )
-            else 0
-        )
-        return (branch_match, timed_specific, profile.updated_at, profile.id)
+        is_timed = profile.applies_from is not None or profile.applies_until is not None
+        if has_moment:
+            specificity = 1 if is_timed else 0
+        else:
+            specificity = 0 if is_timed else 1
+        return (branch_match, specificity, profile.updated_at, profile.id)
 
     return max(eligible, key=rank)
 
@@ -366,6 +373,7 @@ def format_beat_sheet_for_prompt(
     *,
     target_beat_ids: Sequence[str] | None = None,
     only_planned: bool = False,
+    speaker_names: Mapping[str, str] | None = None,
 ) -> str:
     """Render a persisted ``SceneBeatSheet`` as the beat guide block for drafting."""
     selected_ids = set(target_beat_ids) if target_beat_ids else None
@@ -376,15 +384,19 @@ def format_beat_sheet_for_prompt(
         and (selected_ids is None or b.id in selected_ids)
         and (not only_planned or b.status is BeatStatus.PLANNED)
     ]
+    has_drafted = any(b.status is BeatStatus.DRAFTED for b in sheet.beats)
+    names = speaker_names or {}
     lines: list[str] = ["## Scene beat & detail focus (prepared for this draft)"]
-    if sheet.opening_bridge.strip():
+    if sheet.opening_bridge.strip() and not (only_planned and has_drafted):
         lines.append(f"- Opening bridge: {sheet.opening_bridge.strip()}")
     if beats:
         lines.append("- Beats in order:")
         for index, beat in enumerate(beats[:MAX_BEATS_PER_SCENE], start=1):
             reg = ""
             if beat.speaker_registers:
-                pairs = ", ".join(f"{k}: {v}" for k, v in beat.speaker_registers.items())
+                pairs = ", ".join(
+                    f"{names.get(k, k)}: {v}" for k, v in beat.speaker_registers.items()
+                )
                 reg = f" [voice registers: {pairs}]"
             lines.append(f"  {index}. {beat.text.strip()}{reg}")
     if sheet.show_details:

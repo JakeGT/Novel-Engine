@@ -194,6 +194,8 @@ class Container:
     world_open_data: Any = None
     world_research_store: Any = None
     world_research_service: Any = None
+    # Stateful Streamable HTTP + SSE MCP session store (ADR-033).
+    mcp_sessions: Any = None
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -204,6 +206,8 @@ class Container:
         await self.ai.aclose()
         if self.identity_provider is not None:
             await self.identity_provider.aclose()
+        if self.world_open_data is not None and hasattr(self.world_open_data, "aclose"):
+            await self.world_open_data.aclose()
         if self.database is not None:
             await self.database.aclose()
 
@@ -406,8 +410,10 @@ def build_container(settings: Settings | None = None) -> Container:
         purger=purger,
     )
     from backend.adapters.access_key_store import PostgresAccessKeyStore
+    from backend.api.mcp_server import McpSessionStore
     from backend.services.access_key_service import AccessKeyService
 
+    container.mcp_sessions = McpSessionStore()
     container.access_keys = PostgresAccessKeyStore(database.session_factory)
     purger.attach_access_keys(container.access_keys)
     container.access_key_service = AccessKeyService(
@@ -416,6 +422,7 @@ def build_container(settings: Settings | None = None) -> Container:
         identity_store=identity_store,
         rate_limiter=container.rate_limiter,
         settings=resolved,
+        on_revoke=container.mcp_sessions.revoke_key,
     )
     container.credential_service = CredentialService(
         container.credentials,
@@ -1164,8 +1171,10 @@ def build_container(settings: Settings | None = None) -> Container:
         reader=container.canon_repository,
         journal=container.journal,
         studio=container.studio_service,
+        studio_store=container.studio_store,
         sources=container.source_service,
         comments=container.comment_store,
+        story_time=container.story_time_service,
         ai=container.ai,
         settings=resolved,
         credentials=container.credential_service,
@@ -1185,6 +1194,7 @@ def build_container(settings: Settings | None = None) -> Container:
         settings=resolved,
         credentials=container.credential_service,
         usage=container.usage_service,
+        controls=container.assistant_settings,
         previews=container.studio_service.previews,
         tenancy=container.tenancy_service,
         model=resolved.AI_MODEL,

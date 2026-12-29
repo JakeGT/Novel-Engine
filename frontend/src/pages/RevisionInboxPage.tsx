@@ -1,15 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type CommentInboxItem } from '../api/client'
 import { Badge, Button, EmptyState, ErrorNotice, Field, Loading } from '../components/ui'
+import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 type KindTab = 'all' | 'tk' | 'ripple' | 'comment'
 type StatusTab = 'open' | 'resolved' | 'all'
 
 /**
- * Book-wide Revision Inbox uniting [TK] placeholders, cross-scene Ripple Notes,
+ * Book-wide Edit Inbox uniting [TK] placeholders, cross-scene Ripple Notes,
  * and open inline comments in reading order (ADR-031, WRT-003).
  */
 export function RevisionInboxPage() {
@@ -27,6 +28,7 @@ export function RevisionInboxPage() {
   const inboxQuery = useQuery({
     queryKey: scopedKey(scope, 'revision-inbox', statusFilter, kind),
     queryFn: () => api.revisionInbox(scope, { status: statusFilter, kind }),
+    placeholderData: keepPreviousData,
   })
   const outlineQuery = useQuery({
     queryKey: scopedKey(scope, 'plan'),
@@ -37,6 +39,7 @@ export function RevisionInboxPage() {
 
   const invalidate = () => {
     void client.invalidateQueries({ queryKey: scopedKey(scope, 'revision-inbox') })
+    void client.invalidateQueries({ queryKey: scopedKey(scope, 'comments') })
   }
 
   const createRipple = useMutation({
@@ -73,8 +76,8 @@ export function RevisionInboxPage() {
 
   const linkForComment = (item: CommentInboxItem): string => {
     if (item.target_kind === 'scene') {
-      const hash = item.end > item.start ? `#at=${item.start}-${item.end}` : ''
-      return `${base}/plan/${item.target_id}/write${hash}`
+      const at = item.end > item.start ? `?at=${item.start}-${item.end}` : ''
+      return `${base}/plan/${item.target_id}/write${at}`
     }
     if (item.target_kind === 'plan_item') return `${base}/plan`
     if (item.target_kind === 'source_text') return `${base}/texts/${item.target_id}`
@@ -92,13 +95,20 @@ export function RevisionInboxPage() {
           </p>
         </div>
         {canWrite && scenes.length > 0 && (
-          <Button variant="primary" icon="plus" onClick={() => setComposeOpen((v) => !v)}>
+          <Button
+            variant="primary"
+            icon="plus"
+            aria-expanded={composeOpen}
+            onClick={() => setComposeOpen((v) => !v)}
+          >
             {composeOpen ? 'Cancel ripple note' : 'New ripple note'}
           </Button>
         )}
       </header>
 
       <ErrorNotice error={inboxQuery.error} prefix="Could not load edit inbox" />
+      <ErrorNotice error={outlineQuery.error} prefix="Could not load story scenes" />
+      <ErrorNotice error={toggleStatus.error} prefix="Could not update note status" />
 
       {composeOpen && (
         <section className="card stack tight" aria-label="Drop a ripple note">
@@ -107,7 +117,7 @@ export function RevisionInboxPage() {
             Record a downstream or upstream adjustment you noticed while drafting so you do not lose
             flow.
           </p>
-          <div className="two-col">
+          <div className="grid-2">
             <Field label="Scene to update">
               {(props) => (
                 <select
@@ -145,6 +155,7 @@ export function RevisionInboxPage() {
               <textarea
                 {...props}
                 rows={3}
+                maxLength={4000}
                 value={rippleBody}
                 placeholder="Example: Plant the brass cellar key earlier so the later escape feels earned."
                 onChange={(e) => setRippleBody(e.target.value)}
@@ -165,7 +176,7 @@ export function RevisionInboxPage() {
         </section>
       )}
 
-      <div className="row between" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+      <div className="row spread">
         <div className="actions" role="group" aria-label="Filter by item type">
           {(
             [
@@ -179,6 +190,7 @@ export function RevisionInboxPage() {
               key={tab}
               size="sm"
               variant={kind === tab ? 'primary' : 'ghost'}
+              aria-pressed={kind === tab}
               onClick={() => setKind(tab)}
             >
               {label}
@@ -197,6 +209,7 @@ export function RevisionInboxPage() {
               key={tab}
               size="sm"
               variant={statusFilter === tab ? 'primary' : 'ghost'}
+              aria-pressed={statusFilter === tab}
               onClick={() => setStatusFilter(tab)}
             >
               {label}
@@ -216,10 +229,10 @@ export function RevisionInboxPage() {
           {tkMarkers.length > 0 && (
             <section className="card stack tight" aria-labelledby="tk-section-heading">
               <h2 id="tk-section-heading">[TK] placeholders</h2>
-              <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+              <ul className="stack tight">
                 {tkMarkers.map((tk) => (
                   <li key={tk.id} className="card quiet stack tight">
-                    <div className="row between">
+                    <div className="row spread">
                       <div>
                         <Badge tone="warn">Scene {tk.scene_number}</Badge>{' '}
                         <strong>{tk.scene_title}</strong>{' '}
@@ -227,18 +240,16 @@ export function RevisionInboxPage() {
                       </div>
                       <Link
                         className="btn sm"
-                        to={`${base}/plan/${tk.plan_id}/write#at=${tk.start}-${tk.end}`}
+                        to={`${base}/plan/${tk.plan_id}/write?at=${tk.start}-${tk.end}`}
                       >
                         Jump to passage
                       </Link>
                     </div>
-                    <p style={{ margin: 0 }}>
+                    <p>
                       <code>{tk.raw}</code>
                       {tk.note ? ` — ${tk.note}` : ''}
                     </p>
-                    <p className="muted small" style={{ margin: 0 }}>
-                      {tk.snippet}
-                    </p>
+                    <p className="muted small">{tk.snippet}</p>
                   </li>
                 ))}
               </ul>
@@ -248,10 +259,10 @@ export function RevisionInboxPage() {
           {rippleNotes.length > 0 && (
             <section className="card stack tight" aria-labelledby="ripple-section-heading">
               <h2 id="ripple-section-heading">Ripple notes</h2>
-              <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+              <ul className="stack tight">
                 {rippleNotes.map((item) => (
                   <li key={item.id} className="card quiet stack tight">
-                    <div className="row between">
+                    <div className="row spread">
                       <div>
                         <Badge tone={item.status === 'resolved' ? 'ok' : 'warn'}>
                           {item.status === 'resolved' ? 'Resolved' : 'Ripple'}
@@ -280,12 +291,8 @@ export function RevisionInboxPage() {
                         )}
                       </div>
                     </div>
-                    <p style={{ margin: 0 }}>{item.body}</p>
-                    {item.quote && (
-                      <p className="muted small" style={{ margin: 0 }}>
-                        “{item.quote}”
-                      </p>
-                    )}
+                    <p>{item.body}</p>
+                    {item.quote && <p className="muted small">“{item.quote}”</p>}
                   </li>
                 ))}
               </ul>
@@ -295,10 +302,10 @@ export function RevisionInboxPage() {
           {commentItems.length > 0 && (
             <section className="card stack tight" aria-labelledby="comments-section-heading">
               <h2 id="comments-section-heading">Margin comments</h2>
-              <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+              <ul className="stack tight">
                 {commentItems.map((item) => (
                   <li key={item.id} className="card quiet stack tight">
-                    <div className="row between">
+                    <div className="row spread">
                       <div>
                         <Badge tone={item.status === 'resolved' ? 'ok' : 'neutral'}>
                           {item.status === 'resolved' ? 'Resolved' : 'Comment'}
@@ -308,7 +315,10 @@ export function RevisionInboxPage() {
                           {item.target_label}
                         </strong>
                         {(item.reply_count ?? 0) > 0 && (
-                          <span className="muted small"> · {item.reply_count} replies</span>
+                          <span className="muted small">
+                            {' '}
+                            · {plural(item.reply_count, 'reply', 'replies')}
+                          </span>
                         )}
                       </div>
                       <div className="actions">
@@ -327,12 +337,8 @@ export function RevisionInboxPage() {
                         )}
                       </div>
                     </div>
-                    <p style={{ margin: 0 }}>{item.body}</p>
-                    {item.quote && (
-                      <p className="muted small" style={{ margin: 0 }}>
-                        “{item.quote}”
-                      </p>
-                    )}
+                    <p>{item.body}</p>
+                    {item.quote && <p className="muted small">“{item.quote}”</p>}
                   </li>
                 ))}
               </ul>

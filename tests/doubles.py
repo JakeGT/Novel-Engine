@@ -5088,6 +5088,24 @@ class InMemorySourceStore:
                 found[source_id] = max(versions, key=lambda item: item.number).content_hash
         return found
 
+    async def latest_versions_for(
+        self, *, workspace_id: str, project_id: str, source_ids: list[str]
+    ) -> dict[str, Any]:
+        found: dict[str, Any] = {}
+        for source_id in dict.fromkeys(source_ids):
+            source = self.sources.get((workspace_id, project_id, source_id))
+            if source is None or source.removed_at is not None:
+                continue
+            versions = [
+                item
+                for item in self.versions.values()
+                if (item.workspace_id, item.project_id, item.source_id)
+                == (workspace_id, project_id, source_id)
+            ]
+            if versions:
+                found[source_id] = max(versions, key=lambda item: item.number)
+        return found
+
     async def list_versions(
         self, *, workspace_id: str, project_id: str, source_id: str
     ) -> list[Any]:
@@ -5788,6 +5806,15 @@ class InMemoryJobStore:
         ]
         return sorted(found, key=lambda job: job.created_at, reverse=True)[:limit]
 
+    async def list_for_project(self, *, workspace_id: str, project_id: str, limit: int = 50):
+        capped = max(1, min(int(limit), 200))
+        found = [
+            job
+            for job in self.jobs.values()
+            if (job.workspace_id, job.project_id) == (workspace_id, project_id)
+        ]
+        return sorted(found, key=lambda job: (job.created_at, job.id), reverse=True)[:capped]
+
     async def claim(self, *, owner):
         from dataclasses import replace
 
@@ -5989,6 +6016,19 @@ class InMemoryStudioStore:
             if (ws, pj, f.target_kind, f.target_id)
             == (workspace_id, project_id, target_kind, target_id)
         ]
+
+    async def findings_for_targets(self, *, workspace_id, project_id, target_kind, target_ids):
+        id_set = set(target_ids)
+        grouped: dict[str, list[Any]] = {}
+        for ws, pj, f in self.assistant_findings:
+            if (
+                ws == workspace_id
+                and pj == project_id
+                and f.target_kind == target_kind
+                and f.target_id in id_set
+            ):
+                grouped.setdefault(f.target_id, []).append(f)
+        return grouped
 
     async def findings_for_job(self, *, workspace_id, project_id, job_id):
         return [

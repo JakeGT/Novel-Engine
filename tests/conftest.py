@@ -167,9 +167,11 @@ def _build_fake_container(settings, tmp_path):
         long_poll_seconds=0.2,
     )
     credential_service.attach_devices(connector_service)
+    from backend.api.mcp_server import McpSessionStore
     from backend.services.access_key_service import AccessKeyService
     from tests.doubles import InMemoryAccessKeyStore
 
+    mcp_sessions = McpSessionStore()
     access_keys = InMemoryAccessKeyStore()
     purger.attach_access_keys(access_keys)
     access_key_service = AccessKeyService(
@@ -178,6 +180,7 @@ def _build_fake_container(settings, tmp_path):
         identity_store=identity_store,
         rate_limiter=rate_limiter,
         settings=settings,
+        on_revoke=mcp_sessions.revoke_key,
     )
     usage_service = ProviderUsageService(
         usage_store,
@@ -628,6 +631,7 @@ def _build_fake_container(settings, tmp_path):
         credential_service=credential_service,
         access_keys=access_keys,
         access_key_service=access_key_service,
+        mcp_sessions=mcp_sessions,
         connector_store=connector_store,
         connector_service=connector_service,
         usage=usage_store,
@@ -811,8 +815,10 @@ def _build_fake_container(settings, tmp_path):
         reader=container.canon_repository,
         journal=container.journal,
         studio=container.studio_service,
+        studio_store=container.studio_store,
         sources=container.source_service,
         comments=container.comment_store,
+        story_time=container.story_time_service,
         ai=container.ai,
         settings=container.settings,
         credentials=container.credential_service,
@@ -832,6 +838,7 @@ def _build_fake_container(settings, tmp_path):
         settings=container.settings,
         credentials=container.credential_service,
         usage=container.usage_service,
+        controls=container.assistant_settings,
         previews=container.studio_service.previews,
         tenancy=container.tenancy_service,
         model=container.settings.AI_MODEL,

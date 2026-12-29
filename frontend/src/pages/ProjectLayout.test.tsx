@@ -83,6 +83,10 @@ describe('ProjectLayout', () => {
     await user.click(within(more).getByLabelText('Always show every page'))
     expect(within(more).queryByRole('link', { name: 'History' })).not.toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'History' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'World research' })).toHaveAttribute(
+      'href',
+      '/projects/prj_1/world-research',
+    )
     expect(window.localStorage.getItem('novel-engine.menu.show-all')).toBe('yes')
     window.localStorage.clear()
   })

@@ -924,6 +924,9 @@ class ContextService:
 
             active_branch_id = working_branch_id()
             scene_moment = moment.lo if (moment is not None and math.isfinite(moment.lo)) else None
+            scene_moment_end = (
+                moment.hi if (moment is not None and math.isfinite(moment.hi)) else None
+            )
             active_speakers = [
                 eid
                 for eid, role in cast.items()
@@ -933,19 +936,24 @@ class ContextService:
                 sheet = await self.character_voices.get_beat_sheet(
                     workspace_id, project_id, scene.id, branch_id=active_branch_id
                 )
+                profiles_by_entity = await self.character_voices.list_profiles_for_entities(
+                    workspace_id, project_id, active_speakers
+                )
+                samples_by_entity = await self.character_voices.list_samples_for_entities(
+                    workspace_id,
+                    project_id,
+                    active_speakers,
+                    status=SampleStatus.KEPT,
+                )
                 for entity_id in active_speakers:
                     entity = entities[entity_id]
-                    profiles = await self.character_voices.list_profiles(
-                        workspace_id, project_id, entity_id=entity_id
-                    )
-                    samples = await self.character_voices.list_samples(
-                        workspace_id,
-                        project_id,
-                        entity_id=entity_id,
-                        status=SampleStatus.KEPT,
-                    )
+                    profiles = profiles_by_entity.get(entity_id, [])
+                    samples = samples_by_entity.get(entity_id, [])
                     profile = resolve_voice_profile(
-                        profiles, branch_id=active_branch_id, scene_moment=scene_moment
+                        profiles,
+                        branch_id=active_branch_id,
+                        scene_moment=scene_moment,
+                        scene_moment_end=scene_moment_end,
                     )
                     desired_registers: list[str] = []
                     if sheet is not None:

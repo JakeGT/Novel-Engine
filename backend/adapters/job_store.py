@@ -227,6 +227,23 @@ class PostgresJobStore:
             ).all()
         return [_job(row) for row in rows]
 
+    async def list_for_project(
+        self, *, workspace_id: str, project_id: str, limit: int = 50
+    ) -> list[Job]:
+        """Most recent background jobs in a project, newest first."""
+        capped = max(1, min(int(limit), 200))
+        async with session_scope(self._session_factory) as db:
+            rows = (
+                await db.execute(
+                    text(
+                        f"SELECT {_COLUMNS} FROM jobs WHERE workspace_id = :w AND project_id = :p "
+                        "ORDER BY created_at DESC, id DESC LIMIT :limit"
+                    ),
+                    {"w": workspace_id, "p": project_id, "limit": capped},
+                )
+            ).all()
+        return [_job(row) for row in rows]
+
     async def claim(self, *, owner: str) -> Job | None:
         """Take the oldest job that is waiting, or whose worker stopped renewing its lease."""
         async with session_scope(self._session_factory) as db:

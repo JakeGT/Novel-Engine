@@ -108,9 +108,11 @@ READABLE_VERSIONS = frozenset({"3", "4", "5", "6"})
 LEFT_OUT = (
     "Drafts waiting for you to keep or discard: they are working material, not the story.",
     "Proposed changes not yet reviewed and saved.",
-    "Assistant jobs, usage records, sign-in details and settings.",
+    "Assistant jobs, agent runs, usage records, sign-in details and settings.",
     "The assistant's notes from checks: a restored story keeps its history of checks, with "
     "what the checks without the assistant found, but not the assistant's notes or the jobs.",
+    "Simulated beta-reader runs and their scene reaction notes.",
+    "Generated picture drafts you have not kept in the story.",
     "The smaller copies of pictures: they are made again from the pictures after a restore.",
     "What the assistant saw in a picture that you had not yet accepted, corrected or rejected.",
     "Summaries of scenes the assistant suggested that you had not yet kept or turned down.",
@@ -1770,6 +1772,82 @@ class CanonArchiveService:
                     target_workspace_id, target_project_id, archive, import_id=import_id
                 ),
             }
+            if self.pictures is not None and archive.get("picture_regions"):
+                result["picture_regions"] = await self.pictures.restore_regions(
+                    target_workspace_id, target_project_id, archive["picture_regions"]
+                )
+            if self.picture_notes is not None and archive.get("picture_notes"):
+                result["picture_notes"] = await self.picture_notes.restore_notes(
+                    target_workspace_id, target_project_id, archive["picture_notes"]
+                )
+            # Each archived line (``main`` and every what-if) and the line it is restored as.
+            branches = {"main": await self._root_branch_id(target_workspace_id, target_project_id)}
+            for raw in archive.get("what_ifs", []):
+                branches[raw["id"]] = _dedup_branch_id(
+                    archive["checksum"], raw["id"], target_workspace_id, target_project_id
+                )
+            if self.scene_summaries is not None and archive.get("scene_summaries"):
+                result["scene_summaries"] = await self.scene_summaries.restore_summaries(
+                    target_workspace_id, target_project_id, archive["scene_summaries"], branches
+                )
+            checksum = archive["checksum"]
+
+            async def mutation_for(commit_id: str | None) -> str | None:
+                return await self._mutation_for(
+                    checksum, target_workspace_id, target_project_id, commit_id
+                )
+
+            if self.assistant_threads is not None and archive.get("assistant_threads"):
+                # Restored as the restoring author's own: who the archive names is not trusted.
+                result["assistant_threads"] = await self.assistant_threads.restore_threads(
+                    target_workspace_id,
+                    target_project_id,
+                    archive["assistant_threads"],
+                    branches,
+                    mutation_for,
+                    actor_user_id=actor_user_id,
+                )
+            if self.check_runs is not None and archive.get("check_runs"):
+                result["check_runs"] = await self.check_runs.restore_runs(
+                    target_workspace_id, target_project_id, archive["check_runs"], branches
+                )
+            if self.dismissal_archive is not None and archive.get("scoped_dismissals"):
+                # Restored as the restoring author's own, like the threads above.
+                result["scoped_dismissals"] = await self.dismissal_archive.restore_scoped(
+                    target_workspace_id,
+                    target_project_id,
+                    archive["scoped_dismissals"],
+                    branches,
+                    actor_user_id=actor_user_id,
+                )
+            if self.dismissal_archive is not None and archive.get("review_dismissals"):
+                result["review_dismissals"] = await self.dismissal_archive.restore_review(
+                    target_workspace_id,
+                    target_project_id,
+                    archive["review_dismissals"],
+                    mutation_for,
+                    actor_user_id=actor_user_id,
+                )
+            if self.voice is not None and archive.get("voice_left_out"):
+                result["voice_left_out"] = await self.voice.restore_left_out(
+                    target_workspace_id, target_project_id, archive["voice_left_out"]
+                )
+            v5_counts = await restore_v5_sections(
+                workspace_id=target_workspace_id,
+                project_id=target_project_id,
+                archive=archive,
+                branches=branches,
+                object_key_map=object_key_map,
+                actor_user_id=actor_user_id,
+                mutation_for=mutation_for,
+                comment_store=self.comment_store,
+                research_store=self.research_store,
+                gpu_store=self.gpu_store,
+                character_voice_store=self.character_voice_store,
+                world_research_store=self.world_research_store,
+            )
+            if v5_counts:
+                result.update(v5_counts)
         except Exception as error:
             # The error class is recorded; archive content never is.
             await self._canon.finish_import(
@@ -1793,87 +1871,6 @@ class CanonArchiveService:
             raise
         if record.status is not ImportStatus.COMPLETED:
             await self._canon.finish_import(import_id=import_id, status=ImportStatus.COMPLETED)
-        if self.pictures is not None and archive.get("picture_regions"):
-            result["picture_regions"] = await self.pictures.restore_regions(
-                target_workspace_id, target_project_id, archive["picture_regions"]
-            )
-        if self.picture_notes is not None and archive.get("picture_notes"):
-            result["picture_notes"] = await self.picture_notes.restore_notes(
-                target_workspace_id, target_project_id, archive["picture_notes"]
-            )
-        # Each archived line (``main`` and every what-if) and the line it is restored as.
-        branches = {"main": await self._root_branch_id(target_workspace_id, target_project_id)}
-        for raw in archive.get("what_ifs", []):
-            branches[raw["id"]] = _dedup_branch_id(
-                archive["checksum"], raw["id"], target_workspace_id, target_project_id
-            )
-        if self.scene_summaries is not None and archive.get("scene_summaries"):
-            result["scene_summaries"] = await self.scene_summaries.restore_summaries(
-                target_workspace_id, target_project_id, archive["scene_summaries"], branches
-            )
-        if self.assistant_threads is not None and archive.get("assistant_threads"):
-            checksum = archive["checksum"]
-
-            async def mutation_for(commit_id: str | None) -> str | None:
-                return await self._mutation_for(
-                    checksum, target_workspace_id, target_project_id, commit_id
-                )
-
-            # Restored as the restoring author's own: who the archive names is not trusted.
-            result["assistant_threads"] = await self.assistant_threads.restore_threads(
-                target_workspace_id,
-                target_project_id,
-                archive["assistant_threads"],
-                branches,
-                mutation_for,
-                actor_user_id=actor_user_id,
-            )
-        if self.check_runs is not None and archive.get("check_runs"):
-            result["check_runs"] = await self.check_runs.restore_runs(
-                target_workspace_id, target_project_id, archive["check_runs"], branches
-            )
-        if self.dismissal_archive is not None and archive.get("scoped_dismissals"):
-            # Restored as the restoring author's own, like the threads above.
-            result["scoped_dismissals"] = await self.dismissal_archive.restore_scoped(
-                target_workspace_id,
-                target_project_id,
-                archive["scoped_dismissals"],
-                branches,
-                actor_user_id=actor_user_id,
-            )
-        if self.dismissal_archive is not None and archive.get("review_dismissals"):
-            review_checksum = archive["checksum"]
-
-            async def review_mutation(commit_id: str | None) -> str | None:
-                return await self._mutation_for(
-                    review_checksum, target_workspace_id, target_project_id, commit_id
-                )
-
-            result["review_dismissals"] = await self.dismissal_archive.restore_review(
-                target_workspace_id,
-                target_project_id,
-                archive["review_dismissals"],
-                review_mutation,
-                actor_user_id=actor_user_id,
-            )
-        if self.voice is not None and archive.get("voice_left_out"):
-            result["voice_left_out"] = await self.voice.restore_left_out(
-                target_workspace_id, target_project_id, archive["voice_left_out"]
-            )
-        v5_counts = await restore_v5_sections(
-            workspace_id=target_workspace_id,
-            project_id=target_project_id,
-            archive=archive,
-            branches=branches,
-            object_key_map=object_key_map,
-            comment_store=self.comment_store,
-            research_store=self.research_store,
-            gpu_store=self.gpu_store,
-            character_voice_store=self.character_voice_store,
-            world_research_store=self.world_research_store,
-        )
-        if v5_counts:
-            result.update(v5_counts)
         result["pictures_queued"] = await self._queue_pictures(
             target_workspace_id, target_project_id, actor_user_id
         )
@@ -2796,7 +2793,7 @@ class CanonArchiveService:
             if raw.get("byte_length") is not None and int(raw["byte_length"]) != len(decoded):
                 raise ArchiveError("object byte_length does not match its payload")
             decoded_objects[str(raw["key"])] = decoded
-        v5_error = validate_v5_sections(archive, decoded_objects)
+        v5_error = validate_v5_sections(archive, decoded_objects, max_entries=MAX_ENTRIES)
         if v5_error is not None:
             raise ArchiveError(v5_error)
 

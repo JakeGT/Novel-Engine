@@ -14,17 +14,18 @@ from backend.domain.canon.plans import PlanKind
 from backend.domain.character_voice import (
     MAX_BEAT_TEXT_CHARS,
     MAX_BEATS_PER_SCENE,
+    MAX_REGISTER_TAG_CHARS,
     BeatStatus,
     SceneBeat,
     SceneBeatSheet,
 )
-from backend.domain.errors import NotFoundError, ValidationError
+from backend.domain.errors import CapabilityUnavailableError, NotFoundError, ValidationError
 from backend.domain.identity import AccessScope, utcnow
 from backend.domain.prompts import prompt_version
 from backend.domain.tenancy import Permission
+from backend.services.ai_confirm import build_send_preview, confirm_ai_spend
 from backend.services.character_voice_service import SimpleEstimate
 from backend.services.provider_route import resolve_provider
-from backend.services.send_preview import ask_before_sending
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,37 @@ class BeatSheetGenerateOutcome:
     completion_tokens: int
 
 
+def _clean_beats(beats: list[SceneBeat]) -> tuple[SceneBeat, ...]:
+    cleaned: list[SceneBeat] = []
+    seen_ids: set[str] = set()
+    for idx, beat in enumerate(beats[:MAX_BEATS_PER_SCENE], start=1):
+        text = beat.text.strip()[:MAX_BEAT_TEXT_CHARS]
+        if not text:
+            continue
+        bid = beat.id.strip()[:80] or f"beat_{idx}"
+        while bid in seen_ids:
+            # Use the random tail of UUIDv7 (not [:8], which is timestamp_ms >> 16 and repeats for 65.5s).
+            bid = f"beat_{uuid7().hex[-12:]}"
+        seen_ids.add(bid)
+        cleaned.append(
+            SceneBeat(
+                id=bid,
+                text=text,
+                speaker_registers={
+                    k.strip()[:120]: v.strip()[:MAX_REGISTER_TAG_CHARS]
+                    for k, v in list(beat.speaker_registers.items())[:12]
+                    if k.strip() and v.strip()
+                },
+                status=beat.status,
+            )
+        )
+    return tuple(cleaned)
+
+
+def _clean_list(items: list[str] | None, *, limit: int, max_chars: int = 300) -> tuple[str, ...]:
+    return tuple(s.strip()[:max_chars] for s in (items or []) if s and s.strip())[:limit]
+
+
 class BeatSheetService:
     def __init__(
         self,
@@ -53,6 +85,7 @@ class BeatSheetService:
         settings: Any = None,
         credentials: Any = None,
         usage: Any = None,
+        controls: Any = None,
         previews: Any = None,
         tenancy: Any = None,
         model: str | None = None,
@@ -66,6 +99,7 @@ class BeatSheetService:
         self._settings = settings
         self._credentials = credentials
         self._usage = usage
+        self._controls = controls
         self._previews = previews
         self._tenancy = tenancy
         self._model = model
@@ -122,28 +156,7 @@ class BeatSheetService:
             raise ValidationError(
                 f"Keep a scene beat sheet to at most {MAX_BEATS_PER_SCENE} beats."
             )
-        cleaned_beats: list[SceneBeat] = []
-        seen_ids: set[str] = set()
-        for idx, beat in enumerate(beats, start=1):
-            text = beat.text.strip()[:MAX_BEAT_TEXT_CHARS]
-            if not text:
-                continue
-            bid = beat.id.strip()[:80] or f"beat_{idx}"
-            while bid in seen_ids:
-                bid = f"beat_{str(uuid7())[:8]}"
-            seen_ids.add(bid)
-            cleaned_beats.append(
-                SceneBeat(
-                    id=bid,
-                    text=text,
-                    speaker_registers={
-                        k.strip()[:120]: v.strip()[:60]
-                        for k, v in beat.speaker_registers.items()
-                        if k.strip() and v.strip()
-                    },
-                    status=beat.status,
-                )
-            )
+        cleaned_beats = _clean_beats(beats)
         branch_id = await self._branch_id(workspace_id, project_id)
         existing = await self._store.get_beat_sheet(
             workspace_id, project_id, plan_id, branch_id=branch_id
@@ -159,9 +172,9 @@ class BeatSheetService:
             plan_id=plan_id,
             branch_id=branch_id,
             opening_bridge=opening_bridge.strip()[:600],
-            beats=tuple(cleaned_beats),
-            show_details=tuple(s.strip()[:300] for s in (show_details or []) if s.strip())[:10],
-            keep_silent=tuple(s.strip()[:300] for s in (keep_silent or []) if s.strip())[:12],
+            beats=cleaned_beats,
+            show_details=_clean_list(show_details, limit=10),
+            keep_silent=_clean_list(keep_silent, limit=12),
             updated_by=scope.actor_user_id,
             created_at=same_branch.created_at if same_branch is not None else now,
             updated_at=now,
@@ -206,6 +219,38 @@ class BeatSheetService:
         await self._store.upsert_beat_sheet(updated)
         return updated
 
+    async def _prepare_generate(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        plan_id: str,
+        *,
+        direction: str = "",
+    ) -> tuple[Any, SimpleEstimate]:
+        context = await self._context.for_scene(scope, workspace_id, project_id, plan_id)
+        read_words = context.manifest.words + BEAT_PLAN_INSTRUCTION_WORDS + len(direction.split())
+        prompt_tokens = max(
+            math.ceil(read_words * TOKENS_PER_WORD),
+            math.ceil((len(context.manifest.rendered) + len(direction)) / 4) + 320,
+        )
+        sending = await build_send_preview(
+            self._previews,
+            scope,
+            workspace_id,
+            project_id,
+            role=ModelRole.CHECK.value,
+            estimated_tokens=prompt_tokens + BEAT_PLAN_ANSWER_TOKENS,
+            words=read_words,
+        )
+        est = SimpleEstimate(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=BEAT_PLAN_ANSWER_TOKENS,
+            context_words=context.manifest.words,
+            sending=sending,
+        )
+        return context, est
+
     async def estimate_generate(
         self,
         scope: AccessScope,
@@ -216,28 +261,12 @@ class BeatSheetService:
         words: int = 800,
         direction: str = "",
     ) -> SimpleEstimate:
+        del words
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        context = await self._context.for_scene(scope, workspace_id, project_id, plan_id)
-        read_words = context.manifest.words + BEAT_PLAN_INSTRUCTION_WORDS + len(direction.split())
-        prompt_tokens = math.ceil(read_words * TOKENS_PER_WORD)
-        sending = None
-        if self._previews is not None:
-            try:
-                sending = await self._previews.preview(
-                    scope,
-                    workspace_id,
-                    words=read_words,
-                    estimated_tokens=prompt_tokens + BEAT_PLAN_ANSWER_TOKENS,
-                    role="check",
-                )
-            except Exception:  # noqa: BLE001
-                sending = None
-        return SimpleEstimate(
-            prompt_tokens=prompt_tokens,
-            completion_tokens=BEAT_PLAN_ANSWER_TOKENS,
-            context_words=context.manifest.words,
-            sending=sending,
+        _, est = await self._prepare_generate(
+            scope, workspace_id, project_id, plan_id, direction=direction
         )
+        return est
 
     async def generate_sheet(
         self,
@@ -254,17 +283,20 @@ class BeatSheetService:
         from backend.services.studio_service import BeatPlan, beat_plan_messages
 
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        est = await self.estimate_generate(
-            scope, workspace_id, project_id, plan_id, words=words, direction=direction
+        if self._ai is None:
+            raise CapabilityUnavailableError("No language model is configured for beat planning.")
+        context, est = await self._prepare_generate(
+            scope, workspace_id, project_id, plan_id, direction=direction
         )
-        ask_before_sending(
-            est.sending,
+        await confirm_ai_spend(
+            controls=self._controls,
+            workspace_id=workspace_id,
+            project_id=project_id,
             estimated_tokens=est.total,
             confirmed_tokens=confirmed_tokens,
-            threshold=None,
+            sending=est.sending,
             doing="Generating scene beat sheet",
         )
-        context = await self._context.for_scene(scope, workspace_id, project_id, plan_id)
         pov = None
         if context.point_of_view:
             entity = await self._reader.get_entity(
@@ -296,7 +328,7 @@ class BeatSheetService:
         )
         parsed = res.parsed
         register_hints = parsed.beat_registers or []
-        beats = [
+        raw_beats = [
             SceneBeat(
                 id=f"beat_{idx}",
                 text=text.strip()[:MAX_BEAT_TEXT_CHARS],
@@ -317,7 +349,7 @@ class BeatSheetService:
                 project_id,
                 plan_id,
                 opening_bridge=parsed.opening_bridge,
-                beats=beats,
+                beats=raw_beats,
                 show_details=list(parsed.show_details),
                 keep_silent=list(parsed.keep_silent),
             )
@@ -330,10 +362,10 @@ class BeatSheetService:
                 id=f"sbs_{uuid7()}",
                 plan_id=plan_id,
                 branch_id=branch_id,
-                opening_bridge=parsed.opening_bridge.strip(),
-                beats=tuple(beats),
-                show_details=tuple(parsed.show_details),
-                keep_silent=tuple(parsed.keep_silent),
+                opening_bridge=parsed.opening_bridge.strip()[:600],
+                beats=_clean_beats(raw_beats),
+                show_details=_clean_list(list(parsed.show_details), limit=10),
+                keep_silent=_clean_list(list(parsed.keep_silent), limit=12),
                 updated_by=scope.actor_user_id,
                 created_at=now,
                 updated_at=now,

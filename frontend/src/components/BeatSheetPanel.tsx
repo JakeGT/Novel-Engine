@@ -1,8 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type SceneBeat } from '../api/client'
+import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 import { Badge, Button, ErrorNotice, Field } from './ui'
+
+function nextBeatId(beats: SceneBeat[]): string {
+  let maxNum = 0
+  for (const beat of beats) {
+    const match = /^beat_(\d+)$/.exec(beat.id)
+    if (match) {
+      const n = Number(match[1])
+      if (Number.isFinite(n) && n > maxNum) maxNum = n
+    }
+  }
+  return `beat_${maxNum + 1}`
+}
 
 /**
  * Collapsible persisted editable Scene Beat Sheet in StudioPage (ADR-031, WRT-002).
@@ -37,6 +50,7 @@ export function BeatSheetPanel({
   const bridge = draft ? draft.bridge : serverBridge
   const beats = draft ? draft.beats : serverBeats
   const dirty = draft !== null
+  const loading = sheetQuery.isPending
 
   const save = useMutation({
     mutationFn: () =>
@@ -58,7 +72,7 @@ export function BeatSheetPanel({
     onSuccess: (res) => {
       setDraft(null)
       setOpen(true)
-      setStatusNote(`Generated ${res.sheet.beats.length} beats.`)
+      setStatusNote(`Generated ${plural(res.sheet.beats.length, 'beat')}.`)
       client.setQueryData(key, res.sheet)
     },
   })
@@ -73,6 +87,7 @@ export function BeatSheetPanel({
   })
 
   const updateDraft = (nextBridge: string, nextBeats: SceneBeat[]) => {
+    if (loading) return
     setDraft({ bridge: nextBridge, beats: nextBeats })
     setStatusNote(null)
   }
@@ -94,18 +109,20 @@ export function BeatSheetPanel({
   }
 
   const addBeat = () => {
+    if (loading) return
     updateDraft(bridge, [
       ...beats,
-      { id: `beat_${beats.length + 1}`, text: '', speaker_registers: {}, status: 'planned' },
+      { id: nextBeatId(beats), text: '', speaker_registers: {}, status: 'planned' },
     ])
     setOpen(true)
   }
 
   const plannedCount = beats.filter((b) => b.status === 'planned').length
+  const locked = !canWrite || loading || save.isPending || clear.isPending
 
   return (
     <section className="card quiet stack tight" aria-labelledby="beat-sheet-heading">
-      <div className="row between">
+      <div className="row spread">
         <div>
           <h2 id="beat-sheet-heading" className="small">
             Scene beat sheet{' '}
@@ -124,19 +141,30 @@ export function BeatSheetPanel({
             <Button
               size="sm"
               icon="spark"
-              disabled={generate.isPending}
+              disabled={generate.isPending || loading}
               onClick={() => generate.mutate()}
             >
-              {generate.isPending ? 'Generating…' : beats.length > 0 ? 'Regenerate beats' : 'Generate beat sheet'}
+              {generate.isPending
+                ? 'Generating…'
+                : beats.length > 0
+                  ? 'Regenerate beats'
+                  : 'Generate beat sheet'}
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
             {open ? 'Hide' : beats.length > 0 ? 'Edit beats' : 'Write beats'}
           </Button>
         </div>
       </div>
 
+      <ErrorNotice error={sheetQuery.error} prefix="Could not load beat sheet" />
       <ErrorNotice error={generate.error} prefix="Could not generate beat sheet" />
+      <ErrorNotice error={clear.error} prefix="Could not clear beat sheet" />
 
       {open && (
         <div className="stack tight">
@@ -144,8 +172,9 @@ export function BeatSheetPanel({
             {(props) => (
               <input
                 {...props}
+                maxLength={1000}
                 value={bridge}
-                readOnly={!canWrite}
+                readOnly={locked}
                 placeholder="How the scene flows from the previous beat without repeating imagery"
                 onChange={(e) => updateDraft(e.target.value, beats)}
               />
@@ -157,12 +186,13 @@ export function BeatSheetPanel({
           ) : (
             <ol className="stack tight" style={{ paddingLeft: '1.25rem' }}>
               {beats.map((beat, idx) => (
-                <li key={`${beat.id}-${idx}`} className="stack tight">
+                <li key={beat.id} className="stack tight">
                   <div className="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
                     <input
                       aria-label={`Beat ${idx + 1}`}
+                      maxLength={600}
                       value={beat.text}
-                      readOnly={!canWrite}
+                      readOnly={locked}
                       style={{ flex: 1 }}
                       placeholder="Describe what happens in this beat…"
                       onChange={(e) => updateBeat(idx, { text: e.target.value })}
@@ -172,6 +202,7 @@ export function BeatSheetPanel({
                         <Button
                           size="sm"
                           variant="ghost"
+                          disabled={locked}
                           onClick={() =>
                             updateBeat(idx, {
                               status: beat.status === 'drafted' ? 'planned' : 'drafted',
@@ -183,7 +214,7 @@ export function BeatSheetPanel({
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={idx === 0}
+                          disabled={locked || idx === 0}
                           onClick={() => move(idx, -1)}
                           aria-label={`Move beat ${idx + 1} up`}
                         >
@@ -192,7 +223,7 @@ export function BeatSheetPanel({
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={idx === beats.length - 1}
+                          disabled={locked || idx === beats.length - 1}
                           onClick={() => move(idx, 1)}
                           aria-label={`Move beat ${idx + 1} down`}
                         >
@@ -201,6 +232,7 @@ export function BeatSheetPanel({
                         <Button
                           size="sm"
                           variant="ghost"
+                          disabled={locked}
                           onClick={() => updateDraft(bridge, beats.filter((_, i) => i !== idx))}
                           aria-label={`Remove beat ${idx + 1}`}
                         >
@@ -216,20 +248,25 @@ export function BeatSheetPanel({
 
           {canWrite && (
             <div className="actions">
-              <Button size="sm" variant="ghost" onClick={addBeat}>
+              <Button size="sm" variant="ghost" disabled={locked} onClick={addBeat}>
                 Add beat
               </Button>
               <Button
                 size="sm"
                 variant="primary"
-                disabled={!dirty || save.isPending}
+                disabled={!dirty || locked}
                 onClick={() => save.mutate()}
               >
                 {save.isPending ? 'Saving…' : 'Save beat sheet'}
               </Button>
               {sheetQuery.data && (
-                <Button size="sm" variant="ghost" disabled={clear.isPending} onClick={() => clear.mutate()}>
-                  Clear
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={clear.isPending || save.isPending}
+                  onClick={() => clear.mutate()}
+                >
+                  {clear.isPending ? 'Clearing…' : 'Clear'}
                 </Button>
               )}
               {statusNote && (

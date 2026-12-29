@@ -234,24 +234,54 @@ async def read_resource(
             workspace_id=ws, project_id=prj, limit=500
         )
         if as_known_by:
-            # POV-safe filtered bible: strip secret attributes, aliases, slugs, and unknown secrets!
+            # POV-safe filtered bible: strip secret attributes, aliases, unknown secrets, and unmet entries!
             knowledge = await container.knowledge_service.character(scope, ws, prj, as_known_by)
+            visible_ids: set[str] = {as_known_by}
+            known_facts: list[dict[str, Any]] = []
+            for fact, how in knowledge.knows:
+                prop = fact.proposition
+                visible_ids.add(prop.subject_id)
+                target_eid = getattr(prop.object, "entity_id", None)
+                if target_eid:
+                    visible_ids.add(target_eid)
+                known_facts.append(
+                    {
+                        "id": fact.id,
+                        "subject_id": prop.subject_id,
+                        "predicate": prop.predicate,
+                        "object": prop.object.model_dump(mode="json"),
+                        "known_because": how,
+                    }
+                )
+            believed_records = [belief for belief, _ in knowledge.wrong] + list(
+                knowledge.unconfirmed
+            )
+            beliefs: list[dict[str, Any]] = []
+            for belief in believed_records:
+                prop = belief.proposition
+                visible_ids.add(prop.subject_id)
+                target_eid = getattr(prop.object, "entity_id", None)
+                if target_eid:
+                    visible_ids.add(target_eid)
+                beliefs.append(
+                    {
+                        "id": belief.id,
+                        "subject_id": prop.subject_id,
+                        "predicate": prop.predicate,
+                        "object": prop.object.model_dump(mode="json"),
+                        "confidence": belief.confidence,
+                    }
+                )
             payload: dict[str, Any] = {
                 "story": prj,
                 "as_known_by": as_known_by,
                 "entries": [
                     {"id": e.id, "type": e.type, "name": e.name}
                     for e in entities
-                    if e.lifecycle.value == "active"
+                    if e.lifecycle.value == "active" and e.id in visible_ids
                 ],
-                "known_facts": [
-                    {
-                        "id": k.fact.id,
-                        "subject_id": k.fact.proposition.subject_id,
-                        "predicate": k.fact.proposition.predicate,
-                    }
-                    for k in knowledge.knows
-                ],
+                "known_facts": known_facts,
+                "beliefs": beliefs,
             }
         else:
             payload = {
@@ -279,7 +309,7 @@ async def read_resource(
         )
 
     if tail == ["plan"]:
-        items = await container.plan_service.outline(scope, ws, prj)
+        reading = await container.plan_service.outline(scope, ws, prj)
         payload = {
             "story": prj,
             "items": [
@@ -291,7 +321,7 @@ async def read_resource(
                     "parent_id": it.parent_id,
                     "position": it.position,
                 }
-                for it in items
+                for it in reading.items
             ],
         }
         content = mcp_types.TextResourceContents(

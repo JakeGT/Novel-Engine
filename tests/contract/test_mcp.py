@@ -105,6 +105,7 @@ def test_legacy_handshake_and_tools_without_a_session(auth_client) -> None:
         key,
         "initialize",
         {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}},
+        headers={"Accept": "application/json"},
     )
     assert started.status_code == 200
     result = started.json()["result"]
@@ -114,9 +115,10 @@ def test_legacy_handshake_and_tools_without_a_session(auth_client) -> None:
     assert "prompts" in result["capabilities"]
     assert result["serverInfo"]["name"] == "novel-engine"
     assert "mcp-session-id" not in {name.lower() for name in started.headers}
-    # Asking for a version this server does not speak gets its newest of that era.
+    # Standard Streamable HTTP Accept negotiates a session while still allowing sessionless calls.
     newest = _rpc(auth_client, key, "initialize", {"protocolVersion": "2024-11-05"})
     assert newest.json()["result"]["protocolVersion"] == "2025-11-25"
+    assert (newest.headers.get("mcp-session-id") or "").startswith("mcps_")
 
     notified = auth_client.post(
         "/mcp",

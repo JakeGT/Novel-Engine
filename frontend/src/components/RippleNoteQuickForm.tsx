@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
@@ -7,10 +7,11 @@ import { Button, ErrorNotice, Field } from './ui'
 
 /**
  * Compact "Drop ripple note" drawer inside StudioPage (ADR-031, WRT-003).
- * Lets the author leave a revision note targeting another scene while staying in flow.
+ * Lets the author leave a note targeting another scene while staying in flow.
  */
 export function RippleNoteQuickForm({ originSceneId }: { originSceneId: string }) {
   const { scope } = useProject()
+  const client = useQueryClient()
   const base = `/projects/${scope.projectId}`
   const [open, setOpen] = useState(false)
   const [targetSceneId, setTargetSceneId] = useState('')
@@ -23,7 +24,8 @@ export function RippleNoteQuickForm({ originSceneId }: { originSceneId: string }
     enabled: open,
   })
   const scenes = (outline.data?.items ?? []).filter((i) => i.kind === 'scene')
-  const chosenTarget = targetSceneId || scenes.find((s) => s.id !== originSceneId)?.id || originSceneId
+  const chosenTarget =
+    targetSceneId || scenes.find((s) => s.id !== originSceneId)?.id || originSceneId
 
   const submit = useMutation({
     mutationFn: () =>
@@ -39,6 +41,8 @@ export function RippleNoteQuickForm({ originSceneId }: { originSceneId: string }
       setBody('')
       setSaved(true)
       setOpen(false)
+      void client.invalidateQueries({ queryKey: scopedKey(scope, 'revision-inbox') })
+      void client.invalidateQueries({ queryKey: scopedKey(scope, 'comments') })
     },
   })
 
@@ -51,7 +55,15 @@ export function RippleNoteQuickForm({ originSceneId }: { originSceneId: string }
         Notice something to adjust in another scene? Drop a ripple note without leaving your draft.
       </p>
       <div className="actions">
-        <Button size="sm" variant="ghost" onClick={() => { setOpen((v) => !v); setSaved(false) }}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((v) => !v)
+            setSaved(false)
+          }}
+        >
           {open ? 'Cancel ripple note' : 'Drop ripple note'}
         </Button>
         <Link className="btn ghost sm" to={`${base}/revision-inbox`}>
@@ -65,6 +77,7 @@ export function RippleNoteQuickForm({ originSceneId }: { originSceneId: string }
       )}
       {open && (
         <div className="card quiet stack tight">
+          <ErrorNotice error={outline.error} prefix="Could not load scenes" />
           <Field label="Target scene">
             {(props) => (
               <select
@@ -85,6 +98,7 @@ export function RippleNoteQuickForm({ originSceneId }: { originSceneId: string }
               <textarea
                 {...props}
                 rows={2}
+                maxLength={4000}
                 value={body}
                 placeholder="Remind yourself what to plant or adjust…"
                 onChange={(e) => setBody(e.target.value)}

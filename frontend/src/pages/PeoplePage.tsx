@@ -22,12 +22,12 @@ const ROLES: { value: MemberRole; label: string; can: string }[] = [
 
 /** Who can see and change this workspace's stories, and a way to invite more people. */
 export function PeoplePage() {
-  const { scope, userId, access, canWrite } = useProject()
+  const { scope, userId, access, canWrite, canAdmin } = useProject()
   const workspaceId = scope.workspaceId
   const queryClient = useQueryClient()
   const membersKey = ['members', workspaceId]
   const invitationsKey = ['invitations', workspaceId]
-  const manage = access?.role === 'owner'
+  const manage = canAdmin || access?.role === 'owner'
 
   const members = useQuery({
     queryKey: membersKey,

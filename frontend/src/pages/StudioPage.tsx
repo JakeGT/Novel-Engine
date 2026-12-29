@@ -173,6 +173,10 @@ function StudioScene({ planId }: { planId: string }) {
     setEditing(null)
     setCameBack(false)
     void client.invalidateQueries({ queryKey: scopedKey(scope, 'texts') })
+    void client.invalidateQueries({ queryKey: scopedKey(scope, 'beat-sheet', planId) })
+    void client.invalidateQueries({ queryKey: scopedKey(scope, 'revision-inbox') })
+    void client.invalidateQueries({ queryKey: scopedKey(scope, 'pacing') })
+    void client.invalidateQueries({ queryKey: scopedKey(scope, 'manuscript') })
   }
 
   const save = useMutation({
@@ -211,7 +215,8 @@ function StudioScene({ planId }: { planId: string }) {
       return found
     },
     enabled: Boolean(jobId),
-    refetchInterval: (query) => (isFinished(query.state.data) ? false : 1500),
+    refetchInterval: (query) =>
+      query.state.status === 'error' || isFinished(query.state.data) ? false : 1500,
   })
   const current: StudioJob | undefined = job.data ?? (running?.id === jobId ? running : undefined)
   const working = Boolean(current && !isFinished(current))
@@ -223,8 +228,16 @@ function StudioScene({ planId }: { planId: string }) {
     setNotice(null)
   }
   const draft = useMutation({
-    mutationFn: () =>
-      api.startDraft(
+    mutationFn: () => {
+      const canContinue = Boolean(data?.content.trim()) && choices.mode === 'continue'
+      const cachedSheet = client.getQueryData<{ beats?: { id: string }[] } | null>(
+        scopedKey(scope, 'beat-sheet', planId),
+      )
+      const validIds = cachedSheet?.beats ? new Set(cachedSheet.beats.map((b) => b.id)) : null
+      const targetBeatIds = (choices.target_beat_ids ?? []).filter(
+        (id) => !validIds || validIds.has(id),
+      )
+      return api.startDraft(
         scope,
         planId,
         {
@@ -232,15 +245,14 @@ function StudioScene({ planId }: { planId: string }) {
           words: choices.words,
           direction: choices.direction.trim(),
           ...(choices.verify_and_repair ? { verify_and_repair: true } : {}),
-          ...(choices.beat_plan ? { beat_plan: true } : {}),
-          ...(choices.mode === 'continue' ? { mode: 'continue' } : {}),
-          ...(choices.target_beat_ids && choices.target_beat_ids.length > 0
-            ? { target_beat_ids: choices.target_beat_ids }
-            : {}),
+          ...(choices.beat_plan && !canContinue ? { beat_plan: true } : {}),
+          ...(canContinue ? { mode: 'continue' } : {}),
+          ...(canContinue && targetBeatIds.length > 0 ? { target_beat_ids: targetBeatIds } : {}),
           ...(choices.polish_voices ? { polish_voices: true } : {}),
         },
         requestKey.current,
-      ),
+      )
+    },
     onSuccess: (started) => {
       requestKey.current = newRequestKey()
       setAsking(false)
@@ -251,6 +263,7 @@ function StudioScene({ planId }: { planId: string }) {
     mutationFn: () => api.polishSceneVoices(scope, planId),
     onSuccess: (res) => {
       void client.invalidateQueries({ queryKey: scopedKey(scope, 'comments', 'scene', planId) })
+      void client.invalidateQueries({ queryKey: scopedKey(scope, 'revision-inbox') })
       setNotice(
         res.patches.length > 0 ? (
           <>
@@ -296,6 +309,7 @@ function StudioScene({ planId }: { planId: string }) {
     onSuccess: (next, chosen) => {
       const label = labelOf(chosen.id)
       const before = data?.versions[0]
+      const appended = chosen.draft_mode === 'continue'
       afterSave(next)
       setView('text')
       setMarked(null)
@@ -303,7 +317,10 @@ function StudioScene({ planId }: { planId: string }) {
       setDismissed((list) => [...list, chosen.job_id])
       setNotice(
         <>
-          <strong>{label} is now your text</strong>, as version {next.versions[0]?.number}.
+          <strong>
+            {appended ? `${label} was appended to your text` : `${label} is now your text`}
+          </strong>
+          , as version {next.versions[0]?.number}.
           {before ? ` Your earlier text is still there as version ${before.number}, in the list of versions.` : ''}
         </>,
       )
@@ -818,11 +835,16 @@ function StudioScene({ planId }: { planId: string }) {
                     <Button
                       size="sm"
                       icon="spark"
-                      disabled={working || dirty || polishVoices.isPending}
+                      disabled={working || dirty || polishVoices.isPending || !data.content.trim()}
                       onClick={() => polishVoices.mutate()}
                     >
                       {polishVoices.isPending ? 'Polishing…' : 'Polish character voices'}
                     </Button>
+                    {dirty ? (
+                      <p className="hint">Save your edits first before polishing dialogue.</p>
+                    ) : !data.content.trim() ? (
+                      <p className="hint">Save scene prose first to polish character dialogue.</p>
+                    ) : null}
                     <AssistantStartProblem
                       error={polishVoices.error}
                       prefix="Could not polish character voices"

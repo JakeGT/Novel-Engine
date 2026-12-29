@@ -47,10 +47,8 @@ from backend.domain.knowledge import reader_journey, reading_order
 from backend.domain.prompts import prompt_version
 from backend.domain.tenancy import Permission
 from backend.domain.tk_markers import strip_story_marks
-from backend.domain.usage_controls import NeedsConfirmation
 from backend.services.job_runner import JobContext, JobSubmission
 from backend.services.provider_route import resolve_provider
-from backend.services.send_preview import ask_before_sending, with_preview
 
 logger = logging.getLogger(__name__)
 
@@ -154,12 +152,19 @@ class BetaReaderService:
         scope_id: str | None = None,
         start_scene: int | None = None,
         end_scene: int | None = None,
-    ) -> tuple[list[PlanItem], list[_ResolvedScene]]:
-        branch = await self._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
+    ) -> tuple[str | None, list[PlanItem], list[_ResolvedScene]]:
+        from backend.domain.tk_markers import strip_tk_markers
+        from backend.services.story_scenes import load_reading_order_scenes
+
+        loaded = await load_reading_order_scenes(
+            reader=self._reader,
+            journal=self._journal,
+            studio_store=self._studio_store,
+            sources=self._sources,
+            workspace_id=workspace_id,
+            project_id=project_id,
         )
-        items = await self._reader.list_plan_items(workspace_id=workspace_id, project_id=project_id)
-        order = reading_order(items)
+        items = list(loaded.items_by_id.values())
         parents = {item.id: item.parent_id for item in items}
 
         def _under(scene: PlanItem, ancestor_id: str) -> bool:
@@ -172,7 +177,7 @@ class BetaReaderService:
                 pid = parents.get(pid)
             return False
 
-        selected_plan: list[tuple[int, PlanItem]] = list(enumerate(order, start=1))
+        selected_loaded = list(loaded.scenes)
         if scope_kind in ("arc", "beat"):
             if not scope_id:
                 raise ValidationError(f"Choose which {scope_kind} the beta reader should read.")
@@ -180,45 +185,87 @@ class BetaReaderService:
             if item is None:
                 raise NotFoundError("That part of the plan was not found.")
             if item.kind is PlanKind.SCENE:
-                selected_plan = [(n, s) for n, s in selected_plan if s.id == item.id]
+                selected_loaded = [s for s in selected_loaded if s.item.id == item.id]
             else:
-                selected_plan = [(n, s) for n, s in selected_plan if _under(s, item.id)]
+                selected_loaded = [s for s in selected_loaded if _under(s.item, item.id)]
         elif scope_kind == "range":
-            lo = max(1, start_scene or 1)
-            hi = end_scene if end_scene is not None else len(order)
-            if hi < lo:
-                raise ValidationError("End scene must be at or after start scene.")
-            selected_plan = [(n, s) for n, s in selected_plan if lo <= n <= hi]
+            if not loaded.scenes:
+                selected_loaded = []
+            else:
+                lo = max(1, start_scene or 1)
+                hi = end_scene if end_scene is not None else len(loaded.scenes)
+                if hi < lo:
+                    raise ValidationError("End scene must be at or after start scene.")
+                selected_loaded = [s for s in selected_loaded if lo <= s.scene_number <= hi]
 
-        manuscripts = dict(
-            await self._studio_store.manuscripts_for(
-                workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-            )
-        )
         written: list[_ResolvedScene] = []
-        for s_num, scene in selected_plan:
-            source_id = manuscripts.get(scene.id)
-            if not source_id:
+        for sc in selected_loaded:
+            if sc.source_id is None or sc.version is None:
                 continue
-            try:
-                _, current, _ = await self._sources.version(workspace_id, project_id, source_id)
-            except NotFoundError:
-                continue
-            plain = strip_story_marks(current.content or "").strip()
+            plain = strip_tk_markers(strip_story_marks(sc.raw_content)).strip()
             if not plain:
                 continue
             written.append(
                 _ResolvedScene(
-                    plan_id=scene.id,
-                    scene_number=s_num,
-                    title=scene.title,
-                    source_id=source_id,
-                    version_id=current.id,
+                    plan_id=sc.item.id,
+                    scene_number=sc.scene_number,
+                    title=sc.item.title,
+                    source_id=sc.source_id,
+                    version_id=sc.version.id,
                     plain_prose=plain,
                     words=len(plain.split()),
                 )
             )
-        return [s for _, s in selected_plan], written
+        return loaded.branch_id, [s.item for s in selected_loaded], written
+
+    async def _prepare_estimate(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        *,
+        scope_kind: BetaScopeKind = "whole",
+        scope_id: str | None = None,
+        start_scene: int | None = None,
+        end_scene: int | None = None,
+    ) -> tuple[str | None, list[_ResolvedScene], BetaReaderEstimate]:
+        from backend.services.ai_confirm import build_send_preview
+
+        branch_id, selected_plan, written = await self._resolve_scope_scenes(
+            workspace_id,
+            project_id,
+            scope_kind=scope_kind,
+            scope_id=scope_id,
+            start_scene=start_scene,
+            end_scene=end_scene,
+        )
+        total_words = sum(s.words for s in written)
+        per_scene_prompt = sum(math.ceil((s.words + 320) * TOKENS_PER_WORD) for s in written)
+        takeaway_prompt = 600 if written else 0
+        prompt_tokens = per_scene_prompt + takeaway_prompt
+        completion_tokens = len(written) * SCENE_REACTION_TOKENS + (
+            TAKEAWAY_TOKENS if written else 0
+        )
+        sending = await build_send_preview(
+            self._previews,
+            scope,
+            workspace_id,
+            project_id,
+            role=ModelRole.CHECK.value,
+            estimated_tokens=prompt_tokens + completion_tokens,
+            words=total_words,
+        )
+        est = BetaReaderEstimate(
+            scope_kind=scope_kind,
+            scope_id=scope_id,
+            scenes_total=len(selected_plan),
+            written_scenes=len(written),
+            words=total_words,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            sending=sending,
+        )
+        return branch_id, written, est
 
     async def estimate(
         self,
@@ -239,7 +286,8 @@ class BetaReaderService:
             raise ValidationError(
                 f"Keep custom reader notes under {MAX_CUSTOM_LENS_LEN} characters."
             )
-        selected_plan, written = await self._resolve_scope_scenes(
+        _, _, est = await self._prepare_estimate(
+            scope,
             workspace_id,
             project_id,
             scope_kind=scope_kind,
@@ -247,36 +295,7 @@ class BetaReaderService:
             start_scene=start_scene,
             end_scene=end_scene,
         )
-        total_words = sum(s.words for s in written)
-        # Per-scene prompt overhead (~320 words for instructions + rolling mental model) + takeaway call.
-        per_scene_prompt = sum(math.ceil((s.words + 320) * TOKENS_PER_WORD) for s in written)
-        takeaway_prompt = 600 if written else 0
-        prompt_tokens = per_scene_prompt + takeaway_prompt
-        completion_tokens = len(written) * SCENE_REACTION_TOKENS + (
-            TAKEAWAY_TOKENS if written else 0
-        )
-        sending = None
-        if self._previews is not None:
-            from backend.domain.context_parts import MediaLimits
-
-            sending = await self._previews.preview(
-                scope,
-                workspace_id,
-                words=total_words,
-                estimated_tokens=prompt_tokens + completion_tokens,
-                media=[],
-                limits=MediaLimits(),
-            )
-        return BetaReaderEstimate(
-            scope_kind=scope_kind,
-            scope_id=scope_id,
-            scenes_total=len(selected_plan),
-            written_scenes=len(written),
-            words=total_words,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            sending=sending,
-        )
+        return est
 
     async def start_run(
         self,
@@ -293,15 +312,31 @@ class BetaReaderService:
         confirmed_tokens: int | None = None,
         idempotency_key: str = "",
     ) -> tuple[BetaReaderRun, Job]:
+        from backend.services.ai_confirm import confirm_ai_spend
+
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         if self._ai is None or self._runner is None:
             raise ValidationError("Beta reader jobs are not configured.")
+        if idempotency_key:
+            existing_job = await self._runner.find_by_key(
+                scope, workspace_id, project_id, idempotency_key
+            )
+            if existing_job is not None:
+                existing_run_id = str(existing_job.payload.get("run_id") or "")
+                existing_run = (
+                    await self._store.get_run(workspace_id, project_id, existing_run_id)
+                    if existing_run_id
+                    else None
+                )
+                if existing_run is not None:
+                    return existing_run, existing_job
+
         cleaned_custom = custom_lens.strip()
         if len(cleaned_custom) > MAX_CUSTOM_LENS_LEN:
             raise ValidationError(
                 f"Keep custom reader notes under {MAX_CUSTOM_LENS_LEN} characters."
             )
-        est = await self.estimate(
+        branch_id, written, est = await self._prepare_estimate(
             scope,
             workspace_id,
             project_id,
@@ -309,8 +344,6 @@ class BetaReaderService:
             scope_id=scope_id,
             start_scene=start_scene,
             end_scene=end_scene,
-            lens=lens,
-            custom_lens=cleaned_custom,
         )
         if est.written_scenes == 0:
             raise ValidationError("No written scenes found in that scope for the beta reader.")
@@ -319,45 +352,21 @@ class BetaReaderService:
                 f"That scope has {est.written_scenes} written scenes; a beta reader run reads "
                 f"at most {MAX_BETA_SCENES}. Choose an arc, beat, or scene range."
             )
-        doing = "Running a spoiler-free simulated beta reader"
-        if self._controls is not None:
-            try:
-                await self._controls.confirm(
-                    workspace_id,
-                    project_id,
-                    estimated_tokens=est.total,
-                    confirmed_tokens=confirmed_tokens,
-                    doing=doing,
-                )
-            except NeedsConfirmation as asked:
-                raise with_preview(asked, est.sending) from None
-        if est.sending is not None:
-            ask_before_sending(
-                est.sending,
-                estimated_tokens=est.total,
-                confirmed_tokens=confirmed_tokens,
-                threshold=None,
-                doing=doing,
-            )
+        await confirm_ai_spend(
+            controls=self._controls,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            estimated_tokens=est.total,
+            confirmed_tokens=confirmed_tokens,
+            sending=est.sending,
+            doing="Running a spoiler-free simulated beta reader",
+        )
         if self._usage is not None:
             await self._usage.ensure_within_limits(
                 workspace_id=workspace_id,
                 actor_user_id=scope.actor_user_id,
                 estimated_tokens=est.total,
             )
-
-        branch = await self._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
-        )
-        branch_id = None if branch.is_root else branch.id
-        _, written = await self._resolve_scope_scenes(
-            workspace_id,
-            project_id,
-            scope_kind=scope_kind,
-            scope_id=scope_id,
-            start_scene=start_scene,
-            end_scene=end_scene,
-        )
 
         run_id = f"btr_{uuid7()}"
         now = utcnow()
@@ -380,39 +389,44 @@ class BetaReaderService:
             updated_at=now,
         )
         await self._store.save_run(run_record)
-
-        job: Job = await self._runner.submit(
-            scope,
-            workspace_id,
-            project_id,
-            JobSubmission(
-                kind=BETA_READER_JOB,
-                payload={
-                    "run_id": run_id,
-                    "branch_id": branch_id,
-                    "lens": lens.value,
-                    "custom_lens": cleaned_custom,
-                    "scenes": [
-                        {
-                            "plan_id": s.plan_id,
-                            "scene_number": s.scene_number,
-                            "title": s.title,
-                            "source_id": s.source_id,
-                            "version_id": s.version_id,
-                        }
-                        for s in written
-                    ],
-                    "estimated_tokens": est.total,
-                },
-                idempotency_key=idempotency_key,
-            ),
-        )
+        try:
+            job: Job = await self._runner.submit(
+                scope,
+                workspace_id,
+                project_id,
+                JobSubmission(
+                    kind=BETA_READER_JOB,
+                    payload={
+                        "run_id": run_id,
+                        "branch_id": branch_id,
+                        "lens": lens.value,
+                        "custom_lens": cleaned_custom,
+                        "scenes": [
+                            {
+                                "plan_id": s.plan_id,
+                                "scene_number": s.scene_number,
+                                "title": s.title,
+                                "source_id": s.source_id,
+                                "version_id": s.version_id,
+                            }
+                            for s in written
+                        ],
+                        "estimated_tokens": est.total,
+                    },
+                    idempotency_key=idempotency_key,
+                ),
+            )
+        except Exception:
+            await self._store.save_run(replace(run_record, status="failed", updated_at=utcnow()))
+            raise
         run_record = replace(run_record, job_id=job.id, updated_at=utcnow())
         await self._store.save_run(run_record)
         return run_record, job
 
     async def run(self, ctx: JobContext) -> dict[str, Any]:
         """Background job worker: walks scenes strictly in reading order with zero spoilers."""
+        from backend.domain.jobs import LeaseLost
+
         payload = ctx.job.payload
         workspace_id = ctx.job.workspace_id
         project_id = ctx.job.project_id
@@ -428,11 +442,22 @@ class BetaReaderService:
         run_record = replace(run_record, status="running", updated_at=utcnow())
         await self._store.save_run(run_record)
 
+        # Resume cleanly from any persisted notes if a previous worker lost its lease.
+        existing_notes = list(await self._store.list_notes(workspace_id, project_id, run_id))
+        done_by_plan = {n.plan_id: n for n in existing_notes}
         mental_model = ReaderMentalModel()
         predictions_by_scene: list[str] = []
         confusions_all: list[str] = []
-        last_model = self._model
-        completed_count = 0
+        for note in sorted(existing_notes, key=lambda n: n.scene_number):
+            if note.mental_model_snapshot:
+                mental_model = ReaderMentalModel.model_validate(note.mental_model_snapshot)
+            for pred in note.predictions:
+                predictions_by_scene.append(f"Scene {note.scene_number}: {pred}")
+            for conf in note.confusion_points:
+                confusions_all.append(f"Scene {note.scene_number}: {conf}")
+
+        last_model = run_record.model or self._model
+        completed_count = len(done_by_plan)
         total_steps = max(1, len(scene_entries) + 1)
 
         try:
@@ -442,6 +467,9 @@ class BetaReaderService:
                 scene_title = str(entry.get("title") or f"Scene {scene_number}")
                 source_id = str(entry["source_id"])
                 version_id = str(entry["version_id"])
+
+                if plan_id in done_by_plan:
+                    continue
 
                 await ctx.step(
                     f"Reading scene {idx} of {len(scene_entries)}: {scene_title}",
@@ -467,12 +495,14 @@ class BetaReaderService:
                     math.ceil(sum(len(m["content"].split()) for m in msgs) * TOKENS_PER_WORD)
                     + SCENE_REACTION_TOKENS
                 )
+                call_key = f"{ctx.job.id}:{ctx.job.attempts}:scene:{scene_number}"
                 _, api_key, base_url, sink = await resolve_provider(
                     settings=self._settings,
                     credentials=self._credentials,
                     usage=self._usage,
                     scope=ctx.scope,
                     estimated_tokens=est_tokens,
+                    idempotency_key=call_key,
                     role=ModelRole.CHECK,
                 )
                 async with ctx.holding():
@@ -483,16 +513,17 @@ class BetaReaderService:
                         api_key=api_key,
                         base_url=base_url,
                     )
-                await sink(res.usage, res.model)
+                await sink(res.usage, res.model, idempotency_key=call_key)
                 await ctx.used(
                     res.usage.prompt_tokens,
                     res.usage.completion_tokens,
                     res.usage.cached_prompt_tokens,
+                    res.usage.cost_usd,
                 )
                 last_model = res.model
                 reaction: BetaSceneReaction = res.parsed
                 mental_model = reaction.updated_mental_model
-                completed_count = idx
+                completed_count += 1
 
                 note = BetaReaderNote(
                     workspace_id=workspace_id,
@@ -514,6 +545,7 @@ class BetaReaderService:
                     mental_model_snapshot=mental_model.model_dump(mode="json"),
                 )
                 await self._store.save_note(note)
+                done_by_plan[plan_id] = note
                 for pred in reaction.predictions:
                     predictions_by_scene.append(f"Scene {scene_number}: {pred}")
                 for conf in reaction.confusion_points:
@@ -563,6 +595,9 @@ class BetaReaderService:
                 takeaway_prompt=prompt_version("beta-reader-takeaway"),
             )
             return {"run_id": run_id, "scenes_completed": completed_count}
+        except LeaseLost:
+            # Another worker took over the lease; do NOT overwrite run status to failed.
+            raise
         except JobCancelled:
             run_record = replace(
                 run_record,
@@ -617,15 +652,19 @@ class BetaReaderService:
         read_set = set(read_plan_ids)
 
         intended_reveals: list[str] = []
-        shown_in_scope: set[str] = set()
+        revealed_by_scope_end: set[str] = set()
         for step in journey:
             if step.scene.id not in read_set:
                 continue
+            # reader_knows cumulatively tracks every fact actually shown up through this scene
+            # (including earlier arcs, excluding merely hinted twists).
+            revealed_by_scope_end.update(step.reader_knows)
             for rev in step.shown:
                 fact = fact_by_id.get(rev.fact_id)
                 if fact is None:
                     continue
-                shown_in_scope.add(fact.id)
+                if rev.how == "shown":
+                    revealed_by_scope_end.add(fact.id)
                 label = _format_fact_label(fact, entity_names)
                 tag = "main reveal" if rev.main_reveal else rev.how
                 intended_reveals.append(
@@ -638,7 +677,7 @@ class BetaReaderService:
             if f.closed_revision is None
             and f.status is FactStatus.ASSERTED
             and f.visibility is FactVisibility.SECRET
-            and f.id not in shown_in_scope
+            and f.id not in revealed_by_scope_end
         ][:25]
 
         msgs = beta_reader_takeaway_messages(
@@ -652,12 +691,14 @@ class BetaReaderService:
             math.ceil(sum(len(m["content"].split()) for m in msgs) * TOKENS_PER_WORD)
             + TAKEAWAY_TOKENS
         )
+        takeaway_key = f"{ctx.job.id}:{ctx.job.attempts}:takeaway"
         _, api_key, base_url, sink = await resolve_provider(
             settings=self._settings,
             credentials=self._credentials,
             usage=self._usage,
             scope=ctx.scope,
             estimated_tokens=est_tokens,
+            idempotency_key=takeaway_key,
             role=ModelRole.CHECK,
         )
         async with ctx.holding():
@@ -668,11 +709,12 @@ class BetaReaderService:
                 api_key=api_key,
                 base_url=base_url,
             )
-        await sink(res.usage, res.model)
+        await sink(res.usage, res.model, idempotency_key=takeaway_key)
         await ctx.used(
             res.usage.prompt_tokens,
             res.usage.completion_tokens,
             res.usage.cached_prompt_tokens,
+            res.usage.cost_usd,
         )
         return dict(res.parsed.model_dump(mode="json"))
 

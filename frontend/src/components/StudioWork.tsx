@@ -56,13 +56,14 @@ export function DraftForm({
   hasSavedText?: boolean
 }) {
   const { scope } = useProject()
-  const mode = choices.mode ?? 'whole'
+  const mode = hasSavedText ? (choices.mode ?? 'whole') : 'whole'
   const beatSheetQuery = useQuery({
     queryKey: scopedKey(scope, 'beat-sheet', planId),
     queryFn: () => api.getBeatSheet(scope, planId),
     staleTime: 30_000,
   })
   const plannedBeats = (beatSheetQuery.data?.beats ?? []).filter((b) => b.status === 'planned')
+  const plannedIds = new Set(plannedBeats.map((b) => b.id))
   const estimate = useQuery({
     queryKey: scopedKey(
       scope,
@@ -88,7 +89,7 @@ export function DraftForm({
   const found = estimate.data
   const set = (part: Partial<DraftChoices>) => onChange({ ...choices, ...part })
   const many = choices.variants > 1
-  const selectedBeats = choices.target_beat_ids ?? []
+  const selectedBeats = (choices.target_beat_ids ?? []).filter((id) => plannedIds.has(id))
 
   return (
     <section className="studio-ask stack" aria-labelledby="ask-heading">

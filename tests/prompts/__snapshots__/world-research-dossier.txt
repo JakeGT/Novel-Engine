@@ -1,6 +1,6 @@
 # Prompt snapshot. Change it only with: uv run python -m tests.prompts.snapshots --update
 id: world-research-dossier
-version: 1
+version: 2
 
 ##### case: fictional parallel Exeter
 
@@ -17,9 +17,13 @@ Era / genre / focus brief: 1840s gaslamp harbour mystery
 Research effort tier: quick
 
 Structured open-data facts:
+<<<OPEN_DATA-1>>>
+{"anchor": {"name": "Exeter", "lat": 50.7236, "lon": -3.5275}}
 <<<END OPEN_DATA-1>>>
 
 Author-pasted local excerpts:
+<<<MANUAL_EXCERPTS-1>>>
+[local_lore] River mist: Fog rises off the leats at dusk.
 <<<END MANUAL_EXCERPTS-1>>>
 
 Return a structured World Dossier with places, factions/institutions, historical events, local culture/atmosphere notes, and architectural/climate visual cues.

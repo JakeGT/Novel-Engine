@@ -342,6 +342,20 @@ async def get_project_scope(
     return scope
 
 
+async def require_project_read_csrf(
+    request: Request,
+    auth_session: AuthenticatedSession = Depends(require_csrf),
+    settings: Settings = Depends(get_settings),
+    tenancy: TenancyService = Depends(get_tenancy_service),
+) -> AccessScope:
+    """CSRF-protected read-only project scope for read-only POST routes (export, estimates)."""
+    scope = await _resolve_project_scope(
+        request, auth_session, settings, tenancy, permission=Permission.PROJECT_READ
+    )
+    await _enter_story_branch(request, scope)
+    return scope
+
+
 async def require_project_scope(
     request: Request,
     auth_session: AuthenticatedSession = Depends(require_csrf),

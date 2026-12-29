@@ -231,7 +231,8 @@ _SPECS = (
     ),
     PromptSpec(
         "character-voice-audition",
-        1,
+        # 2: move sanitized registers and situation inside fenced MATERIAL block (audit hardening).
+        2,
         "Solo situational or 2-character banter speech audition candidates for a character (ADR-031).",
         _S + "character_voice_service:audition_messages",
         _S + "character_voice_service:AuditionResult",
@@ -246,7 +247,7 @@ _SPECS = (
     ),
     PromptSpec(
         "dialogue-voice-polish-patches",
-        1,
+        2,
         "Surgical per-line dialogue voice polish inline patch proposals for a scene (ADR-031).",
         _S + "character_voice_service:dialogue_polish_patches_messages",
         _S + "character_voice_service:DialoguePolishPatches",
@@ -518,7 +519,8 @@ _SPECS = (
     ),
     PromptSpec(
         "check-plan-drift",
-        1,
+        # 2: fence untrusted scene/plan material and excerpt head+tail prose (audit hardening).
+        2,
         "Compares written scenes against planned summaries, goals/obstacles/outcomes, and thread steps (ADR-031, WRT-004).",
         _S + "pacing_service:plan_drift_messages",
         _S + "pacing_service:PlanDriftResult",
@@ -526,7 +528,8 @@ _SPECS = (
     ),
     PromptSpec(
         "beta-reader-scene",
-        1,
+        # 2: fence untrusted prose/memory/lens material and note mid-book scope when memory starts empty.
+        2,
         "Spoiler-free simulated beta reader reacting to one scene using only plain prose and its rolling mental model (ADR-031, WRT-005).",
         "backend.domain.beta_reader:beta_reader_scene_messages",
         "backend.domain.beta_reader:BetaSceneReaction",
@@ -534,7 +537,8 @@ _SPECS = (
     ),
     PromptSpec(
         "beta-reader-takeaway",
-        1,
+        # 2: fence untrusted ledger/memory material against prompt injection.
+        2,
         "Post-run comparison of intended story reveals and unrevealed secrets against the beta reader's actual mental model (ADR-031, WRT-005).",
         "backend.domain.beta_reader:beta_reader_takeaway_messages",
         "backend.domain.beta_reader:BetaTakeawayReport",
@@ -542,7 +546,8 @@ _SPECS = (
     ),
     PromptSpec(
         "world-research-dossier",
-        1,
+        # 2: fix fence() marker wrapping so open_data/web/manual excerpts and existing mappings are all delivered fenced.
+        2,
         "Synthesizes open geographic/encyclopedic data, web excerpts, and manual excerpts into a cited World Dossier with Parallelism Dial adaptation (ADR-032, WLD-001).",
         "backend.domain.world_research:world_research_dossier_messages",
         "backend.domain.world_research:SynthesizedWorldDossier",
@@ -550,7 +555,8 @@ _SPECS = (
     ),
     PromptSpec(
         "world-research-anachronism",
-        1,
+        # 2: fix fence() marker wrapping so dossier_facts and scene_text are delivered inside fence markers.
+        2,
         "Checks a real-world grounded scene for geography, travel-time, or historical anachronisms against a saved World Dossier (ADR-032, WLD-001).",
         "backend.domain.world_research:world_research_anachronism_messages",
         "backend.domain.world_research:AnachronismCheckReport",

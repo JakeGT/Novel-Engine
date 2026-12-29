@@ -8,7 +8,11 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Header, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import get_project_scope, require_project_scope
+from backend.api.auth import (
+    get_project_scope,
+    require_project_read_csrf,
+    require_project_scope,
+)
 from backend.api.dependencies import get_container
 from backend.api.v1.assistant_settings import confirmed_tokens
 from backend.api.v1.studio import SendingModel
@@ -151,7 +155,7 @@ def _note_model(note: BetaReaderNote) -> BetaReaderNoteModel:
 async def estimate_beta_reader(
     project_id: str,
     body: BetaReaderRequest,
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(require_project_read_csrf),
     service: BetaReaderService = Depends(get_beta_reader_service),
 ) -> BetaReaderEstimateResponse:
     est = await service.estimate(
@@ -185,7 +189,7 @@ async def start_beta_reader_run(
     scope: AccessScope = Depends(require_project_scope),
     service: BetaReaderService = Depends(get_beta_reader_service),
     confirmed: int | None = Depends(confirmed_tokens),
-    idempotency_key: str = Header(default="", alias="Idempotency-Key"),
+    idempotency_key: str = Header(default="", alias="Idempotency-Key", max_length=200),
 ) -> BetaReaderStartResponse:
     run, job = await service.start_run(
         scope,

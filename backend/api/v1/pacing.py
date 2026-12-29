@@ -7,7 +7,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.auth import get_project_scope, require_project_scope
+from backend.api.auth import (
+    get_project_scope,
+    require_project_read_csrf,
+    require_project_scope,
+)
 from backend.api.dependencies import get_container
 from backend.api.v1.assistant_settings import confirmed_tokens
 from backend.api.v1.studio import SendingModel
@@ -217,7 +221,7 @@ async def get_book_pacing(
 async def estimate_plan_drift(
     project_id: str,
     body: PlanDriftRequest | None = None,
-    scope: AccessScope = Depends(require_project_scope),
+    scope: AccessScope = Depends(require_project_read_csrf),
     service: PacingService = Depends(get_pacing_service),
 ) -> PlanDriftEstimateResponse:
     est = await service.estimate_plan_drift(

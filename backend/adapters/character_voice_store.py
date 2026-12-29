@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import text
@@ -28,6 +29,10 @@ def _json_load(value: Any, default: Any) -> Any:
         except ValueError:
             return default
     return value
+
+
+def _norm_branch(branch_id: str | None) -> str | None:
+    return branch_id if branch_id else None
 
 
 def _row_profile(row: Any) -> CharacterVoiceProfile:
@@ -121,14 +126,39 @@ class PostgresCharacterVoiceStore:
             params["e"] = entity_id
         sql = (
             f"SELECT {_PROFILE_COLS} FROM character_voices WHERE {' AND '.join(clauses)} "
-            "ORDER BY updated_at DESC, id"
+            "ORDER BY updated_at DESC, id ASC"
         )
         async with session_scope(self._factory) as db:
             rows = (await db.execute(text(sql), params)).all()
         return [_row_profile(r) for r in rows]
 
-    async def upsert_profile(self, profile: CharacterVoiceProfile) -> None:
+    async def list_profiles_for_entities(
+        self, workspace_id: str, project_id: str, entity_ids: list[str]
+    ) -> dict[str, list[CharacterVoiceProfile]]:
+        ids = list(dict.fromkeys(entity_ids))
+        if not ids:
+            return {}
         async with session_scope(self._factory) as db:
+            rows = (
+                await db.execute(
+                    text(
+                        f"SELECT {_PROFILE_COLS} FROM character_voices "
+                        "WHERE workspace_id = :w AND project_id = :p AND entity_id = ANY(:eids) "
+                        "ORDER BY updated_at DESC, id ASC"
+                    ),
+                    {"w": workspace_id, "p": project_id, "eids": ids},
+                )
+            ).all()
+        grouped: dict[str, list[CharacterVoiceProfile]] = {}
+        for r in rows:
+            p = _row_profile(r)
+            grouped.setdefault(p.entity_id, []).append(p)
+        return grouped
+
+    async def upsert_profile(self, profile: CharacterVoiceProfile) -> None:
+        branch_id = _norm_branch(profile.branch_id)
+        async with session_scope(self._factory) as db:
+            # Never overwrite branch_id or entity_id on conflict so branch edits stay isolated.
             await db.execute(
                 text(
                     """
@@ -141,7 +171,6 @@ class PostgresCharacterVoiceStore:
                         :by, :cat, :uat
                     )
                     ON CONFLICT (workspace_id, project_id, id) DO UPDATE SET
-                        branch_id = EXCLUDED.branch_id,
                         applies_from = EXCLUDED.applies_from,
                         applies_until = EXCLUDED.applies_until,
                         speech_rules = EXCLUDED.speech_rules,
@@ -154,7 +183,7 @@ class PostgresCharacterVoiceStore:
                     "p": profile.project_id,
                     "id": profile.id,
                     "e": profile.entity_id,
-                    "b": profile.branch_id,
+                    "b": branch_id,
                     "af": profile.applies_from,
                     "au": profile.applies_until,
                     "rules": json.dumps(profile.speech_rules.as_dict(), ensure_ascii=False),
@@ -193,11 +222,44 @@ class PostgresCharacterVoiceStore:
             params["s"] = status.value
         sql = (
             f"SELECT {_SAMPLE_COLS} FROM character_voice_samples WHERE {' AND '.join(clauses)} "
-            "ORDER BY pinned DESC, created_at DESC, id"
+            "ORDER BY pinned DESC, created_at DESC, id ASC"
         )
         async with session_scope(self._factory) as db:
             rows = (await db.execute(text(sql), params)).all()
         return [_row_sample(r) for r in rows]
+
+    async def list_samples_for_entities(
+        self,
+        workspace_id: str,
+        project_id: str,
+        entity_ids: list[str],
+        *,
+        status: SampleStatus | None = None,
+    ) -> dict[str, list[CharacterVoiceSample]]:
+        ids = list(dict.fromkeys(entity_ids))
+        if not ids:
+            return {}
+        clauses = ["workspace_id = :w", "project_id = :p", "entity_id = ANY(:eids)"]
+        params: dict[str, Any] = {"w": workspace_id, "p": project_id, "eids": ids}
+        if status is not None:
+            clauses.append("status = :s")
+            params["s"] = status.value
+        async with session_scope(self._factory) as db:
+            rows = (
+                await db.execute(
+                    text(
+                        f"SELECT {_SAMPLE_COLS} FROM character_voice_samples "
+                        f"WHERE {' AND '.join(clauses)} "
+                        "ORDER BY pinned DESC, created_at DESC, id ASC"
+                    ),
+                    params,
+                )
+            ).all()
+        grouped: dict[str, list[CharacterVoiceSample]] = {}
+        for r in rows:
+            s = _row_sample(r)
+            grouped.setdefault(s.entity_id, []).append(s)
+        return grouped
 
     async def get_sample(
         self, workspace_id: str, project_id: str, sample_id: str
@@ -215,6 +277,7 @@ class PostgresCharacterVoiceStore:
         return _row_sample(row) if row is not None else None
 
     async def save_sample(self, sample: CharacterVoiceSample) -> None:
+        branch_id = _norm_branch(sample.branch_id)
         async with session_scope(self._factory) as db:
             await db.execute(
                 text(
@@ -241,7 +304,7 @@ class PostgresCharacterVoiceStore:
                     "p": sample.project_id,
                     "id": sample.id,
                     "e": sample.entity_id,
-                    "b": sample.branch_id,
+                    "b": branch_id,
                     "line": sample.line,
                     "reg": sample.register_tag,
                     "partner": sample.partner_entity_id,
@@ -270,6 +333,7 @@ class PostgresCharacterVoiceStore:
     async def get_beat_sheet(
         self, workspace_id: str, project_id: str, plan_id: str, *, branch_id: str | None = None
     ) -> SceneBeatSheet | None:
+        norm_branch = _norm_branch(branch_id)
         async with session_scope(self._factory) as db:
             row = (
                 await db.execute(
@@ -278,10 +342,10 @@ class PostgresCharacterVoiceStore:
                         "WHERE workspace_id = :w AND project_id = :p AND plan_id = :plan "
                         "AND branch_id IS NOT DISTINCT FROM :b LIMIT 1"
                     ),
-                    {"w": workspace_id, "p": project_id, "plan": plan_id, "b": branch_id},
+                    {"w": workspace_id, "p": project_id, "plan": plan_id, "b": norm_branch},
                 )
             ).first()
-            if row is None and branch_id is not None:
+            if row is None and norm_branch is not None:
                 row = (
                     await db.execute(
                         text(
@@ -309,73 +373,51 @@ class PostgresCharacterVoiceStore:
         return [_row_beat_sheet(r) for r in rows]
 
     async def upsert_beat_sheet(self, sheet: SceneBeatSheet) -> None:
+        branch_id = _norm_branch(sheet.branch_id)
+        params = {
+            "w": sheet.workspace_id,
+            "p": sheet.project_id,
+            "id": sheet.id,
+            "plan": sheet.plan_id,
+            "b": branch_id,
+            "bridge": sheet.opening_bridge,
+            "beats": json.dumps([b.as_dict() for b in sheet.beats], ensure_ascii=False),
+            "show": json.dumps(list(sheet.show_details), ensure_ascii=False),
+            "silent": json.dumps(list(sheet.keep_silent), ensure_ascii=False),
+            "by": sheet.updated_by,
+            "cat": sheet.created_at,
+            "uat": sheet.updated_at,
+        }
         async with session_scope(self._factory) as db:
-            existing = (
-                await db.execute(
-                    text(
-                        "SELECT id FROM scene_beat_sheets WHERE workspace_id = :w "
-                        "AND project_id = :p AND plan_id = :plan "
-                        "AND branch_id IS NOT DISTINCT FROM :b LIMIT 1"
-                    ),
-                    {
-                        "w": sheet.workspace_id,
-                        "p": sheet.project_id,
-                        "plan": sheet.plan_id,
-                        "b": sheet.branch_id,
-                    },
-                )
-            ).first()
-            params = {
-                "w": sheet.workspace_id,
-                "p": sheet.project_id,
-                "id": str(existing[0]) if existing is not None else sheet.id,
-                "plan": sheet.plan_id,
-                "b": sheet.branch_id,
-                "bridge": sheet.opening_bridge,
-                "beats": json.dumps([b.as_dict() for b in sheet.beats], ensure_ascii=False),
-                "show": json.dumps(list(sheet.show_details), ensure_ascii=False),
-                "silent": json.dumps(list(sheet.keep_silent), ensure_ascii=False),
-                "by": sheet.updated_by,
-                "cat": sheet.created_at,
-                "uat": sheet.updated_at,
-            }
-            if existing is not None:
-                await db.execute(
-                    text(
-                        """
-                        UPDATE scene_beat_sheets SET
-                            opening_bridge = :bridge,
-                            beats = CAST(:beats AS jsonb),
-                            show_details = CAST(:show AS jsonb),
-                            keep_silent = CAST(:silent AS jsonb),
-                            updated_by = :by,
-                            updated_at = :uat
-                        WHERE workspace_id = :w AND project_id = :p AND id = :id
-                        """
-                    ),
-                    params,
-                )
-            else:
-                await db.execute(
-                    text(
-                        """
-                        INSERT INTO scene_beat_sheets (
-                            workspace_id, project_id, id, plan_id, branch_id,
-                            opening_bridge, beats, show_details, keep_silent,
-                            updated_by, created_at, updated_at
-                        ) VALUES (
-                            :w, :p, :id, :plan, :b, :bridge,
-                            CAST(:beats AS jsonb), CAST(:show AS jsonb), CAST(:silent AS jsonb),
-                            :by, :cat, :uat
-                        )
-                        """
-                    ),
-                    params,
-                )
+            await db.execute(
+                text(
+                    """
+                    INSERT INTO scene_beat_sheets (
+                        workspace_id, project_id, id, plan_id, branch_id,
+                        opening_bridge, beats, show_details, keep_silent,
+                        updated_by, created_at, updated_at
+                    ) VALUES (
+                        :w, :p, :id, :plan, :b, :bridge,
+                        CAST(:beats AS jsonb), CAST(:show AS jsonb), CAST(:silent AS jsonb),
+                        :by, :cat, :uat
+                    )
+                    ON CONFLICT (workspace_id, project_id, plan_id, COALESCE(branch_id, ''))
+                    DO UPDATE SET
+                        opening_bridge = EXCLUDED.opening_bridge,
+                        beats = EXCLUDED.beats,
+                        show_details = EXCLUDED.show_details,
+                        keep_silent = EXCLUDED.keep_silent,
+                        updated_by = EXCLUDED.updated_by,
+                        updated_at = EXCLUDED.updated_at
+                    """
+                ),
+                params,
+            )
 
     async def delete_beat_sheet(
         self, workspace_id: str, project_id: str, plan_id: str, *, branch_id: str | None = None
     ) -> bool:
+        norm_branch = _norm_branch(branch_id)
         async with session_scope(self._factory) as db:
             res = await db.execute(
                 text(
@@ -383,7 +425,7 @@ class PostgresCharacterVoiceStore:
                     "AND project_id = :p AND plan_id = :plan "
                     "AND branch_id IS NOT DISTINCT FROM :b"
                 ),
-                {"w": workspace_id, "p": project_id, "plan": plan_id, "b": branch_id},
+                {"w": workspace_id, "p": project_id, "plan": plan_id, "b": norm_branch},
             )
             return bool(getattr(res, "rowcount", 0))
 
@@ -406,11 +448,42 @@ class InMemoryCharacterVoiceStore:
             and p_id == project_id
             and (entity_id is None or p.entity_id == entity_id)
         ]
-        found.sort(key=lambda p: (p.updated_at, p.id), reverse=True)
+        # Mirror SQL ORDER BY updated_at DESC, id ASC.
+        found.sort(key=lambda p: p.id)
+        found.sort(key=lambda p: p.updated_at, reverse=True)
         return found
 
+    async def list_profiles_for_entities(
+        self, workspace_id: str, project_id: str, entity_ids: list[str]
+    ) -> dict[str, list[CharacterVoiceProfile]]:
+        id_set = set(entity_ids)
+        if not id_set:
+            return {}
+        found = [
+            p
+            for (w, p_id, _), p in self._profiles.items()
+            if w == workspace_id and p_id == project_id and p.entity_id in id_set
+        ]
+        found.sort(key=lambda p: p.id)
+        found.sort(key=lambda p: p.updated_at, reverse=True)
+        grouped: dict[str, list[CharacterVoiceProfile]] = {}
+        for p in found:
+            grouped.setdefault(p.entity_id, []).append(p)
+        return grouped
+
     async def upsert_profile(self, profile: CharacterVoiceProfile) -> None:
-        self._profiles[(profile.workspace_id, profile.project_id, profile.id)] = profile
+        key = (profile.workspace_id, profile.project_id, profile.id)
+        existing = self._profiles.get(key)
+        if existing is not None:
+            # Mirror Postgres ON CONFLICT: never overwrite entity_id or branch_id.
+            self._profiles[key] = replace(
+                profile,
+                entity_id=existing.entity_id,
+                branch_id=existing.branch_id,
+                created_at=existing.created_at,
+            )
+        else:
+            self._profiles[key] = replace(profile, branch_id=_norm_branch(profile.branch_id))
 
     async def delete_profile(self, workspace_id: str, project_id: str, profile_id: str) -> bool:
         return self._profiles.pop((workspace_id, project_id, profile_id), None) is not None
@@ -431,8 +504,36 @@ class InMemoryCharacterVoiceStore:
             and (entity_id is None or s.entity_id == entity_id)
             and (status is None or s.status is status)
         ]
-        found.sort(key=lambda s: (s.pinned, s.created_at, s.id), reverse=True)
+        # Mirror SQL ORDER BY pinned DESC, created_at DESC, id ASC.
+        found.sort(key=lambda s: s.id)
+        found.sort(key=lambda s: (s.pinned, s.created_at), reverse=True)
         return found
+
+    async def list_samples_for_entities(
+        self,
+        workspace_id: str,
+        project_id: str,
+        entity_ids: list[str],
+        *,
+        status: SampleStatus | None = None,
+    ) -> dict[str, list[CharacterVoiceSample]]:
+        id_set = set(entity_ids)
+        if not id_set:
+            return {}
+        found = [
+            s
+            for (w, p_id, _), s in self._samples.items()
+            if w == workspace_id
+            and p_id == project_id
+            and s.entity_id in id_set
+            and (status is None or s.status is status)
+        ]
+        found.sort(key=lambda s: s.id)
+        found.sort(key=lambda s: (s.pinned, s.created_at), reverse=True)
+        grouped: dict[str, list[CharacterVoiceSample]] = {}
+        for s in found:
+            grouped.setdefault(s.entity_id, []).append(s)
+        return grouped
 
     async def get_sample(
         self, workspace_id: str, project_id: str, sample_id: str
@@ -440,7 +541,9 @@ class InMemoryCharacterVoiceStore:
         return self._samples.get((workspace_id, project_id, sample_id))
 
     async def save_sample(self, sample: CharacterVoiceSample) -> None:
-        self._samples[(sample.workspace_id, sample.project_id, sample.id)] = sample
+        self._samples[(sample.workspace_id, sample.project_id, sample.id)] = replace(
+            sample, branch_id=_norm_branch(sample.branch_id)
+        )
 
     async def delete_sample(self, workspace_id: str, project_id: str, sample_id: str) -> bool:
         return self._samples.pop((workspace_id, project_id, sample_id), None) is not None
@@ -448,8 +551,9 @@ class InMemoryCharacterVoiceStore:
     async def get_beat_sheet(
         self, workspace_id: str, project_id: str, plan_id: str, *, branch_id: str | None = None
     ) -> SceneBeatSheet | None:
-        sheet = self._beats.get((workspace_id, project_id, plan_id, branch_id))
-        if sheet is None and branch_id is not None:
+        norm_branch = _norm_branch(branch_id)
+        sheet = self._beats.get((workspace_id, project_id, plan_id, norm_branch))
+        if sheet is None and norm_branch is not None:
             sheet = self._beats.get((workspace_id, project_id, plan_id, None))
         return sheet
 
@@ -463,12 +567,23 @@ class InMemoryCharacterVoiceStore:
         return found
 
     async def upsert_beat_sheet(self, sheet: SceneBeatSheet) -> None:
-        self._beats[(sheet.workspace_id, sheet.project_id, sheet.plan_id, sheet.branch_id)] = sheet
+        norm_branch = _norm_branch(sheet.branch_id)
+        key = (sheet.workspace_id, sheet.project_id, sheet.plan_id, norm_branch)
+        existing = self._beats.get(key)
+        if existing is not None:
+            self._beats[key] = replace(
+                sheet, id=existing.id, branch_id=norm_branch, created_at=existing.created_at
+            )
+        else:
+            self._beats[key] = replace(sheet, branch_id=norm_branch)
 
     async def delete_beat_sheet(
         self, workspace_id: str, project_id: str, plan_id: str, *, branch_id: str | None = None
     ) -> bool:
-        return self._beats.pop((workspace_id, project_id, plan_id, branch_id), None) is not None
+        return (
+            self._beats.pop((workspace_id, project_id, plan_id, _norm_branch(branch_id)), None)
+            is not None
+        )
 
 
 __all__ = ["InMemoryCharacterVoiceStore", "PostgresCharacterVoiceStore"]

@@ -153,14 +153,15 @@ def analyze_book_pacing(scenes: Sequence[PacingSceneInput]) -> BookPacingReport:
 
     for idx, item in enumerate(scenes, start=1):
         text = item.written_text.strip()
-        written = bool(text)
-        if written:
+        if text:
             stats = measure(text)
             words = stats.words
-            dialogue_share = round(float(stats.dialogue_share), 3)
-            sentence_mean = round(float(stats.sentence_mean), 1)
+            written = words > 0
+            dialogue_share = round(float(stats.dialogue_share), 3) if written else 0.0
+            sentence_mean = round(float(stats.sentence_mean), 1) if written else 0.0
             tk_count = len(scan_tk_markers(text))
         else:
+            written = False
             words = 0
             dialogue_share = 0.0
             sentence_mean = 0.0
