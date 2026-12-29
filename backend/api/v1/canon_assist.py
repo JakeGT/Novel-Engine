@@ -66,6 +66,7 @@ from backend.services.canon_creation_workflow import (
     CanonCreationWorkflow,
     CreationBrief,
 )
+from backend.services.canon_history_service import CanonHistoryService
 from backend.services.canon_revise_workflow import (
     CanonLinkWorkflow,
     CanonReviseWorkflow,
@@ -411,7 +412,7 @@ async def assist_change(
     threads: ConversationService = Depends(get_conversation_service),
     credentials: CredentialService = Depends(get_credential_service),
     usage: ProviderUsageService = Depends(get_usage_service),
-    history: Any = Depends(get_canon_history_service),
+    history: CanonHistoryService = Depends(get_canon_history_service),
     settings: Settings = Depends(get_settings),
     scope: AccessScope = Depends(require_project_scope),
     budget: AssistBudget = Depends(get_assist_budget),

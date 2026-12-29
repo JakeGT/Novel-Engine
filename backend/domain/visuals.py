@@ -17,13 +17,6 @@ class ThemeId(StrEnum):
     PAINTERLY = "painterly"
 
 
-THEME_LABELS: dict[ThemeId, str] = {
-    ThemeId.ANIME_MANGA: "Anime / Manga",
-    ThemeId.WESTERN_ANIMATION: "Western Animation",
-    ThemeId.REALISM: "Realism",
-    ThemeId.PAINTERLY: "Painterly",
-}
-
 DEFAULT_CHECKPOINTS: dict[ThemeId, str] = {
     ThemeId.ANIME_MANGA: "illustrious-xl-v1",
     ThemeId.WESTERN_ANIMATION: "sdxl-stylized-v1",
@@ -203,7 +196,6 @@ class GpuJobStatus:
 
 __all__ = [
     "DEFAULT_CHECKPOINTS",
-    "THEME_LABELS",
     "GpuCapabilities",
     "GpuEndpointConfig",
     "GpuJobStatus",

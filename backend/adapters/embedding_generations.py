@@ -404,7 +404,7 @@ class PgEmbeddingIndexStore:
                 meta[f"mk{number}"] = key
                 meta[f"mv{number}"] = list(allowed)
             # Fixed fragments only.
-            kinds = sql.SQL(" ".join(filters))  # type: ignore[arg-type]
+            kinds = sql.SQL(" ".join(filters))
             query = sql.SQL(
                 "SELECT v.id, v.kind, v.modality, v.document, v.metadata, v.asset_id, "
                 "v.asset_version_id, v.segment_id, 1 - ({distance}) AS score "
@@ -420,7 +420,7 @@ class PgEmbeddingIndexStore:
                 generation=sql.Literal(generation.id),
                 kinds=kinds,
                 # Assembled from fixed fragments only; values travel as parameters.
-                gate=sql.SQL(_gate_sql(gate, asset="v.asset_id", version="v.asset_version_id")),  # type: ignore[arg-type]
+                gate=sql.SQL(_gate_sql(gate, asset="v.asset_id", version="v.asset_version_id")),
             )
             rows = connection.execute(
                 query,

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal
 
 from backend.adapters.system import uuid7
 from backend.domain.acquisition import Learned, how_learned
@@ -33,7 +33,7 @@ from backend.domain.canon.events import (
 from backend.domain.canon.ids import format_canon_id
 from backend.domain.canon.phrasing import phrase
 from backend.domain.canon.plans import PlanKind
-from backend.domain.canon.propositions import Proposition
+from backend.domain.canon.propositions import Proposition, entity_ref_id, object_value
 from backend.domain.canon.registry import CORE_PREDICATES, Cardinality
 from backend.domain.canon.revisions import OriginKind
 from backend.domain.errors import NotFoundError, ValidationError
@@ -131,7 +131,7 @@ class PremiseView:
 
     id: str
     # "fact", "belief", or "gone" when it is no longer in the story.
-    kind: str
+    kind: Literal["fact", "belief", "gone"]
     sentence: str
 
 
@@ -349,15 +349,13 @@ class KnowledgeService:
         if self.views is not None:
             ready = await self.views.journey(workspace_id, project_id)
             if ready is not None:
-                return ready  # type: ignore[no-any-return]
+                return ready
         state = await self._live(workspace_id, project_id)
         return _journey_of(state)
 
     async def _live(self, workspace_id: str, project_id: str) -> StoryAt:
         story = await read_story(self._reader, workspace_id, project_id)
-        items = await self._reader.list_plan_items(  # type: ignore[call-arg]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        items = await self._reader.list_plan_items(workspace_id=workspace_id, project_id=project_id)
         return StoryAt(
             story=story,
             beliefs=await self._beliefs(workspace_id, project_id),
@@ -371,7 +369,7 @@ class KnowledgeService:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
-        head = await self._reader.get_head(  # type: ignore[attr-defined]
+        head = await self._reader.get_head(
             workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
         )
         return (MAIN_LINE if branch.is_root else f"the what-if “{branch.name}”"), int(head)
@@ -468,7 +466,7 @@ class KnowledgeService:
                     continue
             if fact.id not in shown:
                 ends = [fact.proposition.subject_id]
-                target = getattr(fact.proposition.object, "entity_id", None)
+                target = entity_ref_id(fact.proposition.object)
                 if target:
                     ends.append(target)
                 if not all(entity_id in appeared for entity_id in ends):
@@ -476,7 +474,7 @@ class KnowledgeService:
             kept.append(fact)
         for fact in kept:
             appeared.add(fact.proposition.subject_id)
-            target = getattr(fact.proposition.object, "entity_id", None)
+            target = entity_ref_id(fact.proposition.object)
             if target:
                 appeared.add(target)
 
@@ -792,7 +790,7 @@ class KnowledgeService:
         """Refuse, in plain words, a scene that is not a scene in the plan."""
         if scene_id is None:
             return
-        scene = await self._reader.get_plan_item(  # type: ignore[call-arg]
+        scene = await self._reader.get_plan_item(
             workspace_id=workspace_id, project_id=project_id, plan_id=scene_id
         )
         if scene is None or not scene.is_active or scene.kind is not PlanKind.SCENE:
@@ -920,9 +918,7 @@ class KnowledgeService:
                 await self._clocks.get_unit(workspace_id=workspace_id, project_id=project_id)
                 or "year"
             )
-        items = await self._reader.list_plan_items(  # type: ignore[call-arg]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        items = await self._reader.list_plan_items(workspace_id=workspace_id, project_id=project_id)
         scenes = {item.id: item for item in items if item.is_active}
         facts = {fact.id: fact for fact in story.facts}
         beliefs = {belief.id: belief for belief in await self._beliefs(workspace_id, project_id)}
@@ -1253,9 +1249,9 @@ def _sentence(proposition: Proposition, names: dict[str, str]) -> str:
     subject = names.get(proposition.subject_id, "Someone")
     verb = phrase(proposition.predicate)
     obj = proposition.object
-    target = names.get(getattr(obj, "entity_id", ""), None)
+    target = names.get((entity_ref_id(obj) or ""), None)
     if target is None:
-        value = getattr(obj, "value", None)
+        value = object_value(obj)
         target = str(value) if value is not None else ""
     return f"{subject} {verb} {target}".strip() + "."
 

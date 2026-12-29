@@ -8,11 +8,13 @@ wrapped DEK are persisted. The key version is recorded so KEKs can rotate.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import os
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 NONCE_BYTES = 12
@@ -39,7 +41,7 @@ def generate_kek() -> str:
 def _decode_kek(kek: str) -> bytes:
     try:
         raw = base64.urlsafe_b64decode(kek.encode())
-    except Exception as error:  # noqa: BLE001 - normalize any decode failure
+    except (binascii.Error, ValueError) as error:
         raise CryptoError("CREDENTIAL_KEK is not valid base64") from error
     if len(raw) != KEK_BYTES:
         raise CryptoError("CREDENTIAL_KEK must decode to exactly 32 bytes")
@@ -84,7 +86,7 @@ def envelope_decrypt(envelope: Envelope, *, kek: str) -> str:
             base64.urlsafe_b64decode(envelope.ciphertext.encode()),
             None,
         )
-    except Exception as error:  # noqa: BLE001 - normalize any AEAD failure
+    except (InvalidTag, ValueError, binascii.Error) as error:
         raise CryptoError("credential decryption failed") from error
     return plaintext.decode("utf-8")
 
@@ -109,7 +111,7 @@ def rewrap_envelope(
             base64.urlsafe_b64decode(envelope.ciphertext.encode()),
             None,
         )
-    except Exception as error:  # noqa: BLE001 - normalize any AEAD failure
+    except (InvalidTag, ValueError, binascii.Error) as error:
         raise CryptoError("credential decryption failed") from error
     wrapped_nonce = os.urandom(NONCE_BYTES)
     rewrapped = AESGCM(new_bytes).encrypt(wrapped_nonce, dek, None)
@@ -155,7 +157,7 @@ def unwrap_dek(wrapped_dek: str, *, kek: str) -> bytes:
         dek = AESGCM(kek_bytes).decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], None)
     except CryptoError:
         raise
-    except Exception as error:  # noqa: BLE001 - normalize any decode/AEAD failure
+    except (InvalidTag, ValueError, binascii.Error) as error:
         raise CryptoError("object DEK unwrap failed") from error
     if len(dek) != KEK_BYTES:
         raise CryptoError("unwrapped DEK has invalid length")
@@ -326,12 +328,12 @@ def decrypt_object_stream(
                 plaintext = aead.decrypt(nonce, sealed, first_aad)
                 if not full_frame:
                     saw_final = True
-            except Exception:
+            except InvalidTag:
                 try:
                     plaintext = aead.decrypt(nonce, sealed, second_aad)
                     if full_frame:
                         saw_final = True
-                except Exception as error:  # noqa: BLE001 - normalize any AEAD failure
+                except InvalidTag as error:
                     raise CryptoError("encrypted object authentication failed") from error
             index += 1
             if plaintext:

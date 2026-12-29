@@ -6,7 +6,7 @@ process-global singletons. Adapters in ``backend.adapters`` implement them.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -1783,8 +1783,6 @@ class ImageGenerationPort(Protocol):
 
     async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
 
-    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
-
     async def cancel(self, endpoint: Any, job_id: str) -> bool: ...
 
 
@@ -1795,7 +1793,5 @@ class LoraTrainingPort(Protocol):
     async def submit_train(self, endpoint: Any, request: dict[str, Any]) -> dict[str, Any]: ...
 
     async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
-
-    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
 
     async def cancel(self, endpoint: Any, job_id: str) -> bool: ...

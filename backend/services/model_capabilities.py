@@ -126,9 +126,6 @@ class ModelCapabilityService:
                 best = entry
         return best
 
-    def has_list(self, provider: str) -> bool:
-        return provider in LISTS
-
     async def ensure(self, provider: str) -> None:
         """Make the provider's list fresh, when it publishes one. Never raises: a list
         that cannot be read leaves what was known (or nothing) and the route's settings.

@@ -444,7 +444,7 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
                   />
                   <span>
                     Also give the secrets {pov} does not know, marked as yours only
-                    <span className="hint small muted" style={{ display: 'block' }}>
+                    <span className="hint small muted block">
                       Useful for foreshadowing. The assistant is told never to let {pov} know them.
                     </span>
                   </span>

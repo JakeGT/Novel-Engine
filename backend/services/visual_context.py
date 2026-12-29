@@ -59,6 +59,8 @@ def fact_active_at(fact: Any, story_time: int | None) -> bool:
         vf = getattr(fact, "valid_from", None)
     vt = getattr(fact, "ends", None)
     if vt is None:
+        vt = getattr(fact, "valid_until", None)
+    if vt is None:
         vt = getattr(fact, "valid_to", None)
     vf_val = _time_bound(vf, is_end=False)
     vt_val = _time_bound(vt, is_end=True)

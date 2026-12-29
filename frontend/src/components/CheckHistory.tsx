@@ -292,8 +292,8 @@ function Findings({ findings }: { findings: CheckRunFinding[] }) {
         Show {findings.length === 1 ? 'the finding' : `the ${findings.length} findings`}
       </summary>
       <ul className="findings">
-        {findings.map((finding, index) => (
-          <li className={`finding ${finding.source === 'note' ? 'assistant' : finding.severity}`} key={index}>
+        {findings.map((finding) => (
+          <li className={`finding ${finding.source === 'note' ? 'assistant' : finding.severity}`} key={`${finding.source}:${finding.code}:${finding.message}`}>
             <Badge tone={TONE[finding.status]}>{findingStatus(finding)}</Badge>
             <p>{finding.message}</p>
             {finding.quoted && (

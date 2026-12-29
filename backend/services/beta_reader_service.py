@@ -15,6 +15,7 @@ Telegraphed Twists.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from dataclasses import dataclass, replace
@@ -416,8 +417,22 @@ class BetaReaderService:
                     idempotency_key=idempotency_key,
                 ),
             )
-        except Exception:
-            await self._store.save_run(replace(run_record, status="failed", updated_at=utcnow()))
+        except BaseException as error:
+            if not isinstance(error, (KeyboardInterrupt, SystemExit)):
+                try:
+                    await asyncio.shield(
+                        self._store.save_run(
+                            replace(run_record, status="failed", updated_at=utcnow())
+                        )
+                    )
+                except Exception as cleanup_error:  # noqa: BLE001 - preserve original error
+                    log_event(
+                        logger,
+                        "beta_reader.cleanup_failed",
+                        level=logging.WARNING,
+                        exc_info=True,
+                        error_type=type(cleanup_error).__name__,
+                    )
             raise
         run_record = replace(run_record, job_id=job.id, updated_at=utcnow())
         await self._store.save_run(run_record)
@@ -598,25 +613,31 @@ class BetaReaderService:
         except LeaseLost:
             # Another worker took over the lease; do NOT overwrite run status to failed.
             raise
-        except JobCancelled:
+        except BaseException as error:
+            if isinstance(error, (KeyboardInterrupt, SystemExit)):
+                raise
+            final_status = (
+                "cancelled"
+                if isinstance(error, (JobCancelled, asyncio.CancelledError))
+                else "failed"
+            )
             run_record = replace(
                 run_record,
-                status="cancelled",
+                status=final_status,
                 scenes_completed=completed_count,
                 mental_model=mental_model.model_dump(mode="json"),
                 updated_at=utcnow(),
             )
-            await self._store.save_run(run_record)
-            raise
-        except Exception:
-            run_record = replace(
-                run_record,
-                status="failed",
-                scenes_completed=completed_count,
-                mental_model=mental_model.model_dump(mode="json"),
-                updated_at=utcnow(),
-            )
-            await self._store.save_run(run_record)
+            try:
+                await asyncio.shield(self._store.save_run(run_record))
+            except Exception as cleanup_error:  # noqa: BLE001 - preserve original error
+                log_event(
+                    logger,
+                    "beta_reader.status_save_failed",
+                    level=logging.WARNING,
+                    exc_info=True,
+                    error_type=type(cleanup_error).__name__,
+                )
             raise
 
     async def _compare_takeaway(

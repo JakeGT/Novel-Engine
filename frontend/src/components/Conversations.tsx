@@ -271,7 +271,7 @@ export function SetupSuggestions({
           const added = have.has(item.name)
           const id = `suggestion-${item.name}`
           return (
-            <li className="row" key={item.name} style={{ alignItems: 'flex-start' }}>
+            <li className="row row-start" key={item.name}>
               {canAdmin && !added && (
                 <input
                   id={id}
@@ -318,7 +318,7 @@ export function SetupSuggestions({
           The assistant asked a question instead of drafting. Use “Change anything” to answer it.
         </p>
       )}
-      <div className="actions" style={{ marginTop: '0.75rem' }}>
+      <div className="actions mt-md">
         {canAdmin && missing.length > 0 && (
           <Button
             variant="primary"

@@ -28,7 +28,7 @@ calibration_router = APIRouter(prefix="/projects/{project_id}", tags=["review"])
 
 
 def get_review_dismissals(container: Container = Depends(get_container)) -> ReviewDismissalService:
-    return container.review_dismissals  # type: ignore[no-any-return]
+    return container.review_dismissals
 
 
 class ReviewDismissalModel(BaseModel):

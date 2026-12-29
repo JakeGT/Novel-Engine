@@ -37,6 +37,7 @@ from backend.domain.canon.assertions import Belief, Fact
 from backend.domain.canon.entities import CanonEntity
 from backend.domain.canon.events import CLAIM_KIND, Event
 from backend.domain.canon.plans import PlanItem, PlanKind
+from backend.domain.canon.propositions import entity_ref_id
 from backend.domain.knowledge import reader_journey, reading_order, scene_reveals, scene_time
 from backend.domain.worldtime import (
     Between,
@@ -198,7 +199,7 @@ def _times(snapshot: Snapshot) -> _Times:
 
 
 def _object_entity(fact: Fact | Belief) -> str | None:
-    target = getattr(fact.proposition.object, "entity_id", None)
+    target = entity_ref_id(fact.proposition.object)
     return target if isinstance(target, str) else None
 
 

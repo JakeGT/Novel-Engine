@@ -60,8 +60,8 @@ def test_cannot_remove_or_demote_last_owner() -> None:
 
 def test_can_remove_non_owner_and_promote_to_owner() -> None:
     memberships = [_member("u1", Role.OWNER), _member("u2", Role.EDITOR)]
-    ensure_member_removable(memberships, "u2")
-    ensure_role_change_allowed(memberships, "u2", Role.OWNER)
+    assert ensure_member_removable(memberships, "u2") is None
+    assert ensure_role_change_allowed(memberships, "u2", Role.OWNER) is None
 
 
 def test_ownership_transfer_rules() -> None:

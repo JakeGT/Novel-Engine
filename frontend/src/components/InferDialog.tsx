@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type CanonEntity, type CharacterKnowledge } from '../api/client'
-import { objectText, predicateLabel } from '../lib/words'
+import { factSentence } from '../lib/facts'
 import { useCanonWrite, useEntries, useProject } from '../project'
 import { useScenePick } from './ScenePick'
 import { useStatement } from './StatementPicker'
@@ -34,8 +34,7 @@ export function InferDialog({
   const [problem, setProblem] = useState<string | null>(null)
   const [done, setDone] = useState(false)
 
-  const say = (item: Said) =>
-    `${entries.names.get(item.subject_id) ?? 'An entry'} ${predicateLabel(item.predicate)} ${objectText(item.object, entries.names)}`
+  const say = (item: Said) => factSentence(item, entries.names)
   // What they can work it out from: what they know, and what they believe that the story
   // does not bear out. Each is named once.
   const options = [

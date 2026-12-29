@@ -49,7 +49,6 @@ from backend.domain.objects import ObjectNotFound, ObjectStat, ObjectStoreError
 
 logger = logging.getLogger(__name__)
 
-_EMPTY_HASH = hashlib.sha256(b"").hexdigest()
 _UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
 
 

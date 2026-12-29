@@ -430,7 +430,7 @@ class ContextService:
         scene = await self._plan.get(scope, workspace_id, project_id, plan_id)
         if scene.kind is not PlanKind.SCENE:
             raise ValidationError("Only a scene has something to write.")
-        return scene  # type: ignore[no-any-return]
+        return scene
 
     # ------------------------------------------------------------------ preview
 
@@ -510,7 +510,7 @@ class ContextService:
         spotlight_overlap = set(settings.spotlights) & set(settings.excludes)
         if spotlight_overlap:
             raise ValidationError("Something cannot be both spotlighted and never used.")
-        _result, item = await self._plan._set_scene_details(  # noqa: SLF001 - same plan path
+        _result, item = await self._plan.set_scene_details(
             scope,
             workspace_id,
             project_id,
@@ -518,7 +518,7 @@ class ContextService:
             lambda details: with_context_settings(details, settings),
             expected_revision,
         )
-        return item  # type: ignore[no-any-return]
+        return item
 
     async def keep(
         self,
@@ -645,7 +645,7 @@ class ContextService:
         beliefs = await self._reader.list_beliefs(
             workspace_id=workspace_id, project_id=project_id, limit=10_000
         )
-        items_all = await self._reader.list_plan_items(  # type: ignore[call-arg]
+        items_all = await self._reader.list_plan_items(
             workspace_id=workspace_id, project_id=project_id
         )
         plan_by_id = {item.id: item for item in items_all}
@@ -2444,9 +2444,8 @@ class ContextService:
             batched_versions = await self._sources.latest_versions_for(
                 workspace_id, project_id, [s.id for s in usable_sources]
             )
+        matched_sources: list[tuple[Any, Any]] = []
         for source in usable_sources:
-            if len(out) >= MAX_PASSAGES * 6:
-                break
             # Only the newest version's words are read: every older one would be loaded
             # whole for nothing, once per text, every time a context is built.
             version = (
@@ -2457,11 +2456,26 @@ class ContextService:
             if version is None:
                 continue
             content = normalize_name(version.content)
-            if not any(phrase in content for phrase in wanted):
-                continue
-            for passage in await self._passage_store.for_source(
-                workspace_id=workspace_id, project_id=project_id, source_id=source.id
-            ):
+            if any(phrase in content for phrase in wanted):
+                matched_sources.append((source, version))
+        batched_passages: dict[str, list[Any]] | None = None
+        if matched_sources and hasattr(self._passage_store, "for_sources"):
+            batched_passages = await self._passage_store.for_sources(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                source_ids=[source.id for source, _ in matched_sources],
+            )
+        for source, version in matched_sources:
+            if len(out) >= MAX_PASSAGES * 6:
+                break
+            source_passages = (
+                batched_passages.get(source.id, [])
+                if batched_passages is not None
+                else await self._passage_store.for_source(
+                    workspace_id=workspace_id, project_id=project_id, source_id=source.id
+                )
+            )
+            for passage in source_passages:
                 if passage.key in seen:
                     continue
                 words = normalize_name(version.content[passage.start : passage.end])

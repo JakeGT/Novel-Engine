@@ -8,7 +8,9 @@ on any line of the story. Nothing is stored: the replay is derived each time.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from backend.domain.canon.assertions import Belief, Fact
 from backend.domain.canon.entities import CanonEntity
@@ -48,7 +50,7 @@ async def _versions_up_to(
     versions: list[RecordVersion] = []
     upper = revision
     while upper > 0:
-        page = await canon.list_record_versions(  # type: ignore[attr-defined]
+        page = await canon.list_record_versions(
             workspace_id=workspace_id, project_id=project_id, max_revision=upper, limit=_PAGE
         )
         if len(versions) + len(page) > MAX_VERSIONS:
@@ -81,7 +83,7 @@ async def _one_revision(
     found: list[RecordVersion] = []
     for record_type in ("entity", "fact", "belief", "event", "plan_item"):
         found.extend(
-            await canon.list_record_versions(  # type: ignore[attr-defined]
+            await canon.list_record_versions(
                 workspace_id=workspace_id,
                 project_id=project_id,
                 record_type=record_type,
@@ -114,18 +116,18 @@ def replay(versions: list[RecordVersion]) -> StoryAt:
     beliefs: dict[str, Belief | None] = {}
     events: dict[str, Event | None] = {}
     plan: dict[str, PlanItem | None] = {}
+    replayers: dict[str, tuple[dict[str, Any], Callable[[Any, Any], Any]]] = {
+        "entity": (entities, _replay_entity),
+        "fact": (facts, _replay_fact),
+        "belief": (beliefs, _replay_belief),
+        "event": (events, _replay_event),
+        "plan_item": (plan, _replay_plan_item),
+    }
     for version in versions:
-        key = version.record_id
-        if version.record_type == "entity":
-            entities[key] = _replay_entity(version, entities.get(key))
-        elif version.record_type == "fact":
-            facts[key] = _replay_fact(version, facts.get(key))
-        elif version.record_type == "belief":
-            beliefs[key] = _replay_belief(version, beliefs.get(key))
-        elif version.record_type == "event":
-            events[key] = _replay_event(version, events.get(key))
-        elif version.record_type == "plan_item":
-            plan[key] = _replay_plan_item(version, plan.get(key))
+        target = replayers.get(version.record_type)
+        if target is not None:
+            bucket, apply_version = target
+            bucket[version.record_id] = apply_version(version, bucket.get(version.record_id))
     return StoryAt(
         story=Story(
             entities={

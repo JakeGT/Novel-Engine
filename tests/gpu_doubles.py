@@ -11,7 +11,6 @@ import hashlib
 import io
 import struct
 import zlib
-from collections.abc import AsyncIterator
 from typing import Any
 
 from PIL import Image
@@ -51,7 +50,7 @@ def make_synthetic_png_with_metadata(
     return raw[:-12] + text_chunk + raw[-12:]
 
 
-def make_validation_grid_png() -> bytes:
+def _make_validation_grid_png() -> bytes:
     """Build a 128x128 4-panel synthetic validation grid PNG with embedded tEXt metadata."""
     grid = Image.new("RGB", (128, 128), (24, 24, 28))
     colors = [(160, 80, 80), (80, 150, 100), (80, 100, 175), (170, 145, 70)]
@@ -130,7 +129,7 @@ class FakeGpuMediaAdapter:
         job_id = self._next_id("gputrain")
         self.submitted_train.append({"endpoint": endpoint, "request": request, "job_id": job_id})
         weights = make_dummy_safetensors(str(request.get("trigger_word") or "lora"))
-        grid = make_validation_grid_png()
+        grid = _make_validation_grid_png()
         output = {
             "weights_bytes": weights,
             "weights_sha256": hashlib.sha256(weights).hexdigest(),
@@ -149,12 +148,6 @@ class FakeGpuMediaAdapter:
     async def job_status(self, endpoint: GpuEndpointConfig, job_id: str) -> GpuJobStatus:
         return self._jobs.get(job_id, GpuJobStatus(job_id=job_id, status="failed", error="missing"))
 
-    async def stream_events(
-        self, endpoint: GpuEndpointConfig, job_id: str
-    ) -> AsyncIterator[dict[str, Any]]:
-        status = await self.job_status(endpoint, job_id)
-        yield {"event": "progress", "progress": status.progress, "stage": status.stage}
-
     async def cancel(self, endpoint: GpuEndpointConfig, job_id: str) -> bool:
         self.cancelled.append(job_id)
         self._jobs[job_id] = GpuJobStatus(job_id=job_id, status="cancelled", stage="Cancelled")
@@ -167,5 +160,4 @@ __all__ = [
     "FakeGpuMediaAdapter",
     "make_dummy_safetensors",
     "make_synthetic_png_with_metadata",
-    "make_validation_grid_png",
 ]

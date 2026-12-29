@@ -178,13 +178,8 @@ class SceneCheckRunner:
         self.last: CheckWork | None = None
 
     async def _line(self, workspace_id: str, project_id: str) -> tuple[str, int]:
-        branch = await self._studio._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
-        )
-        head = await self._studio._reader.get_head(
-            workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-        )
-        return str(branch.id), int(head)
+        branch_id, head = await self._studio.working_branch_head(workspace_id, project_id)
+        return branch_id, head
 
     async def _clock(self, workspace_id: str, project_id: str) -> tuple[str, Any]:
         from backend.services.continuity_service import how_long_of, unit_of

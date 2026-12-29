@@ -502,7 +502,7 @@ def detail_words(value: object) -> str:
     return ""
 
 
-# ===================================================================== identity details
+# --------------------------------------------------------------------- identity details
 #
 # Height, scars and marks, and age as written (CON-004), the other identity details a
 # continuity pass looks for after eye and hair colour. The same rules as the colours:

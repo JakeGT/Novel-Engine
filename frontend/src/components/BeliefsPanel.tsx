@@ -1,8 +1,8 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, type Belief, type CanonEntity } from '../api/client'
-import { JSON_HINTS, buildObject, type Entered } from '../lib/facts'
-import { objectText, predicateLabel, typeLabel, type Tone } from '../lib/words'
+import { JSON_HINTS, buildObject, factSentence, type Entered } from '../lib/facts'
+import { predicateLabel, typeLabel, type Tone } from '../lib/words'
 import { scopedKey, useCanonWrite, useEntries, useProject } from '../project'
 import { ObjectControl } from './ObjectControl'
 import { Badge, Button, ErrorNotice, UndoNotice, WriteProblem } from './ui'
@@ -21,9 +21,7 @@ const SURE: { value: string; label: string }[] = [
 ]
 
 function sentence(belief: Belief, names: Map<string, string>): string {
-  const subject = names.get(belief.subject_id) ?? 'an entry'
-  const object = objectText(belief.object as Record<string, unknown>, names)
-  return `${subject} ${predicateLabel(belief.predicate)} ${object}`
+  return factSentence(belief, names)
 }
 
 /**
@@ -164,12 +162,12 @@ export function BeliefsPanel({ entity }: { entity: CanonEntity }) {
       <WriteProblem write={restore} scope={scope} />
 
       {canAdd && (
-        <form className="stack tight" onSubmit={onSubmit} noValidate aria-label="Add a belief" style={{ marginTop: '1.1rem' }}>
+        <form className="stack tight mt-lg" onSubmit={onSubmit} noValidate aria-label="Add a belief">
           <hr className="divider" />
           <span className="label">Add a belief</span>
           <div className="actions">
             <strong>{entity.name}</strong>
-            <span style={{ flex: '0 1 9rem' }}>
+            <span className="field-grow-xs">
               <select aria-label="How sure" value={sure} disabled={add.pending} onChange={(event) => setSure(event.target.value)}>
                 {SURE.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -179,7 +177,7 @@ export function BeliefsPanel({ entity }: { entity: CanonEntity }) {
               </select>
             </span>
             <span>that</span>
-            <span style={{ flex: '1 1 10rem' }}>
+            <span className="field-grow-sm">
               <select
                 aria-label="Who or what the belief is about"
                 value={about.id}
@@ -197,7 +195,7 @@ export function BeliefsPanel({ entity }: { entity: CanonEntity }) {
                 ))}
               </select>
             </span>
-            <span style={{ flex: '1 1 10rem' }}>
+            <span className="field-grow-sm">
               <select
                 aria-label="How the sentence continues"
                 value={predicate ? predicateName : ''}
@@ -217,7 +215,7 @@ export function BeliefsPanel({ entity }: { entity: CanonEntity }) {
               </select>
             </span>
             {predicate && (
-              <span style={{ flex: '1 1 10rem', display: 'flex', gap: '0.5rem' }}>
+              <span className="field-grow-sm row-inline">
                 <ObjectControl
                   predicate={predicate}
                   entered={entered}

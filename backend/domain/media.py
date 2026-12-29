@@ -23,22 +23,6 @@ from backend.domain.errors import DomainError
 from backend.domain.identity import utcnow
 
 
-class MediaError(RuntimeError):
-    """Base class for media identity/link failures."""
-
-
-class AssetNotFound(MediaError):
-    """The requested asset does not exist in the given scope."""
-
-
-class AssetVersionNotFound(MediaError):
-    """The requested asset version does not exist in the given scope."""
-
-
-class AssetLinkError(MediaError):
-    """A link could not be accepted or retired."""
-
-
 class AssetLifecycle(StrEnum):
     ACTIVE = "active"
     RETIRED = "retired"
@@ -356,9 +340,8 @@ def link_applies_at(link: AssetLink, moment: Any, when_of: Any) -> Any:
     from backend.domain.worldtime import Truth, is_unknown, parse_world_time, resolve, span_of
     from backend.domain.worldtime import true_at as _true_at
 
-    # Read leniently: a link-like record from before AST-001 has no ``applies_until``.
-    raw_start = getattr(link, "applies_from", None)
-    raw_end = getattr(link, "applies_until", None)
+    raw_start = link.applies_from
+    raw_end = link.applies_until
     start = parse_world_time(raw_start) if raw_start is not None else None
     end = parse_world_time(raw_end) if raw_end is not None else None
     start = None if is_unknown(start) else start
@@ -382,9 +365,8 @@ def link_window_words(
     """The story time a link applies for, in words; None when it holds throughout."""
     from backend.domain.worldtime import describe, is_unknown, parse_world_time
 
-    # Read leniently: a link-like record from before AST-001 has no ``applies_until``.
-    raw_start = getattr(link, "applies_from", None)
-    raw_end = getattr(link, "applies_until", None)
+    raw_start = link.applies_from
+    raw_end = link.applies_until
     start = parse_world_time(raw_start) if raw_start is not None else None
     end = parse_world_time(raw_end) if raw_end is not None else None
     start_words = (
@@ -417,13 +399,9 @@ def is_link_role(value: str) -> bool:
 __all__ = [
     "AssetLifecycle",
     "AssetLink",
-    "AssetLinkError",
-    "AssetNotFound",
-    "AssetVersionNotFound",
     "LinkRole",
     "MediaAsset",
     "MediaAssetVersion",
-    "MediaError",
     "MediaProcessing",
     "MediaSegment",
     "MediaVariant",

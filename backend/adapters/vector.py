@@ -205,7 +205,7 @@ class PgVectorStore:
         active = self._index.active()
         if active is None or active.space_key != self._embedder.space.key:
             return None
-        return active  # type: ignore[no-any-return]
+        return active
 
     @instrument("vector.query", logger)
     def query(

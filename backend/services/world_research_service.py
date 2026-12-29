@@ -9,9 +9,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from backend.adapters.system import uuid7
+from backend.core.logging import log_event
 from backend.domain.ai_routing import ModelRole
 from backend.domain.branching import working_in
 from backend.domain.canon.assertions import FactVisibility
+from backend.domain.canon.propositions import object_value
 from backend.domain.errors import CapabilityUnavailableError, NotFoundError, ValidationError
 from backend.domain.identity import AccessScope, utcnow
 from backend.domain.jobs import Job, JobCancelled, LeaseLost
@@ -241,27 +243,24 @@ class WorldResearchService:
             for ent in entities:
                 if ent.name:
                     terms.append(str(ent.name))
-                for alias in getattr(ent, "aliases", ()) or ():
+                for alias in ent.aliases:
                     if alias:
                         terms.append(str(alias))
             facts = await self._reader.list_facts(
                 workspace_id=workspace_id, project_id=project_id, limit=2000
             )
             for fact in facts:
-                if getattr(fact, "visibility", None) is FactVisibility.SECRET:
-                    obj = fact.proposition.object
-                    val = getattr(obj, "value", None)
+                if fact.visibility is FactVisibility.SECRET:
+                    val = object_value(fact.proposition.object)
                     if isinstance(val, str) and val.strip():
                         terms.append(val.strip())
-            if hasattr(self._reader, "list_beliefs"):
-                beliefs = await self._reader.list_beliefs(
-                    workspace_id=workspace_id, project_id=project_id, limit=2000
-                )
-                for belief in beliefs:
-                    obj = belief.proposition.object
-                    val = getattr(obj, "value", None)
-                    if isinstance(val, str) and val.strip():
-                        terms.append(val.strip())
+            beliefs = await self._reader.list_beliefs(
+                workspace_id=workspace_id, project_id=project_id, limit=2000
+            )
+            for belief in beliefs:
+                val = object_value(belief.proposition.object)
+                if isinstance(val, str) and val.strip():
+                    terms.append(val.strip())
         # Include all fictional parallel names (even uncommitted/unapproved ones) so none leak out.
         mappings = await self._store.list_mappings(workspace_id, project_id, all_branches=True)
         for m in mappings:
@@ -506,8 +505,20 @@ class WorldResearchService:
                     idempotency_key=clean_key,
                 ),
             )
-        except Exception:
-            await self._store.delete_dossier(workspace_id, project_id, dossier_id)
+        except BaseException as error:
+            if not isinstance(error, (KeyboardInterrupt, SystemExit)):
+                try:
+                    await asyncio.shield(
+                        self._store.delete_dossier(workspace_id, project_id, dossier_id)
+                    )
+                except Exception as cleanup_error:  # noqa: BLE001 - preserve original error
+                    log_event(
+                        logger,
+                        "world_research.cleanup_failed",
+                        level=logging.WARNING,
+                        exc_info=True,
+                        error_type=type(cleanup_error).__name__,
+                    )
             raise
         if str(job.payload.get("dossier_id") or "") != dossier_id:
             # Concurrent duplicate Idempotency-Key returned an earlier job; remove unused shell.
@@ -828,13 +839,28 @@ class WorldResearchService:
             }
         except LeaseLost:
             raise
-        except JobCancelled:
-            cancelled = replace(dossier, status=DossierStatus.CANCELLED, updated_at=utcnow())
-            await self._store.save_dossier(cancelled)
-            raise
-        except Exception:
-            failed = replace(dossier, status=DossierStatus.FAILED, updated_at=utcnow())
-            await self._store.save_dossier(failed)
+        except BaseException as error:
+            if isinstance(error, (KeyboardInterrupt, SystemExit)):
+                raise
+            final_status = (
+                DossierStatus.CANCELLED
+                if isinstance(error, (JobCancelled, asyncio.CancelledError))
+                else DossierStatus.FAILED
+            )
+            try:
+                await asyncio.shield(
+                    self._store.save_dossier(
+                        replace(dossier, status=final_status, updated_at=utcnow())
+                    )
+                )
+            except Exception as cleanup_error:  # noqa: BLE001 - preserve original error
+                log_event(
+                    logger,
+                    "world_research.status_save_failed",
+                    level=logging.WARNING,
+                    exc_info=True,
+                    error_type=type(cleanup_error).__name__,
+                )
             raise
 
     # ------------------------------------------------------------------ CRUD & Parallel Map
@@ -844,7 +870,7 @@ class WorldResearchService:
     ) -> list[WorldResearchDossier]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         branch_id = await self._branch_id(workspace_id, project_id)
-        return await self._store.list_dossiers(  # type: ignore[no-any-return]
+        return await self._store.list_dossiers(
             workspace_id, project_id, branch_id=branch_id, limit=limit
         )
 
@@ -933,7 +959,7 @@ class WorldResearchService:
     ) -> list[WorldParallelMapping]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         branch_id = await self._branch_id(workspace_id, project_id)
-        return await self._store.list_mappings(  # type: ignore[no-any-return]
+        return await self._store.list_mappings(
             workspace_id, project_id, branch_id=branch_id, dossier_id=dossier_id
         )
 
@@ -1106,7 +1132,7 @@ class WorldResearchService:
             base_url=base_url,
         )
         await sink(res.usage, res.model)
-        return res.parsed  # type: ignore[no-any-return]
+        return res.parsed
 
 
 __all__ = [

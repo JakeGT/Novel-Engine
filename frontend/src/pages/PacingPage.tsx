@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type PlanDriftReport } from '../api/client'
 import { Badge, Button, EmptyState, ErrorNotice, Loading } from '../components/ui'
-import { plural } from '../lib/words'
+import { plural, words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 const OUTCOME_LABEL: Record<string, string> = {
@@ -203,14 +203,11 @@ export function PacingPage() {
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-label={`${pov.name} share of words: ${pct}%`}
-className="progress-track"
+                        className="progress-track"
                       >
                         <div
-                          style={{
-                            width: `${Math.max(2, pct)}%`,
-                            height: '100%',
-                            background: pov.gap_warning ? 'var(--warn)' : 'var(--accent)',
-                          }}
+                          className={`progress-fill${pov.gap_warning ? ' warn' : ''}`}
+                          style={{ width: `${Math.max(2, pct)}%` }}
                         />
                       </div>
                     </div>
@@ -222,14 +219,14 @@ className="progress-track"
 
           <section className="card stack tight" aria-labelledby="reverse-outline-heading">
             <h2 id="reverse-outline-heading">Reverse outline</h2>
-            <div style={{ overflowX: 'auto' }}>
+            <div className="scroll-x">
               <table className="diff-table">
                 <caption className="sr-only">Reverse outline by scene</caption>
                 <thead>
                   <tr>
                     <th scope="col">Scene</th>
                     <th scope="col">Viewpoint</th>
-                    <th scope="col" style={{ textAlign: 'right' }}>
+                    <th scope="col" className="num-col">
                       Words
                     </th>
                     <th scope="col">Rhythm</th>
@@ -253,12 +250,12 @@ className="progress-track"
                         )}
                       </td>
                       <td>{scene.pov_name ?? <span className="muted">—</span>}</td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="num-col">
                         {scene.written ? scene.words.toLocaleString() : '—'}
                       </td>
                       <td>
                         <Badge tone="neutral">
-                          {PACE_LABEL[scene.pace_tag] ?? scene.pace_tag}
+                          {PACE_LABEL[scene.pace_tag] ?? words(scene.pace_tag)}
                         </Badge>
                         {scene.written && (
                           <div className="muted small">
@@ -268,17 +265,17 @@ className="progress-track"
                       </td>
                       <td>
                         {scene.outcome ? (
-                          OUTCOME_LABEL[scene.outcome] ?? scene.outcome
+                          OUTCOME_LABEL[scene.outcome] ?? words(scene.outcome)
                         ) : (
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td style={{ maxWidth: '240px' }}>
+                      <td className="col-note">
                         {scene.planned_summary || scene.planned_goal || (
                           <span className="muted">No plan note</span>
                         )}
                       </td>
-                      <td style={{ maxWidth: '260px' }}>
+                      <td className="col-note">
                         {scene.written ? (
                           scene.written_summary
                         ) : (

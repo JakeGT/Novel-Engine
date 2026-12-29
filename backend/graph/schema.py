@@ -190,6 +190,3 @@ class SchemaRegistry:
 
     def get_all_edge_types(self) -> list[str]:
         return [e.value for e in EdgeType] + sorted(self.custom_edge_types)
-
-
-schema_registry = SchemaRegistry()

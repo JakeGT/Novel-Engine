@@ -391,7 +391,7 @@ export function PlanPage() {
               {conditionsFor(item.id).map((entry, index) => {
                 const badge = conditionBadge(entry)
                 return (
-                  <li key={index}>
+                  <li key={`${entry.when}:${entry.strength}:${entry.reading}:${entry.note ?? ''}`}>
                     <span className="eyebrow">
                       {entry.when === 'before' ? 'Before' : 'After'} · {entry.strength === 'soft' ? 'preferred' : 'required'}
                     </span>{' '}
@@ -442,8 +442,8 @@ export function PlanPage() {
           )}
           {openFor(item.id).length > 0 && (
             <ul className="plan-open" aria-label={`Still to do for ${item.title}`}>
-              {openFor(item.id).map((entry, index) => (
-                <li key={index} className={entry.kind === 'problem' ? 'problem' : undefined}>
+              {openFor(item.id).map((entry) => (
+                <li key={`${entry.code}:${entry.message}`} className={entry.kind === 'problem' ? 'problem' : undefined}>
                   {entry.kind === 'problem' && <span className="sr-only">Worth a look: </span>}
                   {entry.message}
                 </li>
@@ -553,8 +553,8 @@ export function PlanPage() {
                       <Icon name="flag" size={16} /> Out of order or not ready
                     </h2>
                     <ul className="rows" aria-label="Out of order or not ready">
-                      {problems.map((entry, index) => (
-                        <li className="row" key={index}>
+                      {problems.map((entry) => (
+                        <li className="row" key={`${entry.plan_id}:${entry.code}:${entry.message}`}>
                           <a className="grow" href={`#plan-${entry.plan_id}`}>
                             {byId.get(entry.plan_id)?.title}
                           </a>
@@ -570,8 +570,8 @@ export function PlanPage() {
                   <div className="stack tight">
                     {problems.length > 0 && <h2 className="open-heading">Gaps to fill when you are ready</h2>}
                     <ul className="rows" aria-label="Gaps to fill">
-                      {gaps.map((entry, index) => (
-                        <li className="row" key={index}>
+                      {gaps.map((entry) => (
+                        <li className="row" key={`${entry.plan_id}:${entry.code}:${entry.message}`}>
                           <a className="grow" href={`#plan-${entry.plan_id}`}>
                             {byId.get(entry.plan_id)?.title}
                           </a>
@@ -596,7 +596,7 @@ export function PlanPage() {
             )}
 
             <section aria-labelledby="outline-heading" className="stack">
-              <div className="actions" style={{ justifyContent: 'space-between' }}>
+              <div className="actions row-between">
                 <h2 id="outline-heading">Outline</h2>
                 {canWrite && (
                   <span className="actions">
@@ -616,7 +616,7 @@ export function PlanPage() {
             </section>
 
             <section aria-labelledby="threads-heading" className="stack">
-              <div className="actions" style={{ justifyContent: 'space-between' }}>
+              <div className="actions row-between">
                 <div>
                   <h2 id="threads-heading">Threads</h2>
                   <p className="muted small">

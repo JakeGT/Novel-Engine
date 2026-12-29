@@ -19,6 +19,7 @@ from typing import Any
 
 from backend.domain.appearance import AgeKnown, AppearanceDetail, detail_words
 from backend.domain.canon.plans import PlanItem
+from backend.domain.canon.propositions import entity_ref_id, object_value
 from backend.domain.continuity import (
     AGE_KINDS,
     BIRTH_KINDS,
@@ -329,7 +330,7 @@ def _holdings(
             continue
         subject = fact.proposition.subject_id
         predicate = fact.proposition.predicate
-        target = getattr(fact.proposition.object, "entity_id", None)
+        target = entity_ref_id(fact.proposition.object)
         if predicate in IN_HAND and target is not None:
             if _true_then(fact_span(fact, times), moment):
                 holders.setdefault(target, []).append(subject)
@@ -419,7 +420,7 @@ def _supplies(
             or not _true_then(fact_span(fact, times), moment)
         ):
             continue
-        value = _number(getattr(fact.proposition.object, "value", None))
+        value = _number(object_value(fact.proposition.object))
         if value is None or value < 0:
             continue
         amounts.setdefault(subject, []).append((value, fact))
@@ -470,7 +471,7 @@ def _appearance(
             or not _possible_then(fact_span(fact, times), moment)
         ):
             continue
-        words = detail_words(getattr(fact.proposition.object, "value", None))
+        words = detail_words(object_value(fact.proposition.object))
         if not words.strip():
             continue
         counted[subject] = counted.get(subject, 0) + 1
@@ -583,7 +584,7 @@ def _ages(
         said_unit = getattr(obj, "unit", None)
         if said_unit is not None and str(said_unit).lower().removesuffix("s") != "year":
             continue
-        value = _number(getattr(obj, "value", None))
+        value = _number(object_value(obj))
         if value is None or value < 0 or not value.is_integer():
             continue
         start = _widened(resolve(fact.starts, lookup).interval, fact.starts, whole)

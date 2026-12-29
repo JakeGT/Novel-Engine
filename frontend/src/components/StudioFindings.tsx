@@ -11,10 +11,11 @@ import {
   type FindingRef,
   type SceneVoice,
 } from '../api/client'
+import { DISMISSAL_REASONS, MAX_DISMISSAL_REASON, dismissalReasonText } from '../lib/dismissals'
 import { readingScenes } from '../lib/plan'
 import { excerpt, NOTE_KINDS, orderChecks, orderNotes, tokenCount, type Span } from '../lib/studio'
 import { fullDate } from '../lib/time'
-import { formatPercent as percent, plural } from '../lib/words'
+import { formatPercent as percent, plural, words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 import { Badge, Button, ErrorNotice, Loading } from './ui'
 import { NotePicture } from './PictureMark'
@@ -30,25 +31,11 @@ export type Point = (start?: number | null, end?: number | null) => Span | null 
 
 type Reason = DismissAsk['reason']
 
-const REASONS: { value: Reason; label: string }[] = [
-  { value: 'intended', label: 'Intended' },
-  { value: 'not_a_problem', label: 'Not a problem' },
-  { value: 'other', label: 'Other reason' },
-]
-
 const LASTS: { value: '' | '7' | '30'; label: string }[] = [
   { value: '', label: 'Until the words change' },
   { value: '7', label: 'For a week at most' },
   { value: '30', label: 'For a month at most' },
 ]
-
-const MAX_REASON = 200
-
-/** "Intended", "Not a problem", or the author's own words in quotation marks. */
-function reasonText(dismissal: FindingDismissal): string {
-  if (dismissal.reason === 'other') return `“${dismissal.note}”`
-  return REASONS.find((item) => item.value === dismissal.reason)?.label ?? 'Dismissed'
-}
 
 function lastsText(dismissal: FindingDismissal): string {
   if (dismissal.scope_id) {
@@ -157,7 +144,7 @@ function DismissForm({
   return (
     <div className="dismiss-form stack tight" role="group" aria-label={`Dismiss: ${what}`}>
       <div className="segmented" role="group" aria-label="Why it is not a problem">
-        {REASONS.map((item) => (
+        {DISMISSAL_REASONS.map((item) => (
           <button key={item.value} type="button" aria-pressed={reason === item.value} onClick={() => setReason(item.value)}>
             {item.label}
           </button>
@@ -169,7 +156,7 @@ function DismissForm({
           <input
             id={`${id}-note`}
             value={note}
-            maxLength={MAX_REASON}
+            maxLength={MAX_DISMISSAL_REASON}
             autoFocus
             aria-invalid={tried && missing ? true : undefined}
             aria-describedby={tried && missing ? `${id}-missing` : undefined}
@@ -362,7 +349,7 @@ function Dismissed({
             <li key={dismissal.id} className="finding dismissed">
               <p className="muted">{item.message}</p>
               <p className="small">
-                <strong>{reasonText(dismissal)}</strong> · {lastsText(dismissal)}
+                <strong>{dismissalReasonText(dismissal)}</strong> · {lastsText(dismissal)}
               </p>
               {dismissal.applies_to && <p className="small">Applies to: {dismissal.applies_to}</p>}
               {dismissals && (
@@ -393,7 +380,7 @@ function JustDismissed({ items, dismissals }: { items: Item[]; dismissals: Dismi
   return (
     <p className="small just-dismissed" role="status">
       {dismissal.reason === 'other' ? 'Dismissed: ' : 'Dismissed as '}
-      <strong>{reasonText(dismissal)}</strong>
+      <strong>{dismissalReasonText(dismissal)}</strong>
       {dismissal.reason === 'other' ? ' ' : '. '}
       {dismissal.applies_to ? `Applies to: ${dismissal.applies_to}. ` : ''}
       <button
@@ -881,8 +868,8 @@ function Measures({ voice }: { voice: SceneVoice }) {
   if (stats.english) {
     rows.push(
       ['Words ending in ‑ly', `${round(stats.adverb_rate)} in 1,000`, usual.enough ? `${round(usual.adverb_rate)} in 1,000` : '—'],
-      ['Told', PERSON[stats.person] ?? stats.person, usual.enough ? (PERSON[usual.person] ?? usual.person) : '—'],
-      ['Tense', TENSE[stats.tense] ?? stats.tense, usual.enough ? (TENSE[usual.tense] ?? usual.tense) : '—'],
+      ['Told', PERSON[stats.person] ?? words(stats.person), usual.enough ? (PERSON[usual.person] ?? words(usual.person)) : '—'],
+      ['Tense', TENSE[stats.tense] ?? words(stats.tense), usual.enough ? (TENSE[usual.tense] ?? words(usual.tense)) : '—'],
     )
   }
   return (

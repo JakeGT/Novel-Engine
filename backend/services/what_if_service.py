@@ -186,7 +186,7 @@ class WhatIfService:
         if any(branch.name.lower() == cleaned.lower() for branch in existing):
             raise ConflictError("There is already a what-if with that name.")
         branch_id = format_canon_id("branch", str(uuid7()))
-        await self._canon.fork_branch(  # type: ignore[attr-defined]
+        await self._canon.fork_branch(
             workspace_id=workspace_id,
             project_id=project_id,
             parent_branch_id=main.id,
@@ -203,7 +203,7 @@ class WhatIfService:
         """Put a what-if away, or take it out again. Nothing in it is lost either way."""
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         await self._what_if(workspace_id, project_id, branch_id)
-        await self._canon.set_branch_status(  # type: ignore[attr-defined]
+        await self._canon.set_branch_status(
             workspace_id=workspace_id,
             project_id=project_id,
             branch_id=branch_id,
@@ -274,7 +274,7 @@ class WhatIfService:
             )
             for event in events:
                 labels[("event", event.id)] = event.name
-            items = await self._canon.list_plan_items(  # type: ignore[call-arg]
+            items = await self._canon.list_plan_items(
                 workspace_id=workspace_id, project_id=project_id, include_retired=True
             )
             for item in items:
@@ -346,7 +346,7 @@ class WhatIfService:
         self, workspace_id: str, project_id: str, branch: Branch
     ) -> list[CanonOperation]:
         since = branch.fork_revision or 0
-        commits = await self._canon.list_commits(  # type: ignore[attr-defined]
+        commits = await self._canon.list_commits(
             workspace_id=workspace_id,
             project_id=project_id,
             branch_id=branch.id,
@@ -355,7 +355,7 @@ class WhatIfService:
         )
         operations: list[CanonOperation] = []
         for commit in sorted(commits, key=lambda item: item.revision):
-            envelope = await self._canon.get_envelope(commit.commit_id)  # type: ignore[attr-defined]
+            envelope = await self._canon.get_envelope(commit.commit_id)
             if envelope is None:
                 continue
             operations.extend(parse_operation(item) for item in json.loads(envelope.canonical))
@@ -408,7 +408,7 @@ class WhatIfService:
             )
             schema_version_id = published.id if published else None
         with working_in(None):
-            return await self._mutation.create_draft(  # type: ignore[no-any-return]
+            return await self._mutation.create_draft(
                 scope,
                 workspace_id=workspace_id,
                 project_id=project_id,

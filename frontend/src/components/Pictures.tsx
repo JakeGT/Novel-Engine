@@ -9,6 +9,7 @@ import {
   type Scope,
 } from '../api/client'
 import { isPicture, usePictureLibrary, usePictureUrl } from '../lib/pictures'
+import { words } from '../lib/words'
 import { scopedKey, useCanonWrite, useProject } from '../project'
 import { Badge, Button, Dialog, ErrorNotice, TypeAvatar, UndoNotice, WriteProblem } from './ui'
 
@@ -277,7 +278,7 @@ export function PicturesPanel({ entity }: { entity: CanonEntity }) {
           {others.map((link) => (
             <li className="row" key={link.id}>
               <span className="grow">Linked media</span>
-              <Badge>{link.role.replace(/_/g, ' ').toLowerCase()}</Badge>
+              <Badge>{words(link.role)}</Badge>
             </li>
           ))}
         </ul>

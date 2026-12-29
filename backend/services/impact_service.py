@@ -13,9 +13,11 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+from pydantic import ValidationError as PydanticValidationError
+
 from backend.core.logging import log_event
 from backend.domain.branching import working_in
-from backend.domain.errors import NotFoundError
+from backend.domain.errors import DomainError, NotFoundError
 from backend.domain.identity import AccessScope
 from backend.domain.impact import (
     AfterChange,
@@ -112,7 +114,13 @@ class ImpactService:
         for item in accepted:
             try:
                 operations.append(parse_operation(item.payload))
-            except Exception:  # noqa: BLE001 - an unreadable change is reported, not fatal
+            except (DomainError, PydanticValidationError, ValueError, KeyError) as error:
+                log_event(
+                    logger,
+                    "impact.operation_unreadable",
+                    level=logging.WARNING,
+                    error_type=type(error).__name__,
+                )
                 unreadable += 1
         branch = await self._journal.get_branch(
             workspace_id=mutation.workspace_id,
@@ -422,7 +430,13 @@ class ImpactService:
             asset = await self._media.get_asset(
                 workspace_id=workspace_id, project_id=project_id, asset_id=asset_id
             )
-        except Exception:  # noqa: BLE001 - a title is a nicety
+        except Exception as error:  # noqa: BLE001 - a title is a nicety
+            log_event(
+                logger,
+                "impact.picture_title_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return "A picture"
         return str(asset.name) if asset is not None and asset.name else "A picture"
 

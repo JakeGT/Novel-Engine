@@ -63,14 +63,14 @@ function Details({ entity, onEdit }: { entity: CanonEntity; onEdit?: () => void 
       ) : (
         <dl className="props">
           {attributes.map(([key, value]) => (
-            <div key={key} style={{ display: 'contents' }}>
+            <div key={key} className="contents">
               <dt>{words(key)}</dt>
               <dd>{valueText(value)}</dd>
             </div>
           ))}
         </dl>
       )}
-      <details className="more" style={{ marginTop: '1rem' }}>
+      <details className="more mt-lg">
         <summary>Technical details</summary>
         <dl className="props small">
           <dt>Entry ID</dt>
@@ -103,6 +103,16 @@ function Events({ entity }: { entity: CanonEntity }) {
   const taking = (events.data?.items ?? []).filter((event) =>
     event.participants.some((participant) => participant.entity_id === entity.id),
   )
+  if (events.error) {
+    return (
+      <section className="card" aria-labelledby="events-heading">
+        <div className="card-head">
+          <h2 id="events-heading">Events {entity.name} took part in</h2>
+        </div>
+        <ErrorNotice error={events.error} prefix="Could not load events" />
+      </section>
+    )
+  }
   if (taking.length === 0) return null
   return (
     <section className="card" aria-labelledby="events-heading">
@@ -244,14 +254,14 @@ function EntryDetail({ entityId }: { entityId: string }) {
             <Portrait entity={entity} link={mainPicture(links.data?.items ?? [])} size="lg" />
             <div className="titles">
               <h1>{entity.name}</h1>
-              <div className="actions" style={{ marginTop: '0.4rem' }}>
+              <div className="actions mt-xs">
                 <Badge tone="accent">{typeLabel(entity.type)}</Badge>
                 {!active && <Badge tone="danger">Archived</Badge>}
                 {(entity.aliases ?? []).length > 0 && (
                   <span className="muted">also known as {(entity.aliases ?? []).join(', ')}</span>
                 )}
               </div>
-              <div style={{ marginTop: '0.5rem' }}>
+              <div className="mt-sm">
                 <EntryMarks entity={entity} limit={6} />
               </div>
               {editable && <EntryImportance entity={entity} />}
@@ -265,7 +275,7 @@ function EntryDetail({ entityId }: { entityId: string }) {
             )}
           </header>
 
-          <div className="stack" style={{ marginBottom: '1.25rem' }} hidden={canWrite && Boolean(active)}>
+          <div className="stack mb-lg" hidden={canWrite && Boolean(active)}>
             <ReadOnlyNotice canWrite={canWrite} />
             {!active && (
               <p className="notice plain" role="note">
@@ -296,7 +306,7 @@ function EntryDetail({ entityId }: { entityId: string }) {
 
           {/* Two entries that are one: merged as one reviewed change, undone in one step. */}
           {editable && (
-            <section className="card quiet" aria-labelledby="merge-heading" style={{ marginTop: '1.25rem' }}>
+            <section className="card quiet mt-xl" aria-labelledby="merge-heading">
               <div className="card-head">
                 <div>
                   <h2 id="merge-heading">The same as another entry?</h2>

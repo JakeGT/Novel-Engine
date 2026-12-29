@@ -214,7 +214,7 @@ export function StoryScales({ progress, byId }: { progress: ScaleProgress[]; byI
   const shown = new Map(progress.map((item) => [item.scale.id, item]))
   return (
     <section aria-labelledby="scales-heading" className="stack">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="actions row-between">
         <div>
           <h2 id="scales-heading">Scales</h2>
           <p className="muted small">Something many characters have a place on, such as trust, and where each stands scene by scene.</p>

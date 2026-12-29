@@ -270,7 +270,7 @@ class CorrectionPlanService:
                 actor_user_id=scope.actor_user_id,
                 estimated_tokens=estimated,
             )
-        return await studio._runner.submit(  # type: ignore[no-any-return]
+        return await studio._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -419,7 +419,7 @@ class CorrectionPlanService:
         )
         if decided is None:
             raise NotFoundError("That step is not in the plan.")
-        return decided  # type: ignore[no-any-return]
+        return decided
 
 
 __all__ = [

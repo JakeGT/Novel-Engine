@@ -128,7 +128,7 @@ export function DraftForm({
       </fieldset>
       {mode === 'continue' && plannedBeats.length > 0 && (
         <fieldset>
-          <legend>Next beat(s) to draft (optional)</legend>
+          <legend>Next beats to draft (optional)</legend>
           <div className="stack tight">
             {plannedBeats.map((beat) => {
               const checked = selectedBeats.includes(beat.id)

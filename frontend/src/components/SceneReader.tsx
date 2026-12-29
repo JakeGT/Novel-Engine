@@ -141,7 +141,7 @@ export function SceneRevealsDialog({ scene, onClose }: { scene: PlanItem; onClos
               {fact.id in chosen && (
                 <select
                   aria-label={`How the reader learns: ${text}`}
-                  style={{ width: 'auto' }}
+                  className="select-auto"
                   value={chosen[fact.id]}
                   onChange={(event) => setChosen({ ...chosen, [fact.id]: event.target.value as How })}
                 >

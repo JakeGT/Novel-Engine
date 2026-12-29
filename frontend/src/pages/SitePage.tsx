@@ -451,8 +451,7 @@ function SetupForm({
 
       {current.source === 'page' && current.setup && (
         <div
-          className="actions"
-          style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--line)' }}
+          className="actions mt-lg divider-top"
         >
           <Button variant="danger-quiet" disabled={disabled} onClick={() => setConfirmingStop(true)}>
             Stop using a service
@@ -646,7 +645,7 @@ export function SitePage() {
   if (session.isError) {
     return (
       <div className="center-page">
-        <main className="stack" style={{ maxWidth: '30rem', justifyItems: 'start' }}>
+        <main className="stack narrow-main">
           <span className="brand">
             <Logo />
             <span className="wordmark">Novel Engine</span>

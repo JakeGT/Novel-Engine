@@ -175,7 +175,7 @@ export function DossierViewer({
                   <Badge tone={tier.tone}>{tier.label}</Badge>
                 </div>
                 {dossier.parallelism_mode !== 'real_world' && (
-                  <div style={{ marginTop: '0.45rem' }}>
+                  <div className="mt-xs">
                     <label className="small">
                       Story name:{' '}
                       <input
@@ -199,7 +199,7 @@ export function DossierViewer({
                   </div>
                 )}
                 {place.summary && (
-                  <p className="muted small" style={{ marginTop: '0.35rem' }}>
+                  <p className="muted small mt-xs">
                     {place.summary}
                   </p>
                 )}

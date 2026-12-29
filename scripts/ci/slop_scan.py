@@ -19,10 +19,21 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.ci._slop_frontend import (
+    FETCH_ALLOWLIST,
+    FRONTEND_SRC,
+    scan_css_files,
+)
+from scripts.ci._slop_frontend import (
+    scan_ts_source as _scan_ts_source_impl,
+)
+from scripts.ci._slop_tests import (
+    scan_python_test_source as _scan_python_test_source_impl,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 PY_APP_DIRS = ("backend", "connector", "gpu_service", "scripts")
 PY_TEST_DIR = "tests"
-FRONTEND_SRC = Path("frontend/src")
 
 # CLI entrypoints where stdout print() is part of the user interface.
 PRINT_ALLOW_PREFIXES = (
@@ -31,6 +42,54 @@ PRINT_ALLOW_PREFIXES = (
     "connector/",
     "scripts/",
 )
+
+_BLOCKING_ASYNC_CALLS = frozenset(
+    {
+        "time.sleep",
+        "socket.getaddrinfo",
+        "requests.get",
+        "requests.post",
+        "requests.put",
+        "requests.delete",
+        "requests.patch",
+        "requests.head",
+        "requests.request",
+        "urllib.request.urlopen",
+        "httpx.get",
+        "httpx.post",
+        "httpx.put",
+        "httpx.delete",
+        "httpx.patch",
+        "httpx.head",
+        "httpx.request",
+        "subprocess.run",
+        "subprocess.call",
+        "subprocess.check_output",
+        "subprocess.check_call",
+    }
+)
+
+_UNSAFE_PY_CALLS = frozenset(
+    {
+        "eval",
+        "exec",
+        "pickle.loads",
+        "pickle.load",
+        "os.system",
+        "os.popen",
+    }
+)
+
+_META_COMMENT_RE = re.compile(
+    r"(?:^\s*(?:#|//)\s*previously\b|"
+    r"\bpreviously\s+(?:this|it|we|used|had|was|were|did|returned|called)\b|"
+    r"\b(?:as requested|per user|fixed bug|was crashing|no longer needed)\b)",
+    re.IGNORECASE,
+)
+
+# Decorative banners: repeated =/#/* runs or symbol-only divider lines (ignores `# --- heading`).
+_BANNER_RUN_RE = re.compile(r"[=#*]{10,}")
+_SYMBOL_ONLY_COMMENT_RE = re.compile(r"^#\s*[-=~#*+_]{15,}\s*$")
 
 
 @dataclass(frozen=True)
@@ -42,6 +101,13 @@ class Finding:
     message: str
 
 
+@dataclass(frozen=True)
+class _PyContext:
+    rel: str
+    parent: dict[ast.AST, ast.AST]
+    has_main_guard: bool
+
+
 def _iter_files(rel_dirs: tuple[str, ...], suffixes: tuple[str, ...]) -> list[Path]:
     out: list[Path] = []
     for rel in rel_dirs:
@@ -49,9 +115,7 @@ def _iter_files(rel_dirs: tuple[str, ...], suffixes: tuple[str, ...]) -> list[Pa
         if not base.exists():
             continue
         for path in sorted(base.rglob("*")):
-            if not path.is_file():
-                continue
-            if path.suffix not in suffixes:
+            if not path.is_file() or path.suffix not in suffixes:
                 continue
             parts = set(path.parts)
             if "__pycache__" in parts or "node_modules" in parts or "dist" in parts:
@@ -64,14 +128,6 @@ def _rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
-def _is_protocol_or_abc(node: ast.ClassDef) -> bool:
-    for base in node.bases:
-        name = _dotted_name(base)
-        if name.endswith(("Protocol", "ABC", "ABCMeta")):
-            return True
-    return False
-
-
 def _dotted_name(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
         return node.id
@@ -81,18 +137,24 @@ def _dotted_name(node: ast.AST) -> str:
     return ""
 
 
+def _build_parent_map(tree: ast.AST) -> dict[ast.AST, ast.AST]:
+    parent: dict[ast.AST, ast.AST] = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parent[child] = node
+    return parent
+
+
+def _is_protocol_or_abc(node: ast.ClassDef) -> bool:
+    return any(_dotted_name(b).endswith(("Protocol", "ABC", "ABCMeta")) for b in node.bases)
+
+
 def _is_empty_literal(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant) and node.value in (None, "", 0, False):
         return True
-    if isinstance(node, ast.List) and not node.elts:
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)) and not node.elts:
         return True
-    if isinstance(node, ast.Dict) and not node.keys:
-        return True
-    if isinstance(node, ast.Tuple) and not node.elts:
-        return True
-    if isinstance(node, ast.Set) and not node.elts:
-        return True
-    return False
+    return isinstance(node, ast.Dict) and not node.keys
 
 
 def _is_noop_body(stmts: list[ast.stmt]) -> bool:
@@ -148,21 +210,21 @@ def _if_chain_length(node: ast.If) -> tuple[int, int]:
             if lhs:
                 isinstance_targets[lhs] += 1
         cur = cur.orelse[0] if len(cur.orelse) == 1 and isinstance(cur.orelse[0], ast.If) else None
-    max_eq = max(eq_targets.values(), default=0)
-    max_is = max(isinstance_targets.values(), default=0)
-    return max_eq, max_is
+    return max(eq_targets.values(), default=0), max(isinstance_targets.values(), default=0)
 
 
 def _max_nesting(node: ast.AST, depth: int = 0) -> int:
     best = depth
+    elif_child = (
+        node.orelse[0]
+        if isinstance(node, ast.If) and len(node.orelse) == 1 and isinstance(node.orelse[0], ast.If)
+        else None
+    )
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
-        inc = (
-            1
-            if isinstance(child, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.Try))
-            else 0
-        )
+        is_block = isinstance(child, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.Try))
+        inc = 0 if child is elif_child else int(is_block)
         best = max(best, _max_nesting(child, depth + inc))
     return best
 
@@ -180,22 +242,46 @@ def _is_chained_dict_get(node: ast.Call) -> bool:
     return len(inner.args) >= 2 and isinstance(inner.args[1], ast.Dict) and not inner.args[1].keys
 
 
-def _scan_python_app(path: Path) -> list[Finding]:
-    rel = _rel(path)
-    text = path.read_text(encoding="utf-8")
-    lines = text.splitlines()
-    findings: list[Finding] = []
-    try:
-        tree = ast.parse(text, filename=rel)
-    except SyntaxError as exc:
-        return [Finding("hard", "SLOP-SYNTAX", rel, exc.lineno or 1, f"Syntax error: {exc}")]
+def _in_abstract_class(ctx: _PyContext, node: ast.AST) -> bool:
+    cur = ctx.parent.get(node)
+    while cur is not None:
+        if isinstance(cur, ast.ClassDef) and _is_protocol_or_abc(cur):
+            return True
+        cur = ctx.parent.get(cur)
+    return False
 
+
+def _in_async_fn(ctx: _PyContext, node: ast.AST) -> bool:
+    cur = ctx.parent.get(node)
+    while cur is not None:
+        if isinstance(cur, ast.AsyncFunctionDef):
+            return True
+        if isinstance(cur, ast.FunctionDef):
+            return False
+        cur = ctx.parent.get(cur)
+    return False
+
+
+def _in_cli_main(ctx: _PyContext, node: ast.AST) -> bool:
+    if not ctx.has_main_guard:
+        return False
+    cur = ctx.parent.get(node)
+    while cur is not None:
+        if isinstance(cur, ast.FunctionDef) and cur.name == "main":
+            return True
+        cur = ctx.parent.get(cur)
+    return False
+
+
+# ------------------------------------------------------------ Python app checks
+
+
+def _scan_py_lines(rel: str, lines: list[str]) -> list[Finding]:
+    findings: list[Finding] = []
     if len(lines) > 800:
         findings.append(
             Finding("advisory", "SLOP-034", rel, 1, f"Large module ({len(lines)} lines > 800)")
         )
-
-    # Line-level comment & suppression checks
     for lineno, line in enumerate(lines, start=1):
         stripped = line.strip()
         if re.search(r"#\s*type:\s*ignore\s*(?:#.*)?$", line):
@@ -210,45 +296,292 @@ def _scan_python_app(path: Path) -> list[Finding]:
             findings.append(
                 Finding("advisory", "SLOP-028", rel, lineno, f"Orphan placeholder: {stripped[:80]}")
             )
-        if stripped.startswith("#") and re.search(
-            r"\b(previously|as requested|per user|fixed bug|was crashing|no longer needed)\b",
-            stripped,
-            re.IGNORECASE,
-        ):
+        if stripped.startswith("#") and _META_COMMENT_RE.search(stripped):
             findings.append(
-                Finding(
-                    "advisory", "SLOP-069", rel, lineno, f"Meta/changelog comment: {stripped[:80]}"
-                )
+                Finding("hard", "SLOP-069", rel, lineno, f"Meta/changelog comment: {stripped[:80]}")
             )
-        if stripped.startswith("#") and re.search(r"[=-]{15,}", stripped):
+        if stripped.startswith("#") and (
+            _BANNER_RUN_RE.search(stripped) or _SYMBOL_ONLY_COMMENT_RE.match(stripped)
+        ):
             findings.append(
                 Finding("advisory", "SLOP-070", rel, lineno, "Decorative ASCII banner comment")
             )
+    return findings
 
-    # Track parent map so we know Protocol/ABC & AsyncFunctionDef context
-    parent: dict[ast.AST, ast.AST] = {}
-    for node in ast.walk(tree):
-        for child in ast.iter_child_nodes(node):
-            parent[child] = node
 
-    def _in_abstract_class(n: ast.AST) -> bool:
-        cur = parent.get(n)
-        while cur is not None:
-            if isinstance(cur, ast.ClassDef) and _is_protocol_or_abc(cur):
-                return True
-            cur = parent.get(cur)
-        return False
+def _check_except_handler(ctx: _PyContext, node: ast.ExceptHandler) -> list[Finding]:
+    if node.type is None:
+        return [Finding("hard", "SLOP-001", ctx.rel, node.lineno, "Bare 'except:' clause")]
+    if _is_rethrow_only(node.body):
+        try_parent = ctx.parent.get(node)
+        is_guard = (
+            isinstance(try_parent, ast.Try)
+            and node in try_parent.handlers
+            and any(
+                not _is_rethrow_only(h.body)
+                for h in try_parent.handlers[try_parent.handlers.index(node) + 1 :]
+            )
+        )
+        if is_guard:
+            return []
+        return [
+            Finding(
+                "hard",
+                "SLOP-005",
+                ctx.rel,
+                node.lineno,
+                "Redundant try/except handler that only rethrows",
+            )
+        ]
+    if not _is_broad_exception_type(node.type):
+        return []
+    if _is_noop_body(node.body):
+        return [
+            Finding(
+                "hard",
+                "SLOP-002",
+                ctx.rel,
+                node.lineno,
+                "Broad 'except Exception: pass' swallows all errors silently",
+            )
+        ]
+    if (
+        len(node.body) == 1
+        and isinstance(node.body[0], ast.Return)
+        and (node.body[0].value is None or _is_empty_literal(node.body[0].value))
+    ):
+        return [
+            Finding(
+                "advisory",
+                "SLOP-003",
+                ctx.rel,
+                node.lineno,
+                "Broad 'except Exception' returns empty/None fallback silently",
+            )
+        ]
+    return []
 
-    def _in_async_fn(n: ast.AST) -> bool:
-        cur = parent.get(n)
-        while cur is not None:
-            if isinstance(cur, ast.AsyncFunctionDef):
-                return True
-            if isinstance(cur, ast.FunctionDef):
-                return False
-            cur = parent.get(cur)
-        return False
 
+def _nested_stmt_blocks(stmt: ast.stmt) -> list[list[ast.stmt]]:
+    if isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+        return [stmt.body, stmt.orelse]
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        return [stmt.body]
+    if isinstance(stmt, ast.Try):
+        blocks = [stmt.body, stmt.orelse, stmt.finalbody]
+        blocks.extend(handler.body for handler in stmt.handlers)
+        return blocks
+    if isinstance(stmt, ast.Match):
+        return [case.body for case in stmt.cases]
+    return []
+
+
+def _check_unreachable(rel: str, stmts: list[ast.stmt], owner: str) -> list[Finding]:
+    findings: list[Finding] = []
+    for idx, stmt in enumerate(stmts):
+        if idx < len(stmts) - 1 and isinstance(
+            stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)
+        ):
+            findings.append(
+                Finding(
+                    "hard",
+                    "SLOP-025",
+                    rel,
+                    stmts[idx + 1].lineno,
+                    f"Unreachable statement in '{owner}'",
+                )
+            )
+            break
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for block in _nested_stmt_blocks(stmt):
+            if block:
+                findings.extend(_check_unreachable(rel, block, owner))
+    return findings
+
+
+def _check_function_def(
+    ctx: _PyContext, node: ast.FunctionDef | ast.AsyncFunctionDef
+) -> list[Finding]:
+    findings: list[Finding] = []
+    defaults = list(node.args.defaults) + [d for d in node.args.kw_defaults if d is not None]
+    for default in defaults:
+        if isinstance(default, (ast.List, ast.Dict, ast.Set)):
+            findings.append(
+                Finding(
+                    "hard",
+                    "SLOP-045",
+                    ctx.rel,
+                    node.lineno,
+                    f"Mutable default argument in '{node.name}'",
+                )
+            )
+
+    if not _in_abstract_class(ctx, node):
+        decs = {_dotted_name(d) for d in node.decorator_list}
+        if "abstractmethod" not in decs and "abc.abstractmethod" not in decs:
+            for stmt in node.body:
+                if not (isinstance(stmt, ast.Raise) and isinstance(stmt.exc, (ast.Name, ast.Call))):
+                    continue
+                exc_name = _dotted_name(
+                    stmt.exc.func if isinstance(stmt.exc, ast.Call) else stmt.exc
+                )
+                if exc_name == "NotImplementedError":
+                    findings.append(
+                        Finding(
+                            "advisory",
+                            "SLOP-027",
+                            ctx.rel,
+                            stmt.lineno,
+                            f"NotImplementedError in '{node.name}'",
+                        )
+                    )
+
+    span = (node.end_lineno or node.lineno) - node.lineno + 1
+    if span > 120:
+        findings.append(
+            Finding(
+                "advisory",
+                "SLOP-034",
+                ctx.rel,
+                node.lineno,
+                f"Long function '{node.name}' ({span} lines > 120)",
+            )
+        )
+    nest = _max_nesting(node)
+    if nest > 5:
+        findings.append(
+            Finding(
+                "advisory",
+                "SLOP-035",
+                ctx.rel,
+                node.lineno,
+                f"Deep nesting ({nest} levels) in '{node.name}'",
+            )
+        )
+    findings.extend(_check_unreachable(ctx.rel, node.body, node.name))
+    return findings
+
+
+def _check_if_node(ctx: _PyContext, node: ast.If) -> list[Finding]:
+    findings: list[Finding] = []
+    if isinstance(node.test, ast.Constant):
+        findings.append(
+            Finding(
+                "hard",
+                "SLOP-025",
+                ctx.rel,
+                node.lineno,
+                f"Constant condition 'if {node.test.value!r}:'",
+            )
+        )
+    parent = ctx.parent.get(node)
+    if isinstance(parent, ast.If) and len(parent.orelse) == 1 and parent.orelse[0] is node:
+        return findings
+    eq_n, is_n = _if_chain_length(node)
+    if eq_n >= 5:
+        findings.append(
+            Finding(
+                "advisory",
+                "SLOP-036",
+                ctx.rel,
+                node.lineno,
+                f"Repetitive if/elif equality dispatch ladder ({eq_n} branches)",
+            )
+        )
+    if is_n >= 5:
+        findings.append(
+            Finding(
+                "advisory",
+                "SLOP-037",
+                ctx.rel,
+                node.lineno,
+                f"Repetitive isinstance() dispatch ladder ({is_n} branches)",
+            )
+        )
+    return findings
+
+
+def _check_call_node(ctx: _PyContext, node: ast.Call) -> list[Finding]:
+    findings: list[Finding] = []
+    fn_name = _dotted_name(node.func)
+    if (
+        fn_name == "print"
+        and not ctx.rel.startswith(PRINT_ALLOW_PREFIXES)
+        and not _in_cli_main(ctx, node)
+    ):
+        findings.append(
+            Finding(
+                "hard",
+                "SLOP-026",
+                ctx.rel,
+                node.lineno,
+                "Leftover print() in non-CLI module; use structured logging or remove",
+            )
+        )
+    if _is_chained_dict_get(node):
+        findings.append(
+            Finding(
+                "hard",
+                "SLOP-047",
+                ctx.rel,
+                node.lineno,
+                "Chained dict.get(..., {}).get(...) hides schema gaps",
+            )
+        )
+    if _in_async_fn(ctx, node) and fn_name in _BLOCKING_ASYNC_CALLS:
+        findings.append(
+            Finding(
+                "hard",
+                "SLOP-048",
+                ctx.rel,
+                node.lineno,
+                f"Blocking call '{fn_name}' directly inside async def",
+            )
+        )
+    if fn_name in ("datetime.utcnow", "datetime.today") or (
+        fn_name == "datetime.now" and not node.args and not node.keywords
+    ):
+        findings.append(
+            Finding(
+                "hard",
+                "SLOP-052",
+                ctx.rel,
+                node.lineno,
+                f"Naive datetime call '{fn_name}()'; use timezone-aware utcnow()",
+            )
+        )
+    if fn_name in _UNSAFE_PY_CALLS:
+        findings.append(
+            Finding(
+                "hard",
+                "SLOP-075",
+                ctx.rel,
+                node.lineno,
+                f"Unsafe dynamic execution/deserialization call '{fn_name}'",
+            )
+        )
+    return findings
+
+
+def _is_range_len_for(node: ast.For) -> bool:
+    return (
+        isinstance(node.iter, ast.Call)
+        and _dotted_name(node.iter.func) == "range"
+        and len(node.iter.args) == 1
+        and isinstance(node.iter.args[0], ast.Call)
+        and _dotted_name(node.iter.args[0].func) == "len"
+    )
+
+
+def scan_python_source(rel: str, text: str) -> list[Finding]:
+    lines = text.splitlines()
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError as exc:
+        return [Finding("hard", "SLOP-SYNTAX", rel, exc.lineno or 1, f"Syntax error: {exc}")]
+
+    findings = _scan_py_lines(rel, lines)
     has_main_guard = any(
         isinstance(stmt, ast.If)
         and isinstance(stmt.test, ast.Compare)
@@ -256,548 +589,85 @@ def _scan_python_app(path: Path) -> list[Finding]:
         and stmt.test.left.id == "__name__"
         for stmt in tree.body
     )
-
-    def _in_cli_main(n: ast.AST) -> bool:
-        if not has_main_guard:
-            return False
-        cur = parent.get(n)
-        while cur is not None:
-            if isinstance(cur, ast.FunctionDef) and cur.name == "main":
-                return True
-            cur = parent.get(cur)
-        return False
+    ctx = _PyContext(rel=rel, parent=_build_parent_map(tree), has_main_guard=has_main_guard)
 
     for node in ast.walk(tree):
-        # SLOP-001 / SLOP-002 / SLOP-003 / SLOP-005
         if isinstance(node, ast.ExceptHandler):
-            if node.type is None:
-                findings.append(
-                    Finding("hard", "SLOP-001", rel, node.lineno, "Bare 'except:' clause")
-                )
-            elif _is_rethrow_only(node.body):
-                try_parent = parent.get(node)
-                is_pass_through_guard = (
-                    isinstance(try_parent, ast.Try)
-                    and node in try_parent.handlers
-                    and try_parent.handlers.index(node) < len(try_parent.handlers) - 1
-                    and any(
-                        not _is_rethrow_only(h.body)
-                        for h in try_parent.handlers[try_parent.handlers.index(node) + 1 :]
-                    )
-                )
-                if not is_pass_through_guard:
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-005",
-                            rel,
-                            node.lineno,
-                            "Redundant try/except handler that only rethrows",
-                        )
-                    )
-            elif _is_broad_exception_type(node.type):
-                if _is_noop_body(node.body):
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-002",
-                            rel,
-                            node.lineno,
-                            "Broad 'except Exception: pass' swallows all errors silently",
-                        )
-                    )
-                elif (
-                    len(node.body) == 1
-                    and isinstance(node.body[0], ast.Return)
-                    and (node.body[0].value is None or _is_empty_literal(node.body[0].value))
-                ):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-003",
-                            rel,
-                            node.lineno,
-                            "Broad 'except Exception' returns empty/None fallback silently",
-                        )
-                    )
-
-        # SLOP-045 Mutable defaults
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for default in list(node.args.defaults) + [
-                d for d in node.args.kw_defaults if d is not None
-            ]:
-                if isinstance(default, (ast.List, ast.Dict, ast.Set)):
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-045",
-                            rel,
-                            node.lineno,
-                            f"Mutable default argument in '{node.name}'",
-                        )
-                    )
-
-            # SLOP-027 NotImplementedError in non-abstract function
-            if not _in_abstract_class(node):
-                for stmt in node.body:
-                    if isinstance(stmt, ast.Raise) and isinstance(stmt.exc, (ast.Name, ast.Call)):
-                        exc_name = (
-                            _dotted_name(stmt.exc.func)
-                            if isinstance(stmt.exc, ast.Call)
-                            else _dotted_name(stmt.exc)
-                        )
-                        if exc_name == "NotImplementedError":
-                            # Allow abstract base methods decorated with @abstractmethod or base classes
-                            decs = {_dotted_name(d) for d in node.decorator_list}
-                            if "abstractmethod" not in decs and "abc.abstractmethod" not in decs:
-                                findings.append(
-                                    Finding(
-                                        "advisory",
-                                        "SLOP-027",
-                                        rel,
-                                        stmt.lineno,
-                                        f"NotImplementedError in '{node.name}'",
-                                    )
-                                )
-
-            # SLOP-034 / SLOP-035 Long function or deep nesting
-            span = (node.end_lineno or node.lineno) - node.lineno + 1
-            if span > 120:
-                findings.append(
-                    Finding(
-                        "advisory",
-                        "SLOP-034",
-                        rel,
-                        node.lineno,
-                        f"Long function '{node.name}' ({span} lines > 120)",
-                    )
-                )
-            nest = _max_nesting(node)
-            if nest > 5:
-                findings.append(
-                    Finding(
-                        "advisory",
-                        "SLOP-035",
-                        rel,
-                        node.lineno,
-                        f"Deep nesting ({nest} levels) in '{node.name}'",
-                    )
-                )
-
-            # SLOP-025 Unreachable code after terminal statement
-            for idx, stmt in enumerate(node.body[:-1]):
-                if isinstance(stmt, (ast.Return, ast.Raise)):
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-025",
-                            rel,
-                            node.body[idx + 1].lineno,
-                            f"Unreachable statement in '{node.name}'",
-                        )
-                    )
-                    break
-
-        # SLOP-046 range(len(...))
-        if isinstance(node, ast.For) and isinstance(node.iter, ast.Call):
-            if (
-                _dotted_name(node.iter.func) == "range"
-                and len(node.iter.args) == 1
-                and isinstance(node.iter.args[0], ast.Call)
-                and _dotted_name(node.iter.args[0].func) == "len"
-            ):
-                findings.append(
-                    Finding(
-                        "hard",
-                        "SLOP-046",
-                        rel,
-                        node.lineno,
-                        "C-style 'for i in range(len(...))' loop; use direct iteration or enumerate()",
-                    )
-                )
-
-        # SLOP-025 Constant condition (allow `if TYPE_CHECKING:` and `while True:`)
-        if isinstance(node, ast.If) and isinstance(node.test, ast.Constant):
+            findings.extend(_check_except_handler(ctx, node))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            findings.extend(_check_function_def(ctx, node))
+        elif isinstance(node, ast.For) and _is_range_len_for(node):
             findings.append(
                 Finding(
                     "hard",
-                    "SLOP-025",
+                    "SLOP-046",
                     rel,
                     node.lineno,
-                    f"Constant condition 'if {node.test.value!r}:'",
+                    "C-style 'for i in range(len(...))' loop; use direct iteration or enumerate()",
                 )
             )
-
-        # SLOP-036 / SLOP-037 Dispatch ladders (only check chain heads)
-        if isinstance(node, ast.If):
-            p = parent.get(node)
-            if not (isinstance(p, ast.If) and len(p.orelse) == 1 and p.orelse[0] is node):
-                eq_n, is_n = _if_chain_length(node)
-                if eq_n >= 5:
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-036",
-                            rel,
-                            node.lineno,
-                            f"Repetitive if/elif equality dispatch ladder ({eq_n} branches)",
-                        )
-                    )
-                if is_n >= 5:
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-037",
-                            rel,
-                            node.lineno,
-                            f"Repetitive isinstance() dispatch ladder ({is_n} branches)",
-                        )
-                    )
-
-        # Calls: print(), chained .get({}, {}).get(), blocking in async, naive datetime, getattr
-        if isinstance(node, ast.Call):
-            fn_name = _dotted_name(node.func)
-            if (
-                fn_name == "print"
-                and not rel.startswith(PRINT_ALLOW_PREFIXES)
-                and not _in_cli_main(node)
-            ):
-                findings.append(
-                    Finding(
-                        "hard",
-                        "SLOP-026",
-                        rel,
-                        node.lineno,
-                        "Leftover print() in non-CLI module; use structured logging or remove",
-                    )
-                )
-            if _is_chained_dict_get(node):
-                findings.append(
-                    Finding(
-                        "advisory",
-                        "SLOP-047",
-                        rel,
-                        node.lineno,
-                        "Chained dict.get(..., {}).get(...) hides schema gaps",
-                    )
-                )
-            if _in_async_fn(node) and fn_name in (
-                "time.sleep",
-                "socket.getaddrinfo",
-                "requests.get",
-                "requests.post",
-                "requests.put",
-                "requests.delete",
-                "urllib.request.urlopen",
-            ):
-                findings.append(
-                    Finding(
-                        "hard",
-                        "SLOP-048",
-                        rel,
-                        node.lineno,
-                        f"Blocking call '{fn_name}' directly inside async def",
-                    )
-                )
-            if fn_name == "datetime.utcnow" or (
-                fn_name == "datetime.now" and not node.args and not node.keywords
-            ):
-                findings.append(
-                    Finding(
-                        "hard",
-                        "SLOP-052",
-                        rel,
-                        node.lineno,
-                        f"Naive datetime call '{fn_name}()'; use timezone-aware utcnow()",
-                    )
-                )
-            if fn_name in ("eval", "exec", "pickle.loads", "pickle.load"):
-                findings.append(
-                    Finding(
-                        "hard",
-                        "SLOP-075",
-                        rel,
-                        node.lineno,
-                        f"Unsafe dynamic execution/deserialization call '{fn_name}'",
-                    )
-                )
-
+        elif isinstance(node, ast.If):
+            findings.extend(_check_if_node(ctx, node))
+        elif isinstance(node, ast.Call):
+            findings.extend(_check_call_node(ctx, node))
     return findings
+
+
+def _scan_python_app(path: Path) -> list[Finding]:
+    return scan_python_source(_rel(path), path.read_text(encoding="utf-8"))
+
+
+# ----------------------------------------------------------- Python test checks
+
+
+def scan_python_test_source(rel: str, text: str) -> list[Finding]:
+    return _scan_python_test_source_impl(
+        rel,
+        text,
+        dotted_name=_dotted_name,
+        make_finding=Finding,
+    )
 
 
 def _scan_python_tests(path: Path) -> list[Finding]:
-    rel = _rel(path)
-    text = path.read_text(encoding="utf-8")
-    findings: list[Finding] = []
-    try:
-        tree = ast.parse(text, filename=rel)
-    except SyntaxError:
-        return findings
+    return scan_python_test_source(_rel(path), path.read_text(encoding="utf-8"))
 
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-            "test_"
-        ):
-            for dec in node.decorator_list:
-                dec_name = _dotted_name(dec.func if isinstance(dec, ast.Call) else dec)
-                if dec_name in ("pytest.mark.skip", "mark.skip", "unittest.skip"):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-084",
-                            rel,
-                            dec.lineno,
-                            f"Unconditionally skipped test '{node.name}'",
-                        )
-                    )
-            # Check for `assert True` / `assert 1 == 1` tautology
-            has_check = False
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Assert):
-                    has_check = True
-                    if isinstance(sub.test, ast.Constant) and sub.test.value is True:
-                        findings.append(
-                            Finding(
-                                "hard",
-                                "SLOP-080",
-                                rel,
-                                sub.lineno,
-                                f"Tautological 'assert True' in '{node.name}'",
-                            )
-                        )
-                    elif (
-                        isinstance(sub.test, ast.Compare)
-                        and len(sub.test.ops) == 1
-                        and isinstance(sub.test.ops[0], ast.Eq)
-                        and len(sub.test.comparators) == 1
-                        and isinstance(sub.test.left, ast.Name)
-                        and isinstance(sub.test.comparators[0], ast.Name)
-                        and sub.test.left.id == sub.test.comparators[0].id
-                    ):
-                        findings.append(
-                            Finding(
-                                "hard",
-                                "SLOP-080",
-                                rel,
-                                sub.lineno,
-                                f"Self-comparison assertion in '{node.name}'",
-                            )
-                        )
-                elif isinstance(sub, ast.Call):
-                    cname = _dotted_name(sub.func)
-                    if cname == "time.sleep":
-                        findings.append(
-                            Finding(
-                                "advisory",
-                                "SLOP-083",
-                                rel,
-                                sub.lineno,
-                                f"time.sleep() inside test '{node.name}'; prefer condition polling or fake clock",
-                            )
-                        )
-                    if any(
-                        tok in cname
-                        for tok in (
-                            "raises",
-                            "warns",
-                            "fail",
-                            "assert",
-                            "check",
-                            "verify",
-                            "expect",
-                        )
-                    ):
-                        has_check = True
-            if not has_check:
-                findings.append(
-                    Finding(
-                        "advisory",
-                        "SLOP-081",
-                        rel,
-                        node.lineno,
-                        f"Test '{node.name}' has no direct assert/raises call (check helper delegation)",
-                    )
-                )
-    return findings
+
+# -------------------------------------------------------------- Frontend checks
+
+
+def scan_ts_source(
+    rel: str,
+    text: str,
+    *,
+    defined_vars: set[str] | None = None,
+    is_test: bool = False,
+) -> list[Finding]:
+    return _scan_ts_source_impl(
+        rel,
+        text,
+        meta_comment_re=_META_COMMENT_RE,
+        make_finding=Finding,
+        defined_vars=defined_vars,
+        is_test=is_test,
+    )
 
 
 def _scan_frontend() -> list[Finding]:
-    findings: list[Finding] = []
-    css_files = _iter_files((FRONTEND_SRC.as_posix(),), (".css",))
-    defined_vars: set[str] = set()
-    css_contents: list[tuple[str, str]] = []
-    for css_file in css_files:
-        css_text = css_file.read_text(encoding="utf-8")
-        css_contents.append((_rel(css_file), css_text))
-        defined_vars.update(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", css_text))
-    for css_rel, css_text in css_contents:
-        for lineno, line in enumerate(css_text.splitlines(), start=1):
-            for match in re.finditer(r"var\((--[a-zA-Z0-9_-]+)(?:\s*,|\))", line):
-                var_name = match.group(1)
-                if var_name not in defined_vars and "," not in match.group(0):
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-063",
-                            css_rel,
-                            lineno,
-                            f"Undefined CSS variable 'var({var_name})'",
-                        )
-                    )
-
-    ts_files = _iter_files((FRONTEND_SRC.as_posix(),), (".ts", ".tsx"))
-    for path in ts_files:
+    defined_vars, findings = scan_css_files(_iter_files, _rel, Finding)
+    for path in _iter_files((FRONTEND_SRC.as_posix(),), (".ts", ".tsx")):
         rel = _rel(path)
         if rel == "frontend/src/api/schema.ts":
             continue
         is_test = ".test." in path.name or "/test/" in rel
-        text = path.read_text(encoding="utf-8")
-        lines = text.splitlines()
-
-        if not is_test and len(lines) > 650:
-            findings.append(
-                Finding(
-                    "advisory", "SLOP-034", rel, 1, f"Large TS/TSX file ({len(lines)} lines > 650)"
-                )
+        findings.extend(
+            scan_ts_source(
+                rel,
+                path.read_text(encoding="utf-8"),
+                defined_vars=defined_vars,
+                is_test=is_test,
             )
-
-        for lineno, line in enumerate(lines, start=1):
-            if re.search(r"@ts-ignore\b|@ts-nocheck\b", line):
-                findings.append(
-                    Finding("hard", "SLOP-011", rel, lineno, "Unexplained @ts-ignore / @ts-nocheck")
-                )
-            if not is_test:
-                if re.search(r"\bas\s+any\b", line):
-                    findings.append(
-                        Finding("hard", "SLOP-010", rel, lineno, "Unsafe 'as any' type assertion")
-                    )
-                if re.search(r"\bas\s+unknown\s+as\b", line):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-010",
-                            rel,
-                            lineno,
-                            "Double cast 'as unknown as' bypasses type safety",
-                        )
-                    )
-                if "dangerouslySetInnerHTML" in line:
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-075",
-                            rel,
-                            lineno,
-                            "dangerouslySetInnerHTML XSS surface",
-                        )
-                    )
-                if re.search(r"\bconsole\.(log|debug)\s*\(", line):
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-026",
-                            rel,
-                            lineno,
-                            "Leftover console.log/debug in production frontend code",
-                        )
-                    )
-                if re.search(r"catch\s*(?:\([^)]*\))?\s*\{\s*\}", line):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-002",
-                            rel,
-                            lineno,
-                            "Empty catch {} block silently swallows error",
-                        )
-                    )
-                if (
-                    rel != "frontend/src/api/client.ts"
-                    and re.search(r"(?<![.\w])fetch\s*\(", line)
-                    and "window.fetch" not in line
-                ):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-060",
-                            rel,
-                            lineno,
-                            "Direct fetch() outside frontend/src/api/client.ts",
-                        )
-                    )
-                if re.search(r"confirmed_tokens\s*:\s*\d+", line):
-                    findings.append(
-                        Finding(
-                            "hard",
-                            "SLOP-078",
-                            rel,
-                            lineno,
-                            "Hardcoded confirmed_tokens bypasses author spend confirmation",
-                        )
-                    )
-                if re.search(r"<(div|span|li|p)\b[^>]*onClick=", line):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-064",
-                            rel,
-                            lineno,
-                            "Non-semantic clickable element (<div/span/li/p onClick>); prefer <button>",
-                        )
-                    )
-                if "style={{" in line:
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-062",
-                            rel,
-                            lineno,
-                            "Inline style={{...}}; prefer CSS class/design token if static",
-                        )
-                    )
-                if re.search(r"\bkey=\{(i|idx|index)\}", line):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-059",
-                            rel,
-                            lineno,
-                            "Array index used as React key",
-                        )
-                    )
-                if "exhaustive-deps" in line:
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-055",
-                            rel,
-                            lineno,
-                            "Suppressed react-hooks/exhaustive-deps",
-                        )
-                    )
-                for match in re.finditer(r"var\((--[a-zA-Z0-9_-]+)(?:\s*,|\))", line):
-                    var_name = match.group(1)
-                    if defined_vars and var_name not in defined_vars and "," not in match.group(0):
-                        findings.append(
-                            Finding(
-                                "hard",
-                                "SLOP-063",
-                                rel,
-                                lineno,
-                                f"Undefined CSS variable 'var({var_name})'",
-                            )
-                        )
-            else:
-                if re.search(r"\b(it|test|describe)\.skip\s*\(", line):
-                    findings.append(
-                        Finding(
-                            "advisory",
-                            "SLOP-084",
-                            rel,
-                            lineno,
-                            "Skipped frontend test",
-                        )
-                    )
+        )
     return findings
 
 
@@ -851,6 +721,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Slop scan clean (0 hard findings; {len(advisory)} advisory notes with --audit)")
 
     return 1 if hard else 0
+
+
+__all__ = [
+    "FETCH_ALLOWLIST",
+    "FRONTEND_SRC",
+    "Finding",
+    "PY_APP_DIRS",
+    "PY_TEST_DIR",
+    "ROOT",
+    "main",
+    "scan_python_source",
+    "scan_python_test_source",
+    "scan_repository",
+    "scan_ts_source",
+]
 
 
 if __name__ == "__main__":

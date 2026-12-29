@@ -98,7 +98,9 @@ class MetricsRegistry:
         """Number of observations recorded in a histogram series."""
         key = _key(labels)
         with self._lock:
-            return self._histograms.get(name, {}).get(key, ([], 0.0, 0))[2]
+            series = self._histograms.get(name)
+            entry = series.get(key) if series is not None else None
+            return 0 if entry is None else entry[2]
 
     def reset(self) -> None:
         with self._lock:

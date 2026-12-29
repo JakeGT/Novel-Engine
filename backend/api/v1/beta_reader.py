@@ -32,7 +32,7 @@ router = APIRouter(prefix="/projects/{project_id}/beta-reader", tags=["beta-read
 def get_beta_reader_service(
     container: Container = Depends(get_container),
 ) -> BetaReaderService:
-    return container.beta_reader_service  # type: ignore[no-any-return]
+    return container.beta_reader_service
 
 
 class BetaReaderRequest(BaseModel):

@@ -11,12 +11,18 @@ is discarded with a reason instead of being coerced.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.services.tenancy_service import TenancyService
+
+
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -136,6 +142,16 @@ class CharacterProposalResult:
     suggestions: list[Any] = field(default_factory=list)
 
 
+class _ClockReader(Protocol):
+    async def get_unit(self, *, workspace_id: str, project_id: str) -> str | None: ...
+
+
+class _PassageReader(Protocol):
+    async def mentioning(
+        self, *, workspace_id: str, project_id: str, entity_ids: Sequence[str], limit: int = 200
+    ) -> Sequence[Any]: ...
+
+
 class CanonCharacterWorkflow:
     def __init__(
         self,
@@ -144,11 +160,11 @@ class CanonCharacterWorkflow:
         mutation: MutationService,
         reader: CanonRepositoryPort,
         schema_store: SchemaVersionStorePort | None = None,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
         model: str | None = None,
-        clocks: object | None = None,
-        passages: object | None = None,
+        clocks: _ClockReader | None = None,
+        passages: _PassageReader | None = None,
     ) -> None:
         self._ai = ai
         # The passage index: entries the author's writing names together (CTX-002).
@@ -167,7 +183,7 @@ class CanonCharacterWorkflow:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     async def _character(self, workspace_id: str, project_id: str, entity_id: str) -> CanonEntity:
         entity = await self._reader.get_entity(

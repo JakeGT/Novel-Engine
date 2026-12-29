@@ -24,7 +24,6 @@ from backend.domain.canon.entities import (
 )
 from backend.domain.canon.errors import (
     CanonError,
-    CardinalityError,
     CrossProjectReferenceError,
     InvalidPropositionError,
     RetiredReferenceError,
@@ -48,6 +47,8 @@ from backend.domain.canon.propositions import (
     QuantityObject,
     StringObject,
     StructuredObject,
+    entity_ref_id,
+    object_value,
 )
 from backend.domain.canon.registry import (
     CORE_ENTITY_TYPES,
@@ -76,6 +77,8 @@ __all__ = [
     "QuantityObject",
     "StructuredObject",
     "Proposition",
+    "entity_ref_id",
+    "object_value",
     "EntityLifecycle",
     "CanonEntity",
     "retire_entity",
@@ -106,5 +109,4 @@ __all__ = [
     "InvalidPropositionError",
     "RetiredReferenceError",
     "CrossProjectReferenceError",
-    "CardinalityError",
 ]

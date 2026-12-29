@@ -5,6 +5,7 @@ import { api, type ArcReading, type ArcStage, type CanonEntity, type PlanItem } 
 import { factSentence } from '../lib/facts'
 import { readingScenes } from '../lib/plan'
 import { useScales } from '../lib/scales'
+import type { Tone } from '../lib/words'
 import { scopedKey, useCanonWrite, useEntries, useProject } from '../project'
 import { Badge, Button, Dialog, ErrorNotice, Loading, WriteProblem } from './ui'
 import { SuggestGapScene } from './PlanHelp'
@@ -12,8 +13,6 @@ import { SuggestGapScene } from './PlanHelp'
 // The same limits the server keeps (backend/domain/arcs.py).
 const MAX_STAGES = 9
 const MAX_NAME = 60
-
-type Tone = 'ok' | 'warn' | 'info' | 'neutral'
 
 /** How a stage's fact stands where the stage is reached, in words and a tone. */
 function factBadge(fact: string | null | undefined): { label: string; tone: Tone } | null {
@@ -489,7 +488,7 @@ export function CharacterArcs({ entity }: { entity: CanonEntity }) {
             const flagged = notes(arc.id)
             return (
               <li key={arc.id} className="arc-entry stack tight">
-                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                <div className="actions row-between">
                   <h3 className="arc-title">{arc.title}</h3>
                   <span className="actions">
                     <Link className="small" to={`/projects/${scope.projectId}/plan#plan-${arc.id}`}>
@@ -509,8 +508,8 @@ export function CharacterArcs({ entity }: { entity: CanonEntity }) {
                 )}
                 {flagged.length > 0 && (
                   <ul className="plan-open" aria-label={`Worth a look in ${arc.title}`}>
-                    {flagged.map((entry, index) => (
-                      <li key={index} className={entry.kind === 'problem' ? 'problem' : undefined}>
+                    {flagged.map((entry) => (
+                      <li key={`${entry.code}:${entry.message}`} className={entry.kind === 'problem' ? 'problem' : undefined}>
                         {entry.kind === 'problem' && <span className="sr-only">Worth a look: </span>}
                         {entry.message}
                       </li>

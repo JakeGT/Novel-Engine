@@ -44,7 +44,7 @@ export function ActivityPanel({ recordType, recordId }: { recordType: string; re
       </div>
       <ErrorNotice error={provenance.error} prefix="Could not load the activity" />
       {redacted && (
-        <p className="notice plain small" role="note" style={{ marginBottom: '0.9rem' }}>
+        <p className="notice plain small mb-md" role="note">
           Reviewer names and notes are hidden for your role. You can still see where each change
           came from.
         </p>

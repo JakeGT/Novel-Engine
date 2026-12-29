@@ -194,4 +194,3 @@ export function knowledge(entityId: string) {
 }
 
 /** A plan whose scenes show the reader nothing yet. */
-export const EMPTY_JOURNEY = { steps: [], facts: {} }

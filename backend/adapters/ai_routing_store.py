@@ -14,7 +14,7 @@ from backend.core.crypto import (
     envelope_encrypt,
     rewrap_envelope,
 )
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.ai_routing import (
     CustomEndpoint,
     ModelRole,
@@ -307,7 +307,7 @@ class PostgresAiRoutingStore:
                 ),
                 {"ws": workspace_id, "prov": provider_key},
             )
-            return bool(res.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(res))
 
     async def resolve_endpoint_secret(
         self, workspace_id: str, endpoint_id: str
@@ -449,7 +449,7 @@ class PostgresAiRoutingStore:
                 ),
                 {"ws": workspace_id, "role": role.value},
             )
-            return bool(res.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(res))
 
     async def list_project_role_routes(
         self, workspace_id: str, project_id: str
@@ -535,7 +535,7 @@ class PostgresAiRoutingStore:
                 ),
                 {"ws": workspace_id, "proj": project_id, "role": role.value},
             )
-            return bool(res.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(res))
 
     # --- Hosted AUP acceptances ---------------------------------------------------
 
@@ -584,9 +584,9 @@ class PostgresAiRoutingStore:
                 text("DELETE FROM workspace_ai_endpoints WHERE workspace_id = :ws"),
                 {"ws": workspace_id},
             )
-            c1 = int(r1.rowcount or 0)  # type: ignore[attr-defined]
-            c2 = int(r2.rowcount or 0)  # type: ignore[attr-defined]
-            c3 = int(r3.rowcount or 0)  # type: ignore[attr-defined]
+            c1 = affected_rows(r1)
+            c2 = affected_rows(r2)
+            c3 = affected_rows(r3)
             return c1 + c2 + c3
 
     async def delete_project(self, workspace_id: str, project_id: str) -> int:
@@ -598,7 +598,7 @@ class PostgresAiRoutingStore:
                 ),
                 {"ws": workspace_id, "proj": project_id},
             )
-            return int(res.rowcount or 0)  # type: ignore[attr-defined]
+            return affected_rows(res)
 
     async def key_versions(self) -> list[Any]:
         from backend.adapters.credentials import KeyVersionCount

@@ -42,7 +42,7 @@ def test_scope_is_rebuilt_from_persisted_fields_not_payload() -> None:
 
 
 def test_revalidate_accepts_current_policy() -> None:
-    _envelope().revalidate()  # does not raise
+    assert _envelope().revalidate() is None
 
 
 def test_revalidate_rejects_stale_policy() -> None:

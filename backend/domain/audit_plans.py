@@ -24,22 +24,6 @@ MAX_EVERY_DAYS = 90
 MAX_SCHEDULE_TOKENS = 2_000_000
 MAX_SCHEDULES_PER_STORY = 20
 
-# What the last run of a schedule came to, in fixed words (shown as sentences).
-ScheduleOutcome = Literal[
-    "started",
-    "unchanged",
-    "nothing_written",
-    "too_many_scenes",
-    "over_most",
-    "allowance",
-    "needs_confirmation",
-    "no_provider",
-    "job_cap",
-    "not_allowed",
-    "gone",
-    "not_started",
-]
-
 OUTCOME_WORDS: dict[str, str] = {
     "started": "Started an audit.",
     "unchanged": "Nothing written there had changed since the last audit, so nothing ran.",
@@ -152,5 +136,4 @@ __all__ = [
     "CorrectionItem",
     "CorrectionPlan",
     "ItemDecision",
-    "ScheduleOutcome",
 ]

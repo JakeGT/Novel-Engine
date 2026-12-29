@@ -84,15 +84,14 @@ export function ReviewQueue() {
                 const who = actorLabel(change.actor_user_id, userId)
                 return (
                   <li
-                    className="row"
+                    className="row row-padded"
                     key={change.id}
-                    style={{ padding: '0.9rem 1.25rem' }}
                   >
                     <span className="grow">
                       <Link to={`/projects/${scope.projectId}/review/${change.id}`}>
                         <strong>{changeSetTitle(change)}</strong>
                       </Link>
-                      <span className="muted small" style={{ display: 'block' }} title={fullDate(change.created_at)}>
+                      <span className="muted small block" title={fullDate(change.created_at)}>
                         {who ? `Started by ${who} · ` : ''}
                         {timeAgo(change.created_at)} · based on version {change.expected_revision}
                       </span>

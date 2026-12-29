@@ -13,7 +13,6 @@ from backend.domain.world_research import (
     MAX_DOSSIER_EVENTS,
     MAX_DOSSIER_FACTIONS,
     MAX_DOSSIER_PLACES,
-    SPEED_KMH,
     DossierCitation,
     DossierCultureNote,
     DossierDistance,
@@ -53,11 +52,16 @@ def _cap(text: str, limit: int) -> str:
     return text.strip()[:limit]
 
 
+_TRAVEL_MODES: dict[str, TravelMode] = {
+    "walking": "walking",
+    "coach": "coach",
+    "rail": "rail",
+    "car": "car",
+}
+
+
 def _normalize_travel_mode(raw: str) -> TravelMode:
-    cleaned = raw.strip().lower()
-    if cleaned in SPEED_KMH:
-        return cleaned  # type: ignore[return-value]
-    return "walking"
+    return _TRAVEL_MODES.get(raw.strip().lower(), "walking")
 
 
 def collect_real_names(dossier: WorldResearchDossier) -> list[str]:

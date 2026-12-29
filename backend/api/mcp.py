@@ -66,7 +66,6 @@ SUPPORTED_VERSIONS: tuple[str, ...] = (*MODERN_VERSIONS, *LEGACY_VERSIONS)
 HEADERLESS_VERSION = "2025-03-26"
 
 MAX_BODY_BYTES = 1_000_000
-SERVER_NAME = "novel-engine"
 META = "io.modelcontextprotocol/"
 
 # JSON-RPC 2.0 and MCP error codes.

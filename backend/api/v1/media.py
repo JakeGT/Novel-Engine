@@ -365,12 +365,14 @@ def _received(received: ReceivedUpload) -> dict[str, Any]:
 
 
 UploadFor = Literal["entity", "scene", "picture"]
-_UPLOAD_TARGETS = {
+_UPLOAD_TARGETS: dict[UploadFor, UploadTarget] = {
     "entity": UploadTarget.ENTITY,
     "scene": UploadTarget.SCENE,
     "picture": UploadTarget.ASSET,
 }
-_UPLOAD_FOR = {target: name for name, target in _UPLOAD_TARGETS.items()}
+_UPLOAD_FOR: dict[UploadTarget, UploadFor] = {
+    target: name for name, target in _UPLOAD_TARGETS.items()
+}
 
 
 class UploadStartRequest(BaseModel):
@@ -410,7 +412,7 @@ def _upload_model(upload: PictureUpload, project_id: str) -> UploadModel:
     base = f"/api/v1/projects/{project_id}/uploads/{upload.id}"
     return UploadModel(
         id=upload.id,
-        upload_for=_UPLOAD_FOR[upload.target_type],  # type: ignore[arg-type]
+        upload_for=_UPLOAD_FOR[upload.target_type],
         target_id=upload.target_id,
         state=upload.state.value,
         byte_length=upload.expected_bytes,
@@ -696,7 +698,7 @@ async def search_pictures(
         items=[
             FoundPictureModel(
                 **_library_picture(item.picture).model_dump(),
-                reason=item.reason,  # type: ignore[arg-type]
+                reason=item.reason,
                 matched=item.matched,
                 score=item.score,
                 part=item.part,

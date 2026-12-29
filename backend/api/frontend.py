@@ -67,7 +67,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self._policy = content_security_policy(settings)
 
-    async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
+    async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         headers = response.headers
         headers.setdefault("Content-Security-Policy", self._policy)

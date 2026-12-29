@@ -15,7 +15,6 @@ from typing import Any
 
 from backend.domain.consistency_runs import ConsistencyRun, RecordedCheck, RunInput
 
-MAIN_LINE = "main"
 MAX_RUNS = 2_000
 MAX_TEXT = 2_000
 _KINDS = {"checks", "assistant", "audit"}
@@ -160,7 +159,6 @@ class RunArchive:
 
 
 __all__ = [
-    "MAIN_LINE",
     "ArchiveRunsError",
     "RunArchive",
     "export_run",

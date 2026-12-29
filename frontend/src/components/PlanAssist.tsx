@@ -242,8 +242,8 @@ export function NextDirections({ about, onClose }: { about?: PlanItem; onClose: 
         )}
         {directions.length > 0 && (
           <ol className="directions">
-            {directions.map((direction, index) => (
-              <li key={index} className="card quiet">
+            {directions.map((direction) => (
+              <li key={direction.title} className="card quiet">
                 <h3>{direction.title}</h3>
                 <p>{direction.what_happens}</p>
                 {direction.what_it_changes.length > 0 && (

@@ -62,6 +62,128 @@ def test_slop_scan_reports_zero_hard_findings() -> None:
     )
 
 
+def test_slop_scan_has_zero_self_findings() -> None:
+    """The slop scanner modules themselves must stay free of hard and advisory self-findings."""
+    root = slop_scan.ROOT
+    for rel in (
+        "scripts/ci/slop_scan.py",
+        "scripts/ci/_slop_frontend.py",
+        "scripts/ci/_slop_tests.py",
+    ):
+        findings = slop_scan.scan_python_source(rel, (root / rel).read_text(encoding="utf-8"))
+        assert findings == [], f"Self-findings in {rel}: {findings}"
+
+
+def test_slop_scan_promoted_python_hard_rules_and_false_positives() -> None:
+    """Verify Pass-2 promoted Python hard gates and narrowed false-positive guards."""
+    bad_source = "\n".join(
+        [
+            "import datetime, httpx, os, subprocess",
+            "# Previously this crashed on empty input",
+            "# ======================",
+            "def f(d):",
+            "    x = d.get('a', {}).get('b')",
+            "    now = datetime.today()",
+            "    os.system('echo hi')",
+            "    if x:",
+            "        return now",
+            "        dead = 1",
+            "    return x",
+            "async def g():",
+            "    httpx.get('https://example.test')",
+            "    subprocess.run(['true'])",
+        ]
+    )
+    findings = slop_scan.scan_python_source("backend/sample.py", bad_source)
+    hard_rules = {f.rule_id for f in findings if f.severity == "hard"}
+    advisory_rules = {f.rule_id for f in findings if f.severity == "advisory"}
+    assert {"SLOP-025", "SLOP-047", "SLOP-048", "SLOP-052", "SLOP-069", "SLOP-075"} <= hard_rules
+    assert "SLOP-070" in advisory_rules
+
+    # Single-line section dividers and domain prose mentioning "previously" must stay clean.
+    clean_source = "\n".join(
+        [
+            "# --- canon helpers ----------------------------------------",
+            "# A previously seen cast member stays in the scene context.",
+            "def ok(x: int) -> int:",
+            "    return x + 1",
+        ]
+    )
+    assert slop_scan.scan_python_source("backend/clean.py", clean_source) == []
+
+
+def test_slop_scan_promoted_test_hard_rules() -> None:
+    """Verify SLOP-080/081/083 hard enforcement and transitive helper recognition."""
+    bad_tests = "\n".join(
+        [
+            "import time",
+            "def check_something(x): return x",
+            "def test_vacuous():",
+            "    check_something(1)",
+            "def test_tautologies():",
+            "    x = 1",
+            "    assert not False",
+            "    assert 1 == 1",
+            "    assert x is x",
+            "def test_flaky():",
+            "    time.sleep(0.01)",
+            "    assert 2 > 1",
+        ]
+    )
+    findings = slop_scan.scan_python_test_source("tests/unit/test_bad.py", bad_tests)
+    hard_rules = [f.rule_id for f in findings if f.severity == "hard"]
+    assert "SLOP-081" in hard_rules
+    assert hard_rules.count("SLOP-080") == 3
+    assert "SLOP-083" in hard_rules
+
+    good_tests = "\n".join(
+        [
+            "def _verify_result(val):",
+            "    assert val == 42",
+            "def _wrapper(val):",
+            "    _verify_result(val)",
+            "def test_delegates_to_asserting_helper():",
+            "    _wrapper(42)",
+        ]
+    )
+    assert slop_scan.scan_python_test_source("tests/unit/test_good.py", good_tests) == []
+
+
+def test_slop_scan_promoted_frontend_hard_rules() -> None:
+    """Verify SLOP-060/062/069/075 hard rules, allowlists, and multiline advisory detection."""
+    bad_tsx = "\n".join(
+        [
+            "// Previously this returned null",
+            "export function Bad({ pct }: { pct: number }) {",
+            "  void window.fetch('/api/v1/health')",
+            "  const bad = eval('1')",
+            "  el.innerHTML = bad",
+            "  try { work() } catch (e) {",
+            "  }",
+            "  return (",
+            "    <div",
+            "      style={{ marginTop: 8, display: 'flex' }}",
+            "      onClick={() => work()}",
+            "    >",
+            "      <span style={{ width: `${pct}%` }} />",
+            "    </div>",
+            "  )",
+            "}",
+        ]
+    )
+    findings = slop_scan.scan_ts_source("frontend/src/components/Bad.tsx", bad_tsx)
+    hard_by_rule = {f.rule_id for f in findings if f.severity == "hard"}
+    advisory_by_rule = {f.rule_id for f in findings if f.severity == "advisory"}
+    assert {"SLOP-060", "SLOP-062", "SLOP-069", "SLOP-075"} <= hard_by_rule
+    assert {"SLOP-002", "SLOP-064"} <= advisory_by_rule
+    # Only the static style triggers SLOP-062; the dynamic template width stays clean.
+    assert [f.line for f in findings if f.rule_id == "SLOP-062"] == [10]
+
+    # Transport allowlist permits fetch in reauth.ts.
+    reauth_ts = "export async function ping() { return fetch('/api/v1/auth/session') }\n"
+    assert slop_scan.scan_ts_source("frontend/src/lib/reauth.ts", reauth_ts) == []
+
+
 # --------------------------------------------------------------- SLOP-044 guard
 
 

@@ -36,13 +36,13 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["voice"])
 
 
 def get_voice(container: Container = Depends(get_container)) -> VoiceService:
-    return container.voice_service  # type: ignore[no-any-return]
+    return container.voice_service
 
 
 def get_finding_proposals(
     container: Container = Depends(get_container),
 ) -> FindingProposalService:
-    return container.finding_proposals  # type: ignore[no-any-return]
+    return container.finding_proposals
 
 
 class EchoModel(BaseModel):

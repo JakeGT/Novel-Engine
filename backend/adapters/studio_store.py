@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.dismissals import DismissReason, FindingDismissal, FindingKind
 from backend.domain.studio import AssistantFinding, PictureAnchor, SceneDraft, SceneReading
 
@@ -601,7 +601,7 @@ class PostgresStudioStore:
                     "at": at,
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def readings_in(
         self, *, workspace_id: str, project_id: str, branch_id: str
@@ -680,7 +680,7 @@ class PostgresStudioStore:
                     "base": reading.base_reading_id,
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def dismissals_in(
         self, *, workspace_id: str, project_id: str, branch_id: str
@@ -731,7 +731,7 @@ class PostgresStudioStore:
                     "depends": dismissal.depends_on,
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     # ------------------------------------------------------------------ voice
     async def voice(self, *, workspace_id: str, project_id: str) -> str:

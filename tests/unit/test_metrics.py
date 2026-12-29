@@ -39,6 +39,8 @@ def test_registry_renders_prometheus_text() -> None:
     assert 'job_duration_seconds_count{outcome="ok"} 2' in text
     assert registry.value("jobs_total", outcome="ok") == 3
     assert registry.count("job_duration_seconds", outcome="ok") == 2
+    assert registry.count("job_duration_seconds", outcome="missing") == 0
+    assert registry.count("missing_histogram") == 0
 
 
 @pytest.mark.parametrize(

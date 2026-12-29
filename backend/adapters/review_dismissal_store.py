@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.dismissals import DismissReason, ReviewDismissal
 
 _SELECT = (
@@ -130,7 +130,7 @@ class PostgresReviewDismissalStore:
                     "gone": dismissal.withdrawn_at,
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def for_project(self, *, workspace_id: str, project_id: str) -> list[ReviewDismissal]:
         """Every dismissal on the review screen in this story, withdrawn ones too."""
@@ -201,7 +201,7 @@ class PostgresReviewDismissalStore:
                     "at": at,
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
 
 __all__ = ["PostgresReviewDismissalStore"]

@@ -102,7 +102,7 @@ export function PlanItemForm({ item, kind, parentId, entries, threads, onSaved, 
   const [goal, setGoal] = useState(item?.intent?.goal ?? '')
   const [obstacle, setObstacle] = useState(item?.intent?.obstacle ?? '')
   const [outcome, setOutcome] = useState<string>(item?.intent?.outcome ?? '')
-  const [rows, setRows] = useState<AttributeRow[]>(toRows(item?.details))
+  const [rows, setRows] = useState<AttributeRow[]>(() => toRows(item?.details))
   const [problems, setProblems] = useState<Record<string, string>>({})
 
   const active = entries.filter((entry) => entry.lifecycle === 'active')

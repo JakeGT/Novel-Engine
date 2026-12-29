@@ -296,7 +296,7 @@ export function AssistFlow({ entity, initialType, types, onClose, onManual, resu
             })}
           </div>
           {choices.length < types.length && (
-            <div style={{ marginTop: '0.6rem' }}>
+            <div className="mt-sm">
               <Button size="sm" variant="ghost" onClick={() => setShowAllTypes(true)}>
                 Show all {types.length} types
               </Button>

@@ -1,5 +1,10 @@
 import { useId, useState } from 'react'
 import type { ReviewDismissAsk, ReviewFinding } from '../api/client'
+import {
+  DISMISSAL_REASONS as REASONS,
+  MAX_DISMISSAL_REASON as MAX_REASON,
+  dismissalReasonText,
+} from '../lib/dismissals'
 import type { Issue, ReviewFindings } from '../lib/reviewFindings'
 import { Button, ErrorNotice } from './ui'
 
@@ -10,18 +15,8 @@ import { Button, ErrorNotice } from './ui'
 
 type Reason = ReviewDismissAsk['reason']
 
-const REASONS: { value: Reason; label: string }[] = [
-  { value: 'intended', label: 'Intended' },
-  { value: 'not_a_problem', label: 'Not a problem' },
-  { value: 'other', label: 'Other reason' },
-]
-const MAX_REASON = 200
-
 function reasonText(finding: ReviewFinding): string {
-  const dismissal = finding.dismissal
-  if (!dismissal) return ''
-  if (dismissal.reason === 'other') return `“${dismissal.note}”`
-  return REASONS.find((item) => item.value === dismissal.reason)?.label ?? 'Dismissed'
+  return finding.dismissal ? dismissalReasonText(finding.dismissal) : ''
 }
 
 function DismissForm({

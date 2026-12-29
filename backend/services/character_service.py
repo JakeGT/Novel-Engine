@@ -97,7 +97,7 @@ class CharacterService:
             return None
         try:
             return model_class.model_validate_json(payload)
-        except Exception as e:  # noqa: BLE001 - corrupted debug cache falls back to live call
+        except (ValueError, TypeError) as e:
             logger.warning(
                 "Failed to load cache %s (%s)",
                 filename,
@@ -312,6 +312,26 @@ class CharacterService:
         )
         return parsed
 
+    def _normalize_node_id(
+        self, node_type: str, original_id: str, character_id: str, chapter_number: int
+    ) -> str:
+        fixed = {
+            "Appearance": f"app_{character_id}",
+            "PersonalityProfile": f"pers_{character_id}",
+            "State": f"state_{character_id}_ch{chapter_number}",
+            "Belief": f"belief_{original_id}_{character_id}",
+        }
+        if node_type in fixed:
+            return fixed[node_type]
+        if node_type in ("Event", "Location", "Faction", "System", "Concept"):
+            return original_id.lower().replace(" ", "_")
+        if not self.schema_registry.is_valid_node_type(node_type):
+            raise ValueError(
+                f"Unknown node type '{node_type}'. Allowed types: "
+                f"{', '.join(self.schema_registry.get_all_node_types())}"
+            )
+        return f"{original_id}_{node_type}_{character_id}"
+
     async def process_answers(
         self,
         character_id: str,
@@ -349,24 +369,9 @@ class CharacterService:
         new_ids: set[str] = set()
         for node_update in parsed.nodes:
             original_id = node_update.id
-            if node_update.type == "Appearance":
-                new_id = f"app_{character_id}"
-            elif node_update.type == "PersonalityProfile":
-                new_id = f"pers_{character_id}"
-            elif node_update.type == "State":
-                new_id = f"state_{character_id}_ch{chapter_number}"
-            elif node_update.type == "Belief":
-                new_id = f"belief_{original_id}_{character_id}"
-            elif node_update.type in ["Event", "Location", "Faction", "System", "Concept"]:
-                new_id = original_id.lower().replace(" ", "_")
-            else:
-                if not self.schema_registry.is_valid_node_type(node_update.type):
-                    raise ValueError(
-                        f"Unknown node type '{node_update.type}'. Allowed types: "
-                        f"{', '.join(self.schema_registry.get_all_node_types())}"
-                    )
-                new_id = f"{original_id}_{node_update.type}_{character_id}"
-
+            new_id = self._normalize_node_id(
+                node_update.type, original_id, character_id, chapter_number
+            )
             if new_id in new_ids:
                 raise ValueError(f"Duplicate node id after normalization: {new_id}")
             new_ids.add(new_id)

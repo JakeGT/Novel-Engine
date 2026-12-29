@@ -22,14 +22,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from backend.domain.canon.assertions import Fact
 from backend.domain.canon.events import CLAIM_KIND, INFERRED_KIND, Event
 from backend.domain.knowledge import ReaderStep, scene_time
 from backend.domain.worldtime import Interval, Resolved, describe
 
-Part = Literal["everything", "characters", "places", "timeline", "recap"]
 PARTS: tuple[str, ...] = ("everything", "characters", "places", "timeline", "recap")
 
 # The part's name in a title and in the file name; how it is said in a sentence.
@@ -180,7 +179,6 @@ __all__ = [
     "PARTS",
     "PART_TITLES",
     "PART_TYPES",
-    "Part",
     "leaves_out",
     "recap_sections",
     "timeline_sections",

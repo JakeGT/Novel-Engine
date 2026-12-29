@@ -4,6 +4,7 @@ import { api } from '../api/client'
 import type { components } from '../api/schema'
 import { pollWhile } from '../lib/polling'
 import { newRequestKey } from '../lib/studio'
+import { THEME_LABELS } from '../lib/visuals'
 import { plural, words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 import { ScopedImage } from './ScopedImage'
@@ -33,13 +34,6 @@ const ADAPTER_STATUS_LABELS: Record<string, string> = {
   active: 'Active',
   retired: 'Retired',
   failed: 'Failed',
-}
-
-const THEME_LABELS: Record<string, string> = {
-  'anime-manga': 'Anime / Manga',
-  'western-animation': 'Western Animation',
-  realism: 'Realism',
-  painterly: 'Painterly',
 }
 
 function parseOptionalInt(raw: string): { value: number | null; valid: boolean } {
@@ -282,7 +276,7 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
           </div>
           <ul className="rows" aria-label="LoRA datasets">
             {dsItems.map((ds) => (
-              <li key={ds.id} className="row row-wrap">
+              <li key={ds.id} className="row row-start">
                 <span className="grow stack tight">
                   <span>
                     <Badge tone={ds.locked_at ? 'ok' : undefined}>
@@ -365,7 +359,7 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
           )}
           <ul className="rows" aria-label="LoRA models">
             {adItems.map((ad) => (
-              <li key={ad.id} className="row row-wrap">
+              <li key={ad.id} className="row row-start">
                 <span className="grow stack tight">
                   <span>
                     <Badge tone={ad.status === 'active' ? 'ok' : undefined}>
@@ -384,7 +378,7 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
                     cacheKey={`lora-grid:${scope.workspaceId ?? ''}:${scope.projectId}:${scope.branchId ?? ''}:${ad.id}`}
                     load={() => api.loraValidationGridUrl(scope, ad.id)}
                     alt={`${ad.name} validation grid`}
-                    style={{ maxWidth: '160px', borderRadius: '6px' }}
+                    className="thumb-preview"
                   />
                 )}
                 {canWrite && ad.status === 'awaiting_review' && (
@@ -427,7 +421,7 @@ export function LoraDrawer({ entityId, subjectName }: { entityId?: string; subje
   }
   return (
     <section className="card stack tight" aria-label="LoRA training">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="actions row-between">
         <strong>LoRA training</strong>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
           Close

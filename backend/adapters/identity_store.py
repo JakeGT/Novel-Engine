@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.adapters.system import uuid7
-from backend.core.database import Base, session_scope
+from backend.core.database import Base, affected_rows, session_scope
 from backend.core.security import generate_token, hash_token
 from backend.domain.identity import IdentityClaims, LoginAttempt, Session, User, utcnow
 
@@ -169,7 +169,7 @@ class PostgresIdentityStore:
                     ExternalIdentityRow.subject == subject,
                 )
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
 
 class PostgresSessionStore:
@@ -263,12 +263,12 @@ class PostgresSessionStore:
             result = await session.execute(
                 delete(SessionRow).where(SessionRow.id_hash == hash_token(session_id))
             )
-            return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
+            return (affected_rows(result)) > 0
 
     async def revoke_all_for_user(self, user_id: str) -> int:
         async with session_scope(self._session_factory) as session:
             result = await session.execute(delete(SessionRow).where(SessionRow.user_id == user_id))
-            return int(result.rowcount or 0)  # type: ignore[attr-defined]
+            return affected_rows(result)
 
 
 class PostgresLoginAttemptStore:

@@ -193,17 +193,6 @@ class PostgresCharacterVoiceStore:
                 },
             )
 
-    async def delete_profile(self, workspace_id: str, project_id: str, profile_id: str) -> bool:
-        async with session_scope(self._factory) as db:
-            res = await db.execute(
-                text(
-                    "DELETE FROM character_voices WHERE workspace_id = :w "
-                    "AND project_id = :p AND id = :id"
-                ),
-                {"w": workspace_id, "p": project_id, "id": profile_id},
-            )
-            return bool(getattr(res, "rowcount", 0))
-
     async def list_samples(
         self,
         workspace_id: str,
@@ -484,9 +473,6 @@ class InMemoryCharacterVoiceStore:
             )
         else:
             self._profiles[key] = replace(profile, branch_id=_norm_branch(profile.branch_id))
-
-    async def delete_profile(self, workspace_id: str, project_id: str, profile_id: str) -> bool:
-        return self._profiles.pop((workspace_id, project_id, profile_id), None) is not None
 
     async def list_samples(
         self,

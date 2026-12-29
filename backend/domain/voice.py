@@ -514,10 +514,10 @@ class Baseline:
         return self.scenes >= MIN_BASELINE_SCENES and self.words >= MIN_BASELINE_WORDS
 
 
-def _majority(values: Iterable[str]) -> tuple[str, float]:
+def _majority[T: str](values: Iterable[T], default: T) -> tuple[T, float]:
     known = [value for value in values if value not in ("unclear", "mixed")]
     if not known:
-        return "unclear", 0.0
+        return default, 0.0
     value, count = Counter(known).most_common(1)[0]
     return value, count / len(known)
 
@@ -534,8 +534,8 @@ def baseline(stats: Sequence[VoiceStats]) -> Baseline:
     measured = [item for item in stats if item.words >= MIN_SCENE_WORDS]
     words = sum(item.words for item in measured)
     adverbs = [item.adverb_rate for item in measured if item.adverb_rate is not None]
-    person, person_share = _majority(item.person for item in measured)
-    tense, tense_share = _majority(item.tense for item in measured)
+    person, person_share = _majority((item.person for item in measured), "unclear")
+    tense, tense_share = _majority((item.tense for item in measured), "unclear")
     profiles = [
         item.function_rates
         for item in measured
@@ -578,9 +578,9 @@ def baseline(stats: Sequence[VoiceStats]) -> Baseline:
         dialogue_share=_spread([item.dialogue_share for item in measured]),
         adverb_rate=_spread(adverbs),
         echo_rate=_spread([item.echo_rate for item in measured]),
-        person=person,  # type: ignore[arg-type]
+        person=person,
         person_share=round(person_share, 3),
-        tense=tense,  # type: ignore[arg-type]
+        tense=tense,
         tense_share=round(tense_share, 3),
         function_means=means,
         function_sds=sds,
@@ -1333,37 +1333,47 @@ def flagged_passages(
             index for score, index in sorted(scored, key=lambda p: (-p[0], p[1])) if score > least
         ]
 
-    for note in notes:
+    def _pick_for_note(note: VoiceNote) -> None:
         if note.start is not None:
             take([where(note.start)], note.message, 1, note.start)
-            continue
+            return
         code = note.code
         if code == "voice_sentence_length":
             if note.subject == "shorter":
                 take(top(lambda p: -mean(p) if p.sentences >= 2 else -1e9, -1e9), note.message)
             else:
                 take(top(mean), note.message)
-        elif code == "voice_adverbs":
+            return
+        if code == "voice_adverbs":
             # The paragraphs where -ly words come thickest, as the measure counts them.
             take(top(lambda p: p.adverbs / max(p.words, 1)), note.message, at="adverbs")
-        elif code == "voice_leans_on":
+            return
+        if code == "voice_leans_on":
             take(top(lambda p: p.leans), note.message, at="leans")
-        elif code == "voice_dialogue" and note.subject == "more":
+            return
+        if code == "voice_dialogue" and note.subject == "more":
             take(top(lambda p: p.quoted / max(p.end - p.start, 1)), note.message, at="quoted")
-        elif code in ("voice_person", "voice_person_mixed") and stats.person != "third":
+            return
+        if code in ("voice_person", "voice_person_mixed") and stats.person != "third":
             take(top(lambda p: p.first), note.message, at="first")
-        elif code in ("voice_tense", "voice_tense_mixed"):
+            return
+        if code in ("voice_tense", "voice_tense_mixed"):
             take(top(lambda p: p.present), note.message, at="present")
-        elif code.startswith("voice_speaker_"):
+            return
+        if code.startswith("voice_speaker_"):
             who = _first_name(note.subject)
 
-            def spoken_by(p: _Paragraph, who: str = who) -> float:
+            def spoken_by(p: _Paragraph) -> float:
                 return p.names[who] if p.quoted else 0
 
             take(top(spoken_by), note.message, at=f"name:{who}")
-        elif code not in _NOT_LOCATED:
+            return
+        if code not in _NOT_LOCATED:
             # Measured over the whole scene: its longest stretches of narration stand for it.
             take(top(lambda p: p.words - p.quoted / 6), note.message, 1)
+
+    for note in notes:
+        _pick_for_note(note)
     found = []
     for index in sorted(chosen):
         start, end = _cut(text, paragraphs[index].start, paragraphs[index].end, focus.get(index))

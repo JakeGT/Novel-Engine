@@ -9,6 +9,12 @@ query result, never a stored field.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.services.tenancy_service import TenancyService
+
+
 from datetime import datetime
 
 from backend.adapters.system import uuid7
@@ -56,7 +62,7 @@ class CanonAssertionService:
         mutation: MutationService,
         reader: CanonRepositoryPort,
         schema_store: SchemaVersionStorePort | None = None,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
     ) -> None:
         self._mutation = mutation
@@ -70,7 +76,7 @@ class CanonAssertionService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     async def _commit(
         self,

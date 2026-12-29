@@ -120,7 +120,7 @@ class SentenceTransformerEmbedding:
         if model is None:
             return None
         try:
-            return model.encode(text).tolist()  # type: ignore[no-any-return]
+            return model.encode(text).tolist()
         except Exception as error:  # pragma: no cover - provider dependent
             log_event(
                 logger,

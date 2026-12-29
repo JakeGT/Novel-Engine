@@ -60,7 +60,7 @@ export function EntityForm({ entity, initialType, initialName, onSaved, onCancel
   const [slug, setSlug] = useState(entity?.slug ?? '')
   const [aliases, setAliases] = useState((entity?.aliases ?? []).join(', '))
   // Details and marks are edited separately and saved together.
-  const [rows, setRows] = useState<AttributeRow[]>(toRows(detailsOf(entity?.attributes)))
+  const [rows, setRows] = useState<AttributeRow[]>(() => toRows(detailsOf(entity?.attributes)))
   const [tags, setTags] = useState(entity ? tagsOf(entity).join(', ') : '')
   const [importance, setImportance] = useState(entity ? importanceOf(entity) : '')
   const [typed, setTyped] = useState<Record<string, string>>({})
@@ -197,7 +197,7 @@ export function EntityForm({ entity, initialType, initialName, onSaved, onCancel
             })}
           </div>
           {choices.length < everyType.length && (
-            <div style={{ marginTop: '0.6rem' }}>
+            <div className="mt-sm">
               <Button size="sm" variant="ghost" onClick={() => setShowAllTypes(true)}>
                 Show all {everyType.length} types
               </Button>

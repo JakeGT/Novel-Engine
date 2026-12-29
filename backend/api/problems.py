@@ -51,6 +51,67 @@ def _problem_response(status: int, body: dict[str, Any]) -> JSONResponse:
     return JSONResponse(status_code=status, content=body, media_type=PROBLEM_MEDIA_TYPE)
 
 
+_STATIC_HANDLERS: tuple[tuple[type[Exception], int, str, str, str | None], ...] = (
+    # Subclasses registered before base classes; detail=None echoes str(exc).
+    (AIDeviceUnavailableError, 503, "Your computer did not answer", "device_unavailable", None),
+    # Never echo upstream AI provider text; it may contain account, request, or prompt details.
+    (AIError, 502, "AI provider failure", "provider_failure", "The AI provider request failed."),
+    (
+        IdentityProviderUnavailable,
+        503,
+        "Identity provider unavailable",
+        "capability_unavailable",
+        "The identity provider is not configured or unreachable.",
+    ),
+    # Never echo token/claim details back to the client.
+    (
+        IdentityError,
+        401,
+        "Authentication failed",
+        "unauthorized",
+        "The authentication request could not be completed.",
+    ),
+    (InvitationNotFound, 404, "Not found", "not_found", None),
+    (SchemaCompatibilityError, 409, "Schema change rejected", "schema_incompatible", None),
+    (SchemaGovernanceError, 422, "Invalid schema definition", "invalid_schema", None),
+    (TenancyError, 409, "Conflict", "conflict", None),
+    (IllegalTransition, 409, "Invalid mutation state", "invalid_state", None),
+    (ArchiveImportError, 409, "Import cannot be changed", "invalid_state", None),
+    (MutationNotFound, 404, "Not found", "not_found", "Mutation or operation not found."),
+    (
+        HeadConflict,
+        409,
+        "Revision conflict",
+        "revision_conflict",
+        "The branch head or commit revision changed; reload and retry.",
+    ),
+    (
+        RevisionConflict,
+        409,
+        "Revision conflict",
+        "revision_conflict",
+        "The branch head or commit revision changed; reload and retry.",
+    ),
+    (Exception, 500, "Internal error", "internal_error", "An unexpected error occurred."),
+)
+
+
+def _make_static_handler(status: int, title: str, code: str, fixed_detail: str | None) -> Any:
+    async def _handler(request: Request, exc: Exception) -> JSONResponse:
+        return _problem_response(
+            status,
+            problem_body(
+                status=status,
+                title=title,
+                code=code,
+                detail=fixed_detail if fixed_detail is not None else str(exc),
+                correlation_id=_correlation_id(request),
+            ),
+        )
+
+    return _handler
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
@@ -102,125 +163,6 @@ def register_exception_handlers(app: FastAPI) -> None:
             ),
         )
 
-    @app.exception_handler(AIDeviceUnavailableError)
-    async def _handle_device_unavailable(
-        request: Request, exc: AIDeviceUnavailableError
-    ) -> JSONResponse:
-        # The author's own computer did not answer (SCN-002A). The message is written by
-        # this site in plain words, never the model server's own text.
-        return _problem_response(
-            503,
-            problem_body(
-                status=503,
-                title="Your computer did not answer",
-                code="device_unavailable",
-                detail=str(exc),
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(AIError)
-    async def _handle_ai_error(request: Request, exc: AIError) -> JSONResponse:
-        return _problem_response(
-            502,
-            problem_body(
-                status=502,
-                title="AI provider failure",
-                code="provider_failure",
-                # Never echo provider text; upstream messages may contain
-                # account, request, or prompt details.
-                detail="The AI provider request failed.",
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(IdentityProviderUnavailable)
-    async def _handle_identity_unavailable(
-        request: Request, exc: IdentityProviderUnavailable
-    ) -> JSONResponse:
-        return _problem_response(
-            503,
-            problem_body(
-                status=503,
-                title="Identity provider unavailable",
-                code="capability_unavailable",
-                detail="The identity provider is not configured or unreachable.",
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(IdentityError)
-    async def _handle_identity_error(request: Request, exc: IdentityError) -> JSONResponse:
-        # Never echo token/claim details back to the client.
-        return _problem_response(
-            401,
-            problem_body(
-                status=401,
-                title="Authentication failed",
-                code="unauthorized",
-                detail="The authentication request could not be completed.",
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(InvitationNotFound)
-    async def _handle_invitation_not_found(
-        request: Request, exc: InvitationNotFound
-    ) -> JSONResponse:
-        return _problem_response(
-            404,
-            problem_body(
-                status=404,
-                title="Not found",
-                code="not_found",
-                detail=str(exc),
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(SchemaCompatibilityError)
-    async def _handle_schema_compatibility(
-        request: Request, exc: SchemaCompatibilityError
-    ) -> JSONResponse:
-        return _problem_response(
-            409,
-            problem_body(
-                status=409,
-                title="Schema change rejected",
-                code="schema_incompatible",
-                detail=str(exc),
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(SchemaGovernanceError)
-    async def _handle_schema_governance(
-        request: Request, exc: SchemaGovernanceError
-    ) -> JSONResponse:
-        return _problem_response(
-            422,
-            problem_body(
-                status=422,
-                title="Invalid schema definition",
-                code="invalid_schema",
-                detail=str(exc),
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(TenancyError)
-    async def _handle_tenancy_error(request: Request, exc: TenancyError) -> JSONResponse:
-        return _problem_response(
-            409,
-            problem_body(
-                status=409,
-                title="Conflict",
-                code="conflict",
-                detail=str(exc),
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
     @app.exception_handler(OperationValidationError)
     @app.exception_handler(CanonValidationError)
     async def _handle_operation_validation(request: Request, exc: Exception) -> JSONResponse:
@@ -258,68 +200,5 @@ def register_exception_handlers(app: FastAPI) -> None:
             ),
         )
 
-    @app.exception_handler(IllegalTransition)
-    async def _handle_illegal_transition(request: Request, exc: IllegalTransition) -> JSONResponse:
-        return _problem_response(
-            409,
-            problem_body(
-                status=409,
-                title="Invalid mutation state",
-                code="invalid_state",
-                detail=str(exc),
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(ArchiveImportError)
-    async def _handle_import_state(request: Request, exc: ArchiveImportError) -> JSONResponse:
-        return _problem_response(
-            409,
-            problem_body(
-                status=409,
-                title="Import cannot be changed",
-                code="invalid_state",
-                detail=str(exc),
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(MutationNotFound)
-    async def _handle_mutation_not_found(request: Request, exc: MutationNotFound) -> JSONResponse:
-        return _problem_response(
-            404,
-            problem_body(
-                status=404,
-                title="Not found",
-                code="not_found",
-                detail="Mutation or operation not found.",
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(HeadConflict)
-    @app.exception_handler(RevisionConflict)
-    async def _handle_revision_conflict(request: Request, exc: Exception) -> JSONResponse:
-        return _problem_response(
-            409,
-            problem_body(
-                status=409,
-                title="Revision conflict",
-                code="revision_conflict",
-                detail="The branch head or commit revision changed; reload and retry.",
-                correlation_id=_correlation_id(request),
-            ),
-        )
-
-    @app.exception_handler(Exception)
-    async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
-        return _problem_response(
-            500,
-            problem_body(
-                status=500,
-                title="Internal error",
-                code="internal_error",
-                detail="An unexpected error occurred.",
-                correlation_id=_correlation_id(request),
-            ),
-        )
+    for exc_type, status, title, code, fixed_detail in _STATIC_HANDLERS:
+        app.add_exception_handler(exc_type, _make_static_handler(status, title, code, fixed_detail))

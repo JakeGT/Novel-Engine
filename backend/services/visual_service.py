@@ -22,7 +22,6 @@ from backend.domain.errors import (
 from backend.domain.identity import AccessScope
 from backend.domain.image_metadata import strip_metadata
 from backend.domain.jobs import Job
-from backend.domain.prompts import prompt_version
 from backend.domain.tenancy import Permission
 from backend.domain.visuals import (
     DEFAULT_CHECKPOINTS,
@@ -44,7 +43,6 @@ from backend.services.visual_context import compile_visual_context
 logger = logging.getLogger(__name__)
 
 VISUAL_GENERATE_JOB = "visual_generate"
-VISUAL_CHECK_PROMPT_VERSION = prompt_version("visual-continuity-check")
 
 
 class VisualCheckFinding(BaseModel):
@@ -160,7 +158,7 @@ class VisualService:
         self, scope: AccessScope, workspace_id: str, project_id: str
     ) -> VisualStyle:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.get_visual_style(workspace_id, project_id)  # type: ignore[no-any-return]
+        return await self._store.get_visual_style(workspace_id, project_id)
 
     async def set_style(
         self,
@@ -185,7 +183,7 @@ class VisualService:
             negative_guidance=negative_guidance.strip()[:1000],
             style_lora_id=style_lora_id,
         )
-        return await self._store.save_visual_style(style)  # type: ignore[no-any-return]
+        return await self._store.save_visual_style(style)
 
     async def preview_context(
         self,
@@ -466,7 +464,7 @@ class VisualService:
         target_id: str | None = None,
     ) -> list[VisualDraft]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.list_drafts(  # type: ignore[no-any-return]
+        return await self._store.list_drafts(
             workspace_id, project_id, target_kind=target_kind, target_id=target_id
         )
 

@@ -197,9 +197,6 @@ class MediaLimits:
         )
 
 
-TEXT_ONLY = MediaLimits()
-
-
 class CannotDeliver(Exception):
     """The work needs a picture itself and the route cannot take it. Nothing was sent."""
 
@@ -401,7 +398,6 @@ __all__ = [
     "CHOICE_WORDS",
     "DEFAULT_CHOICE",
     "REPRESENTATION_WORDS",
-    "TEXT_ONLY",
     "AudioPart",
     "CannotDeliver",
     "ContextChoice",

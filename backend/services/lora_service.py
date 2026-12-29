@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from dataclasses import replace
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from backend.adapters.system import uuid7
+from backend.core.logging import log_event
 from backend.domain.errors import (
     CapabilityUnavailableError,
     ConflictError,
@@ -35,6 +37,7 @@ from backend.services.object_io import decode_bytes as _decode_bytes
 from backend.services.object_io import object_open, object_put
 from backend.services.provider_route import resolve_provider
 
+logger = logging.getLogger(__name__)
 LORA_TRAIN_JOB = "lora_train"
 CAPTION_PROMPT_VERSION = prompt_version("lora-training-caption")
 
@@ -136,7 +139,7 @@ class LoraService:
     ) -> tuple[Job, Any]:
         if self._visuals is None:
             raise ValidationError("Visual generator is unavailable.")
-        return await self._visuals.start_generate(  # type: ignore[no-any-return]
+        return await self._visuals.start_generate(
             scope,
             workspace_id,
             project_id,
@@ -182,7 +185,7 @@ class LoraService:
         self, scope: AccessScope, workspace_id: str, project_id: str
     ) -> list[LoraDataset]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.list_datasets(workspace_id, project_id)  # type: ignore[no-any-return]
+        return await self._store.list_datasets(workspace_id, project_id)
 
     async def update_dataset(
         self,
@@ -274,7 +277,7 @@ class LoraService:
         if ds is None:
             raise NotFoundError("Dataset not found.")
         if ds.locked_at is not None:
-            return ds  # type: ignore[no-any-return]
+            return ds
         if not ds.items:
             raise ValidationError("Add at least one curated picture before locking.")
         for item in ds.items:
@@ -461,8 +464,20 @@ class LoraService:
                     content_type="image/png",
                 )
                 grid_key = g_stat.key
-        except Exception:
-            await self._store.save_adapter(replace(adapter, status=LoraStatus.FAILED))
+        except BaseException as error:
+            if not isinstance(error, (KeyboardInterrupt, SystemExit)):
+                try:
+                    await asyncio.shield(
+                        self._store.save_adapter(replace(adapter, status=LoraStatus.FAILED))
+                    )
+                except Exception as cleanup_error:  # noqa: BLE001 - preserve original error
+                    log_event(
+                        logger,
+                        "lora.status_save_failed",
+                        level=logging.WARNING,
+                        exc_info=True,
+                        error_type=type(cleanup_error).__name__,
+                    )
             raise
 
         updated = replace(
@@ -486,7 +501,7 @@ class LoraService:
         entity_id: str | None = None,
     ) -> list[LoraAdapter]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.list_adapters(workspace_id, project_id, entity_id=entity_id)  # type: ignore[no-any-return]
+        return await self._store.list_adapters(workspace_id, project_id, entity_id=entity_id)
 
     async def get_validation_grid(
         self, scope: AccessScope, workspace_id: str, project_id: str, adapter_id: str

@@ -136,7 +136,7 @@ export function WhatIfsPage() {
                 const here = working?.id === item.id
                 return (
                   <li key={item.id} className="card stack tight">
-                    <div className="actions" style={{ justifyContent: 'space-between' }}>
+                    <div className="actions row-between">
                       <h3>{item.name}</h3>
                       {here && <Badge tone="ok">You are working here</Badge>}
                       {item.status === 'set_aside' && <Badge>Set aside</Badge>}

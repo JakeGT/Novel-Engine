@@ -403,7 +403,7 @@ function ReadResult({
             <summary>{plural(result.discarded.length, 'thing')} left out</summary>
             <ul>
               {result.discarded.map((item, index) => (
-                <li key={index}>{item.reason}</li>
+                <li key={`${index}:${item.reason}`}>{item.reason}</li>
               ))}
             </ul>
           </details>
@@ -414,8 +414,8 @@ function ReadResult({
               {plural(result.missing.length, 'thing')} your story bible has no way to record yet
             </summary>
             <ul>
-              {result.missing.map((item, index) => (
-                <li key={index}>
+              {result.missing.map((item) => (
+                <li key={`${item.name}:${item.reason}`}>
                   <strong>{item.name}</strong>
                   {item.reason ? `: ${item.reason}` : ''}
                 </li>

@@ -625,52 +625,60 @@ class ScaleProgress:
     rows: list[ScaleRow]
 
 
+def _step_direction(
+    scale: StateScale,
+    rank: int | None,
+    target_rank: int | None,
+    last_rank: int | None,
+) -> Literal["toward", "away", "same", "reached"] | None:
+    if rank is not None and rank == target_rank:
+        return "reached"
+    if not (
+        scale.ordered and rank is not None and target_rank is not None and last_rank is not None
+    ):
+        return None
+    dist = abs(target_rank - rank)
+    prev_dist = abs(target_rank - last_rank)
+    if dist < prev_dist:
+        return "toward"
+    if dist > prev_dist:
+        return "away"
+    return "same"
+
+
+def _scale_row(scale: StateScale, arc: ArcReading) -> ScaleRow | None:
+    on = [stage for stage in arc.stages if stage.scale_id == scale.id]
+    if not on:
+        return None
+    target = on[-1].level
+    target_rank = scale.rank(target)
+    start = on[0].level if on[0].index == 0 else None
+    steps: list[ScaleStep] = []
+    last_rank = scale.rank(start)
+    placed = sorted(
+        (item for item in on if item.scene_number is not None and item.scene_id),
+        key=lambda item: (item.scene_number or 0, item.index),
+    )
+    for stage in placed:
+        rank = scale.rank(stage.level)
+        steps.append(
+            ScaleStep(
+                scene_id=stage.scene_id or "",
+                scene_number=stage.scene_number or 0,
+                level=stage.level or "",
+                toward=_step_direction(scale, rank, target_rank, last_rank),
+            )
+        )
+        if rank is not None:
+            last_rank = rank
+    return ScaleRow(arc_id=arc.arc_id, about=arc.about, start=start, target=target, steps=steps)
+
+
 def scale_progress(readings: Sequence[ArcReading], scales: ScaleSet) -> list[ScaleProgress]:
     """For each scale, where each arc's character stands scene by scene (STY-006)."""
     progress: list[ScaleProgress] = []
     for scale in scales.scales:
-        rows: list[ScaleRow] = []
-        for arc in readings:
-            on = [stage for stage in arc.stages if stage.scale_id == scale.id]
-            if not on:
-                continue
-            target = on[-1].level
-            target_rank = scale.rank(target)
-            start = on[0].level if on[0].index == 0 else None
-            steps: list[ScaleStep] = []
-            last_rank = scale.rank(start)
-            for stage in sorted(
-                (item for item in on if item.scene_number is not None and item.scene_id),
-                key=lambda item: (item.scene_number or 0, item.index),
-            ):
-                rank = scale.rank(stage.level)
-                toward: Literal["toward", "away", "same", "reached"] | None = None
-                if rank is not None and rank == target_rank:
-                    toward = "reached"
-                elif scale.ordered and rank is not None and target_rank is not None:
-                    if last_rank is None:
-                        toward = None
-                    elif abs(target_rank - rank) < abs(target_rank - last_rank):
-                        toward = "toward"
-                    elif abs(target_rank - rank) > abs(target_rank - last_rank):
-                        toward = "away"
-                    else:
-                        toward = "same"
-                steps.append(
-                    ScaleStep(
-                        scene_id=stage.scene_id or "",
-                        scene_number=stage.scene_number or 0,
-                        level=stage.level or "",
-                        toward=toward,
-                    )
-                )
-                if rank is not None:
-                    last_rank = rank
-            rows.append(
-                ScaleRow(
-                    arc_id=arc.arc_id, about=arc.about, start=start, target=target, steps=steps
-                )
-            )
+        rows = [row for arc in readings if (row := _scale_row(scale, arc)) is not None]
         progress.append(ScaleProgress(scale=scale, rows=rows))
     return progress
 

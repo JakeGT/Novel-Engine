@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import type { CanonEntity, VoiceSample } from '../../api/client'
+import { words } from '../../lib/words'
 import { Badge, Button, ErrorNotice, Field } from '../ui'
 import { ORIGIN_LABELS, formatRegister } from './registerLabel'
 
@@ -199,7 +200,7 @@ function SampleRow({
   onDelete?: () => void
 }) {
   return (
-    <div className="row spread" style={{ alignItems: 'flex-start' }}>
+    <div className="row spread row-start">
       <div className="stack tight small grow">
         <div>
           <strong>“{sample.line}”</strong>
@@ -209,7 +210,7 @@ function SampleRow({
             <Badge tone="neutral">{formatRegister(sample.register_tag)}</Badge>
           )}
           <Badge tone={sample.status === 'proposed' ? 'warn' : 'accent'}>
-            {ORIGIN_LABELS[sample.origin] ?? sample.origin}
+            {ORIGIN_LABELS[sample.origin] ?? words(sample.origin)}
           </Badge>
           {sample.pinned && <Badge tone="accent">Pinned</Badge>}
           {sample.note && <span className="muted">{sample.note}</span>}

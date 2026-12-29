@@ -663,7 +663,7 @@ class DelegationService:
         self, scope: AccessScope, workspace_id: str, project_id: str, mutation_id: str
     ) -> DelegationRecord | None:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.get_record(  # type: ignore[no-any-return]
+        return await self._store.get_record(
             workspace_id=workspace_id, project_id=project_id, mutation_id=mutation_id
         )
 

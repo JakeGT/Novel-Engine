@@ -42,8 +42,8 @@ export function GroundingList({ items }: { items: PlanGrounding[] }) {
         wrote; the rest are the assistant’s own suggestions.
       </p>
       <ul className="grounding">
-        {items.map((item, index) => (
-          <li key={index}>
+        {items.map((item) => (
+          <li key={`${item.title}:${item.quote ?? ''}`}>
             <span>“{item.title}”</span>
             {item.grounded && item.quote ? (
               <span className="small">

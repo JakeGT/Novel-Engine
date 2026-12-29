@@ -9,13 +9,17 @@ freshness or observe lag. Canonical commits never depend on this running.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 
+from backend.core.logging import log_event
 from backend.core.metrics import metrics
 from backend.domain.identity import utcnow
 from backend.domain.operations import parse_operation
 from backend.domain.projection import ProjectionStatus, ProjectionWatermark
 from backend.ports import CanonRepositoryPort, CanonWriterPort
+
+logger = logging.getLogger(__name__)
 
 GRAPH_PROJECTION = "graph"
 # 2: the projection moved to its own Canon* labels (Neo4j migration 0004).
@@ -141,6 +145,15 @@ class GraphProjectionService:
                     schema_version_id=envelope.schema_version_id,
                 )
             except Exception as error:  # surfaced as visible lag, never canon corruption
+                log_event(
+                    logger,
+                    "projection.apply_failed",
+                    level=logging.ERROR,
+                    exc_info=True,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    error_type=type(error).__name__,
+                )
                 metrics.increment(
                     "projection_commits_total",
                     "Commits applied to the graph projection by outcome.",

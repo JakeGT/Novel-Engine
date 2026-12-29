@@ -40,11 +40,11 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["context"])
 
 
 def get_context_service(container: Container = Depends(get_container)) -> ContextService:
-    return container.context_service  # type: ignore[no-any-return]
+    return container.context_service
 
 
 def get_summaries(container: Container = Depends(get_container)) -> SceneSummaryService:
-    return container.scene_summaries  # type: ignore[no-any-return]
+    return container.scene_summaries
 
 
 class SignalModel(BaseModel):
@@ -618,7 +618,7 @@ def _parts(view: PartView) -> PartSummariesModel:
 
 
 def get_parts(container: Container = Depends(get_container)) -> PartSummaryService:
-    return container.scene_summaries.parts  # type: ignore[no-any-return]
+    return container.scene_summaries.parts
 
 
 @router.get("/plan/{plan_id}/part-summary")

@@ -35,7 +35,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["checks"])
 
 
 def get_runs(container: Container = Depends(get_container)) -> ConsistencyRunService:
-    return container.consistency_runs  # type: ignore[no-any-return]
+    return container.consistency_runs
 
 
 class RunPictureModel(BaseModel):

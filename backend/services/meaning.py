@@ -89,7 +89,7 @@ class EntryMeaning:
         return found
 
     async def vectors(self, entities: Sequence[CanonEntity]) -> dict[str, tuple[float, ...]]:
-        space = self._embedder.space.key
+        space = str(await asyncio.to_thread(lambda: self._embedder.space.key))
         keyed = {entity.id: TextInput(text=entry_text(entity)) for entity in entities}
         missing = [
             (entity_id, item)

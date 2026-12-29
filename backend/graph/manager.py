@@ -87,22 +87,6 @@ class GraphManager:
                 project_id=edge.project_id,
             )
 
-    def delete_edge(self, edge_id: str, *, workspace_id: str, project_id: str) -> None:
-        query = """
-        MATCH ()-[r]->()
-        WHERE id(r) = $edge_id
-          AND r.workspace_id = $workspace_id
-          AND r.project_id = $project_id
-        DELETE r
-        """
-        with self.driver.session() as session:
-            session.run(
-                query,
-                edge_id=edge_id,
-                workspace_id=workspace_id,
-                project_id=project_id,
-            )
-
     def get_node(
         self, node_id: str, *, workspace_id: str, project_id: str
     ) -> dict[str, Any] | None:
@@ -208,49 +192,6 @@ class GraphManager:
                 )
         return edges
 
-    def get_edge(
-        self,
-        source_id: str,
-        target_id: str,
-        *,
-        workspace_id: str,
-        project_id: str,
-        edge_type: str | None = None,
-    ) -> list[dict[str, Any]]:
-        rel_clause = f":{self._validate_identifier(edge_type)}" if edge_type else ""
-        query = f"""
-        MATCH (a:Entity {{id: $source_id, workspace_id: $workspace_id, project_id: $project_id}})
-              -[r{rel_clause}]->
-              (b:Entity {{id: $target_id, workspace_id: $workspace_id, project_id: $project_id}})
-        RETURN a.id AS source, b.id AS target, type(r) AS type, properties(r) AS properties
-        """
-        edges = []
-        with self.driver.session() as session:
-            result = session.run(
-                query,
-                source_id=source_id,
-                target_id=target_id,
-                workspace_id=workspace_id,
-                project_id=project_id,
-            )
-            for record in result:
-                edges.append(
-                    {
-                        "source": record["source"],
-                        "target": record["target"],
-                        "type": record["type"],
-                        "properties": record["properties"],
-                    }
-                )
-        return edges
-
-    def execute_cypher(self, query: str, params: dict[str, Any] | None = None):
-        if params is None:
-            params = {}
-        with self.driver.session() as session:
-            result = session.run(query, **params)
-            return [record.data() for record in result]
-
     def get_nodes(
         self,
         *,
@@ -306,21 +247,6 @@ class GraphManager:
                 project_id=project_id,
             )
             return result.consume().counters.nodes_deleted
-
-    def get_top_10_nodes_by_name_and_type(
-        self, node_type: str, name: str, *, workspace_id: str, project_id: str
-    ) -> list[dict[str, Any]]:
-        node_type = self._validate_identifier(node_type)
-        query = f"""
-        MATCH (n:Entity:{node_type})
-        WHERE n.workspace_id = $workspace_id AND n.project_id = $project_id
-          AND toLower(n.name) CONTAINS toLower($name)
-        RETURN n, labels(n) as labels
-        LIMIT 10
-        """
-        with self.driver.session() as session:
-            result = session.run(query, name=name, workspace_id=workspace_id, project_id=project_id)
-            return [self._shape(record, "n", "labels") for record in result]
 
     def search_nodes_by_name(
         self,

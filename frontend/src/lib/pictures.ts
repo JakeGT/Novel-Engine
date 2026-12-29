@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type AssetLink, type PictureSize, type Scope } from '../api/client'
 import { scopedKey } from '../project'
 
@@ -55,7 +55,11 @@ export function usePortraits(scope: Scope): Map<string, AssetLink> {
 // after this long so the small copy takes its place once it exists.
 const FALLBACK_STALE_MS = 20_000
 const MAX_CACHED_BLOB_URLS = 200
-const blobUrlCache = new Map<string, string>()
+interface CachedBlobEntry {
+  url: string
+  queryKey: readonly unknown[]
+}
+const blobUrlCache = new Map<string, CachedBlobEntry>()
 
 function revokeBlobUrl(url: string | undefined): void {
   if (url && url.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') {
@@ -63,21 +67,36 @@ function revokeBlobUrl(url: string | undefined): void {
   }
 }
 
-function trackBlobUrl(cacheKey: string, nextUrl: string): string {
+function scheduleRevoke(url: string | undefined): void {
+  if (!url || !url.startsWith('blob:')) return
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(() => revokeBlobUrl(url))
+  } else {
+    revokeBlobUrl(url)
+  }
+}
+
+function trackBlobUrl(
+  cacheKey: string,
+  nextUrl: string,
+  queryKey: readonly unknown[],
+  queryClient: ReturnType<typeof useQueryClient>,
+): string {
   const previous = blobUrlCache.get(cacheKey)
-  if (previous && previous !== nextUrl) {
-    revokeBlobUrl(previous)
+  if (previous && previous.url !== nextUrl) {
+    scheduleRevoke(previous.url)
     blobUrlCache.delete(cacheKey)
-  } else if (previous === nextUrl) {
+  } else if (previous?.url === nextUrl) {
     blobUrlCache.delete(cacheKey)
   }
-  blobUrlCache.set(cacheKey, nextUrl)
+  blobUrlCache.set(cacheKey, { url: nextUrl, queryKey })
   while (blobUrlCache.size > MAX_CACHED_BLOB_URLS) {
     const oldest = blobUrlCache.entries().next()
     if (oldest.done) break
-    const [oldKey, oldUrl] = oldest.value
+    const [oldKey, oldEntry] = oldest.value
     blobUrlCache.delete(oldKey)
-    revokeBlobUrl(oldUrl)
+    queryClient.removeQueries({ queryKey: oldEntry.queryKey, exact: true })
+    scheduleRevoke(oldEntry.url)
   }
   return nextUrl
 }
@@ -92,17 +111,19 @@ export function usePictureUrl(
   picture: { assetId: string; versionId: string | null } | undefined,
   size: PictureSize = 'original',
 ) {
+  const queryClient = useQueryClient()
   const assetId = picture?.assetId
   const versionId = picture?.versionId ?? undefined
+  const queryKey = scopedKey(scope, 'picture', assetId, versionId, size)
   return useQuery({
-    queryKey: scopedKey(scope, 'picture', assetId, versionId, size),
+    queryKey,
     queryFn: async () => {
       if (!assetId || !versionId) {
         throw new Error('Picture identifier is required.')
       }
       const fetched = await api.pictureUrl(scope, assetId, versionId, size)
-      const cacheKey = `${scope.workspaceId ?? ''}:${scope.projectId}:${assetId}:${versionId}:${size}`
-      return { ...fetched, url: trackBlobUrl(cacheKey, fetched.url) }
+      const cacheKey = `${scope.workspaceId ?? ''}:${scope.projectId}:${scope.branchId ?? ''}:${assetId}:${versionId}:${size}`
+      return { ...fetched, url: trackBlobUrl(cacheKey, fetched.url, queryKey, queryClient) }
     },
     select: (fetched) => fetched.url,
     enabled: Boolean(assetId && versionId),

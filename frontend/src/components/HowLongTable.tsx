@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, type CanonEntity, type CanonEvent, type HowLong, type SpannedFact } from '../api/client'
+import { factSentence } from '../lib/facts'
 import { nextRowKey } from '../lib/keys'
 import { unitWords } from '../lib/storytime'
-import { objectText, predicateLabel } from '../lib/words'
 import { scopedKey, useEntries, useInvalidateProject, useProject } from '../project'
 import { Button, ErrorNotice, Loading } from './ui'
 
@@ -98,11 +98,7 @@ function HowLongForm({ table, unit, events, spans, saved, setSaved }: FormProps)
   const placeName = (id: string) =>
     places.find((place) => place.id === id)?.name ?? entries.names.get(id) ?? 'A place no longer in the story bible'
   const eventName = new Map(events.map((event) => [event.id, event.name]))
-  const factWords = (item: SpannedFact) =>
-    `${entries.names.get(item.fact.subject_id) ?? 'An entry'} ${predicateLabel(item.fact.predicate)} ${objectText(
-      item.fact.object as Record<string, unknown>,
-      entries.names,
-    )}`
+  const factWords = (item: SpannedFact) => factSentence(item.fact, entries.names)
   const subjectName = (subject: string) => {
     const [kind, id] = subject.split(/:(.*)/s)
     if (kind === 'event') return eventName.get(id) ?? 'An event no longer in the story'
@@ -110,8 +106,24 @@ function HowLongForm({ table, unit, events, spans, saved, setSaved }: FormProps)
     return fact ? factWords(fact) : 'A fact no longer in the story bible'
   }
   const dirty =
-    JSON.stringify(travel) !== JSON.stringify(journeys(table)) ||
-    JSON.stringify(lasting) !== JSON.stringify(lengths(table))
+    JSON.stringify(travel.map(({ from_id, to_id, amount }) => ({ from_id, to_id, amount }))) !==
+      JSON.stringify(
+        table.travel.map((row) => ({
+          from_id: row.from_id,
+          to_id: row.to_id,
+          amount: String(row.amount),
+        })),
+      ) ||
+    JSON.stringify(
+      lasting.map(({ subject, amount, give_or_take }) => ({ subject, amount, give_or_take })),
+    ) !==
+      JSON.stringify(
+        table.lasting.map((row) => ({
+          subject: `${row.subject_kind}:${row.subject_id}`,
+          amount: String(row.amount),
+          give_or_take: row.give_or_take ? String(row.give_or_take) : '',
+        })),
+      )
 
   const change = <T,>(set: (fn: (rows: T[]) => T[]) => void, index: number, patch: Partial<T>) => {
     setSaved(false)
@@ -198,6 +210,7 @@ function HowLongForm({ table, unit, events, spans, saved, setSaved }: FormProps)
           How long it takes to get from one place to the other, either way. Put 0 when one place is inside the other.
           Places with no journey here are never checked for travel.
         </p>
+        <ErrorNotice error={placesQuery.error} prefix="Could not load places" />
         {placesQuery.isSuccess && places.length < 2 && <p className="muted small">Add at least two places to the story bible to set a journey.</p>}
         {travel.map((row, index) => (
           <div className="rule-line how-long-row" key={row.id} role="group" aria-label={`Journey ${index + 1}`}>

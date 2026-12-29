@@ -11,6 +11,7 @@ import mcp.types as mcp_types
 from fastapi.encoders import jsonable_encoder
 
 from backend.domain.access_keys import AccessKeyScope
+from backend.domain.canon.propositions import entity_ref_id
 from backend.domain.errors import ForbiddenError, NotFoundError, ValidationError
 from backend.domain.tenancy import Permission
 from backend.services.access_key_service import MachineCaller
@@ -157,7 +158,7 @@ async def list_resources(container: Any, caller: MachineCaller) -> list[dict[str
     stories = await _accessible_stories(container, caller)
     resources: list[mcp_types.Resource] = [
         mcp_types.Resource(
-            uri="novel://stories",  # type: ignore[arg-type]
+            uri="novel://stories",
             name="stories",
             title="Accessible stories",
             description="Every story this access key can read.",
@@ -169,25 +170,25 @@ async def list_resources(container: Any, caller: MachineCaller) -> list[dict[str
         resources.extend(
             [
                 mcp_types.Resource(
-                    uri=f"novel://stories/{sid}/bible",  # type: ignore[arg-type]
+                    uri=f"novel://stories/{sid}/bible",
                     name=f"{sid}-bible",
                     title=f"{sname} — Story bible",
                     mime_type="application/json",
                 ),
                 mcp_types.Resource(
-                    uri=f"novel://stories/{sid}/plan",  # type: ignore[arg-type]
+                    uri=f"novel://stories/{sid}/plan",
                     name=f"{sid}-plan",
                     title=f"{sname} — Story plan",
                     mime_type="application/json",
                 ),
                 mcp_types.Resource(
-                    uri=f"novel://stories/{sid}/manuscript",  # type: ignore[arg-type]
+                    uri=f"novel://stories/{sid}/manuscript",
                     name=f"{sid}-manuscript",
                     title=f"{sname} — Manuscript",
                     mime_type="text/markdown",
                 ),
                 mcp_types.Resource(
-                    uri=f"novel://stories/{sid}/revision-inbox",  # type: ignore[arg-type]
+                    uri=f"novel://stories/{sid}/revision-inbox",
                     name=f"{sid}-revision-inbox",
                     title=f"{sname} — Revision inbox",
                     mime_type="application/json",
@@ -199,6 +200,162 @@ async def list_resources(container: Any, caller: MachineCaller) -> list[dict[str
 
 def list_resource_templates() -> list[dict[str, Any]]:
     return [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in RESOURCE_TEMPLATES]
+
+
+def _text_resource(
+    uri: str, text: str, metric: str, mime_type: str = "application/json"
+) -> tuple[dict[str, Any], str]:
+    content = mcp_types.TextResourceContents(uri=uri, mime_type=mime_type, text=text)
+    return (
+        {"contents": [content.model_dump(mode="json", by_alias=True, exclude_none=True)]},
+        metric,
+    )
+
+
+def _json_resource(uri: str, payload: Any, metric: str) -> tuple[dict[str, Any], str]:
+    return _text_resource(uri, json.dumps(jsonable_encoder(payload), ensure_ascii=False), metric)
+
+
+async def _read_bible_resource(
+    container: Any, scope: Any, ws: str, prj: str, uri: str, qs: dict[str, list[str]]
+) -> tuple[dict[str, Any], str]:
+    raw_pov = qs.get("as_known_by")
+    as_known_by = raw_pov[0] if raw_pov else None
+    entities = await container.canon_repository.list_entities(
+        workspace_id=ws, project_id=prj, limit=500
+    )
+    if not as_known_by:
+        payload: dict[str, Any] = {
+            "story": prj,
+            "entries": [
+                {
+                    "id": e.id,
+                    "type": e.type,
+                    "name": e.name,
+                    "aliases": list(e.aliases),
+                    "attributes": dict(e.attributes),
+                }
+                for e in entities
+                if e.lifecycle.value == "active"
+            ],
+        }
+        return _json_resource(uri, payload, "resource:bible")
+
+    # POV-safe filtered bible: strip secret attributes, aliases, unknown secrets, and unmet entries!
+    knowledge = await container.knowledge_service.character(scope, ws, prj, as_known_by)
+    visible_ids: set[str] = {as_known_by}
+    known_facts: list[dict[str, Any]] = []
+    for fact, how in knowledge.knows:
+        prop = fact.proposition
+        visible_ids.add(prop.subject_id)
+        target_eid = entity_ref_id(prop.object)
+        if target_eid:
+            visible_ids.add(target_eid)
+        known_facts.append(
+            {
+                "id": fact.id,
+                "subject_id": prop.subject_id,
+                "predicate": prop.predicate,
+                "object": prop.object.model_dump(mode="json"),
+                "known_because": how,
+            }
+        )
+    believed_records = [belief for belief, _ in knowledge.wrong] + list(knowledge.unconfirmed)
+    beliefs: list[dict[str, Any]] = []
+    for belief in believed_records:
+        prop = belief.proposition
+        visible_ids.add(prop.subject_id)
+        target_eid = entity_ref_id(prop.object)
+        if target_eid:
+            visible_ids.add(target_eid)
+        beliefs.append(
+            {
+                "id": belief.id,
+                "subject_id": prop.subject_id,
+                "predicate": prop.predicate,
+                "object": prop.object.model_dump(mode="json"),
+                "confidence": belief.confidence,
+            }
+        )
+    payload = {
+        "story": prj,
+        "as_known_by": as_known_by,
+        "entries": [
+            {"id": e.id, "type": e.type, "name": e.name}
+            for e in entities
+            if e.lifecycle.value == "active" and e.id in visible_ids
+        ],
+        "known_facts": known_facts,
+        "beliefs": beliefs,
+    }
+    return _json_resource(uri, payload, "resource:bible")
+
+
+async def _read_plan_resource(
+    container: Any, scope: Any, ws: str, prj: str, uri: str, _qs: dict[str, list[str]]
+) -> tuple[dict[str, Any], str]:
+    reading = await container.plan_service.outline(scope, ws, prj)
+    payload = {
+        "story": prj,
+        "items": [
+            {
+                "id": it.id,
+                "kind": it.kind.value,
+                "title": it.title,
+                "summary": it.summary,
+                "parent_id": it.parent_id,
+                "position": it.position,
+            }
+            for it in reading.items
+        ],
+    }
+    return _json_resource(uri, payload, "resource:plan")
+
+
+async def _read_manuscript_resource(
+    container: Any, scope: Any, ws: str, prj: str, uri: str, _qs: dict[str, list[str]]
+) -> tuple[dict[str, Any], str]:
+    data, _media_type, _filename = await container.manuscript_service.export(
+        scope,
+        ws,
+        prj,
+        export_format="markdown",
+        grouping="beats_as_chapters",
+        tk_mode="keep",
+    )
+    return _text_resource(
+        uri,
+        data.decode("utf-8", errors="replace"),
+        "resource:manuscript",
+        mime_type="text/markdown",
+    )
+
+
+async def _read_revision_inbox_resource(
+    container: Any, scope: Any, ws: str, prj: str, uri: str, _qs: dict[str, list[str]]
+) -> tuple[dict[str, Any], str]:
+    data = await container.revision_inbox_service.inbox(scope, ws, prj)
+    payload = {
+        "story": prj,
+        "counts": {
+            "tk_markers": data.tk_count,
+            "ripple_notes": data.open_ripple_count,
+            "open_comments": data.open_comment_count,
+            "resolved": data.resolved_count,
+        },
+        "tk_markers": [asdict(m) for m in data.tk_markers[:50]],
+        "ripple_notes": [asdict(r) for r in data.ripple_notes[:50]],
+        "open_comments": [asdict(c) for c in data.comments[:50]],
+    }
+    return _json_resource(uri, payload, "resource:revision-inbox")
+
+
+_STORY_RESOURCE_READERS: dict[str, Any] = {
+    "bible": _read_bible_resource,
+    "plan": _read_plan_resource,
+    "manuscript": _read_manuscript_resource,
+    "revision-inbox": _read_revision_inbox_resource,
+}
 
 
 async def read_resource(
@@ -213,169 +370,14 @@ async def read_resource(
 
     if not parts:
         stories = await _accessible_stories(container, caller)
-        content = mcp_types.TextResourceContents(
-            uri=uri,  # type: ignore[arg-type]
-            mime_type="application/json",
-            text=json.dumps({"stories": stories}, ensure_ascii=False),
-        )
-        return (
-            {"contents": [content.model_dump(mode="json", by_alias=True, exclude_none=True)]},
-            "resource:stories",
-        )
+        return _json_resource(uri, {"stories": stories}, "resource:stories")
 
     story_id = parts[0]
     scope, ws, prj = await _authorize_story(container, caller, story_id)
     tail = parts[1:]
 
-    if tail == ["bible"]:
-        raw_pov = qs.get("as_known_by")
-        as_known_by = raw_pov[0] if raw_pov else None
-        entities = await container.canon_repository.list_entities(
-            workspace_id=ws, project_id=prj, limit=500
-        )
-        if as_known_by:
-            # POV-safe filtered bible: strip secret attributes, aliases, unknown secrets, and unmet entries!
-            knowledge = await container.knowledge_service.character(scope, ws, prj, as_known_by)
-            visible_ids: set[str] = {as_known_by}
-            known_facts: list[dict[str, Any]] = []
-            for fact, how in knowledge.knows:
-                prop = fact.proposition
-                visible_ids.add(prop.subject_id)
-                target_eid = getattr(prop.object, "entity_id", None)
-                if target_eid:
-                    visible_ids.add(target_eid)
-                known_facts.append(
-                    {
-                        "id": fact.id,
-                        "subject_id": prop.subject_id,
-                        "predicate": prop.predicate,
-                        "object": prop.object.model_dump(mode="json"),
-                        "known_because": how,
-                    }
-                )
-            believed_records = [belief for belief, _ in knowledge.wrong] + list(
-                knowledge.unconfirmed
-            )
-            beliefs: list[dict[str, Any]] = []
-            for belief in believed_records:
-                prop = belief.proposition
-                visible_ids.add(prop.subject_id)
-                target_eid = getattr(prop.object, "entity_id", None)
-                if target_eid:
-                    visible_ids.add(target_eid)
-                beliefs.append(
-                    {
-                        "id": belief.id,
-                        "subject_id": prop.subject_id,
-                        "predicate": prop.predicate,
-                        "object": prop.object.model_dump(mode="json"),
-                        "confidence": belief.confidence,
-                    }
-                )
-            payload: dict[str, Any] = {
-                "story": prj,
-                "as_known_by": as_known_by,
-                "entries": [
-                    {"id": e.id, "type": e.type, "name": e.name}
-                    for e in entities
-                    if e.lifecycle.value == "active" and e.id in visible_ids
-                ],
-                "known_facts": known_facts,
-                "beliefs": beliefs,
-            }
-        else:
-            payload = {
-                "story": prj,
-                "entries": [
-                    {
-                        "id": e.id,
-                        "type": e.type,
-                        "name": e.name,
-                        "aliases": list(e.aliases),
-                        "attributes": dict(e.attributes),
-                    }
-                    for e in entities
-                    if e.lifecycle.value == "active"
-                ],
-            }
-        content = mcp_types.TextResourceContents(
-            uri=uri,  # type: ignore[arg-type]
-            mime_type="application/json",
-            text=json.dumps(jsonable_encoder(payload), ensure_ascii=False),
-        )
-        return (
-            {"contents": [content.model_dump(mode="json", by_alias=True, exclude_none=True)]},
-            "resource:bible",
-        )
-
-    if tail == ["plan"]:
-        reading = await container.plan_service.outline(scope, ws, prj)
-        payload = {
-            "story": prj,
-            "items": [
-                {
-                    "id": it.id,
-                    "kind": it.kind.value,
-                    "title": it.title,
-                    "summary": it.summary,
-                    "parent_id": it.parent_id,
-                    "position": it.position,
-                }
-                for it in reading.items
-            ],
-        }
-        content = mcp_types.TextResourceContents(
-            uri=uri,  # type: ignore[arg-type]
-            mime_type="application/json",
-            text=json.dumps(jsonable_encoder(payload), ensure_ascii=False),
-        )
-        return (
-            {"contents": [content.model_dump(mode="json", by_alias=True, exclude_none=True)]},
-            "resource:plan",
-        )
-
-    if tail == ["manuscript"]:
-        data, _media_type, _filename = await container.manuscript_service.export(
-            scope,
-            ws,
-            prj,
-            export_format="markdown",
-            grouping="beats_as_chapters",
-            tk_mode="keep",
-        )
-        content = mcp_types.TextResourceContents(
-            uri=uri,  # type: ignore[arg-type]
-            mime_type="text/markdown",
-            text=data.decode("utf-8", errors="replace"),
-        )
-        return (
-            {"contents": [content.model_dump(mode="json", by_alias=True, exclude_none=True)]},
-            "resource:manuscript",
-        )
-
-    if tail == ["revision-inbox"]:
-        data = await container.revision_inbox_service.inbox(scope, ws, prj)
-        payload = {
-            "story": prj,
-            "counts": {
-                "tk_markers": data.tk_count,
-                "ripple_notes": data.open_ripple_count,
-                "open_comments": data.open_comment_count,
-                "resolved": data.resolved_count,
-            },
-            "tk_markers": [asdict(m) for m in data.tk_markers[:50]],
-            "ripple_notes": [asdict(r) for r in data.ripple_notes[:50]],
-            "open_comments": [asdict(c) for c in data.comments[:50]],
-        }
-        content = mcp_types.TextResourceContents(
-            uri=uri,  # type: ignore[arg-type]
-            mime_type="application/json",
-            text=json.dumps(jsonable_encoder(payload), ensure_ascii=False),
-        )
-        return (
-            {"contents": [content.model_dump(mode="json", by_alias=True, exclude_none=True)]},
-            "resource:revision-inbox",
-        )
+    if len(tail) == 1 and tail[0] in _STORY_RESOURCE_READERS:
+        return await _STORY_RESOURCE_READERS[tail[0]](container, scope, ws, prj, uri, qs)
 
     if len(tail) == 2 and tail[0] == "dossiers":
         dossier = await container.world_research_service.get_dossier(scope, ws, prj, tail[1])
@@ -388,15 +390,7 @@ async def read_resource(
             "status": dossier.status.value,
             "content": dossier.content.model_dump(mode="json"),
         }
-        content = mcp_types.TextResourceContents(
-            uri=uri,  # type: ignore[arg-type]
-            mime_type="application/json",
-            text=json.dumps(jsonable_encoder(payload), ensure_ascii=False),
-        )
-        return (
-            {"contents": [content.model_dump(mode="json", by_alias=True, exclude_none=True)]},
-            "resource:dossier",
-        )
+        return _json_resource(uri, payload, "resource:dossier")
 
     raise NotFoundError("Unknown resource URI.")
 

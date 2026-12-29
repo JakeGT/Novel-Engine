@@ -364,17 +364,6 @@ class InMemoryGraphRepository:
         ]
         return True
 
-    def delete_edge(self, edge_id: str, *, workspace_id: str, project_id: str) -> None:
-        self.edges = [
-            edge
-            for edge in self.edges
-            if not (
-                getattr(edge, "id", None) == edge_id
-                and edge.workspace_id == workspace_id
-                and edge.project_id == project_id
-            )
-        ]
-
     def close(self) -> None:
         self.close_calls += 1
         return None
@@ -5352,6 +5341,12 @@ class InMemoryPassageStore:
 
     async def for_source(self, *, workspace_id, project_id, source_id) -> list[Any]:
         return list(self.passages.get((workspace_id, project_id, source_id), []))
+
+    async def for_sources(self, *, workspace_id, project_id, source_ids) -> dict[str, list[Any]]:
+        return {
+            source_id: list(self.passages.get((workspace_id, project_id, source_id), []))
+            for source_id in dict.fromkeys(source_ids)
+        }
 
     async def mentioning(self, *, workspace_id, project_id, entity_ids, limit=200) -> list[Any]:
         wanted = set(entity_ids)

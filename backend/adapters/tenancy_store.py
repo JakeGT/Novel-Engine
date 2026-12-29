@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.adapters.system import uuid7
-from backend.core.database import Base, session_scope
+from backend.core.database import Base, affected_rows, session_scope
 from backend.domain.identity import Role, utcnow
 from backend.domain.tenancy import (
     AuditEvent,
@@ -210,7 +210,7 @@ class PostgresTenancyStore:
             result = await session.execute(
                 delete(WorkspaceRow).where(WorkspaceRow.id == workspace_id)
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def delete_project(self, workspace_id: str, project_id: str) -> bool:
         async with session_scope(self._session_factory) as session:
@@ -219,7 +219,7 @@ class PostgresTenancyStore:
                     ProjectRow.id == project_id, ProjectRow.workspace_id == workspace_id
                 )
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def list_workspaces_for_user(self, user_id: str) -> list[Workspace]:
         async with session_scope(self._session_factory) as session:

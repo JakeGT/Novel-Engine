@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.context_parts import DEFAULT_CHOICE, ContextChoice
 from backend.domain.media_observations import MediaObservation, Region
 
@@ -160,7 +160,7 @@ class PostgresObservationStore:
                 ),
                 {"w": workspace_id, "p": project_id, "a": asset_id},
             )
-        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+        return affected_rows(result)
 
     async def all(self, *, workspace_id: str, project_id: str) -> list[MediaObservation]:
         async with session_scope(self._session_factory) as db:

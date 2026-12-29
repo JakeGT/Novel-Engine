@@ -81,7 +81,7 @@ async def read_snapshot(
     )
     items = await reader.list_plan_items(
         workspace_id=workspace_id, project_id=project_id, limit=MAX_PLAN_ITEMS
-    )  # type: ignore[call-arg, unused-ignore]
+    )
     return Snapshot(
         entities={entity.id: entity for entity in entities},
         facts=list(facts),
@@ -156,7 +156,7 @@ class ViewState:
     trusted: bool
     verified_at: Any = None
     verified_version: int | None = None
-    outcome: str | None = None
+    outcome: Literal["matched", "differed"] | None = None
     differences: int | None = None
     # When it was last built (QRY-001's screen); None before it ever was.
     built_at: Any = None
@@ -268,11 +268,11 @@ class ReadModelConsumer:
         """Build one line's views at its head. False when a commit landed while reading
         (the next round builds the newer state)."""
         with working_in(None if is_root else branch_id):
-            before = await self._reader.get_head(  # type: ignore[attr-defined]
+            before = await self._reader.get_head(
                 workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
             )
             snapshot = await read_snapshot(self._reader, workspace_id, project_id)
-            after = await self._reader.get_head(  # type: ignore[attr-defined]
+            after = await self._reader.get_head(
                 workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
             )
         if before != after:
@@ -328,7 +328,7 @@ class ReadModelService:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
-        head = await self._reader.get_head(  # type: ignore[attr-defined]
+        head = await self._reader.get_head(
             workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
         )
         return branch.id, int(head)
@@ -561,7 +561,7 @@ class ReadModelService:
             return None
         items = await self._reader.list_plan_items(
             workspace_id=workspace_id, project_id=project_id, limit=MAX_PLAN_ITEMS
-        )  # type: ignore[call-arg, unused-ignore]
+        )
         scenes = reading_order(items)
         steps_rows = sorted(stored.rows, key=lambda row: float(row["number"]))
         if [row["scene_id"] for row in steps_rows] != [scene.id for scene in scenes]:

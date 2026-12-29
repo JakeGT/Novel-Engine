@@ -557,7 +557,7 @@ export function AccessKeys({
 
       <h3 className="key-list-heading">Your keys{hosted ? ' and others’ you manage' : ''}</h3>
       {keys.isPending && <Loading>Loading…</Loading>}
-      <ErrorNotice error={keys.error} prefix="Could not load access keys" />
+      <ErrorNotice error={keys.error ?? projects.error} prefix="Could not load access keys" />
       {keys.isSuccess && keys.data.length === 0 && <p className="muted">No keys yet.</p>}
       <ul className="rows">
         {(keys.data ?? []).map((key) => {

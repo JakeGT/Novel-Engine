@@ -36,7 +36,7 @@ router = APIRouter(prefix="/projects/{project_id}/world-research", tags=["world-
 
 
 def _service(container: Container = Depends(get_container)) -> WorldResearchService:
-    return container.world_research_service  # type: ignore[no-any-return]
+    return container.world_research_service
 
 
 # ------------------------------------------------------------------ DTOs

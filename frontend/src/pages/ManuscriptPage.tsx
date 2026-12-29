@@ -74,7 +74,7 @@ const ManuscriptChapters = memo(function ManuscriptChapters({
             className="manuscript-chapter"
           >
             {showPart && (
-              <p className="eyebrow" style={{ textAlign: 'center' }}>
+              <p className="eyebrow text-center">
                 {ch.part_title}
               </p>
             )}
@@ -118,8 +118,7 @@ const ManuscriptChapters = memo(function ManuscriptChapters({
 
                 {noteSceneId === sc.plan_id && canWrite && (
                   <div
-                    className="card quiet stack tight no-print"
-                    style={{ marginBottom: '1rem' }}
+                    className="card quiet stack tight no-print mb-md"
                   >
                     <div className="actions" role="group" aria-label="Note type">
                       <Button

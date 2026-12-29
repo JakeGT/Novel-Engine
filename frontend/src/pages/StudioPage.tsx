@@ -502,7 +502,10 @@ function StudioScene({ planId }: { planId: string }) {
             </Button>
           </div>
         )}
-        {citeReady && !citeClosed && (
+        {needsOlder && older.error && !citeClosed && (
+          <ErrorNotice error={older.error} prefix="Could not open the earlier version of this scene" />
+        )}
+        {citeReady && !older.error && !citeClosed && (
           <div className="notice plain small" role="status">
             <p>
               {cited

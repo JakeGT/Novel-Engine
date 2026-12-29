@@ -403,7 +403,7 @@ function MomentView({ moment }: { moment: Moment }) {
           ))}
         </ul>
       )}
-      <h3 className="label" style={{ marginTop: '0.9rem' }}>
+      <h3 className="label mt-md">
         True at {moment.unit} {moment.at}
       </h3>
       <ul className="rows">

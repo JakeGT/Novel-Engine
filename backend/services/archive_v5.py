@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -144,7 +144,7 @@ async def export_v5_sections(
     character_voice_store: Any = None,
     world_research_store: Any = None,
     adapters: list[LoraAdapter] | None = None,
-    omitted_loras: list[str] = (),  # type: ignore[assignment]
+    omitted_loras: Sequence[str] = (),
     max_entries: int = 50_000,
 ) -> dict[str, Any]:
     """Serialize non-empty v5/v6 sections before archive checksum calculation."""

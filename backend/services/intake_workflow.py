@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -264,14 +264,12 @@ class ReadReference(BaseModel):
     ref: str = Field(description="The id of the existing entry it means")
 
 
-class PassageDraft(BaseModel):
-    """Structured model output for one passage. Untrusted until every quote is found."""
+class _PassageDraftBase(BaseModel):
+    """Shared structured fields extracted from one passage."""
 
     entities: list[ReadEntity] = Field(default_factory=list)
-    facts: list[ReadFact] = Field(default_factory=list)
     beliefs: list[ReadBelief] = Field(default_factory=list)
     references: list[ReadReference] = Field(default_factory=list)
-    events: list[ReadEvent] = Field(default_factory=list)
     thread_steps: list[ReadThreadStep] = Field(default_factory=list)
     state_changes: list[ReadStateChange] = Field(default_factory=list)
     new_threads: list[ReadNewThread] = Field(default_factory=list)
@@ -279,12 +277,19 @@ class PassageDraft(BaseModel):
     suggested_fact_kinds: list[SuggestedFactKind] = Field(default_factory=list)
 
 
-class SceneDraft(PassageDraft):
+class PassageDraft(_PassageDraftBase):
+    """Structured model output for one passage. Untrusted until every quote is found."""
+
+    facts: list[ReadFact] = Field(default_factory=list)
+    events: list[ReadEvent] = Field(default_factory=list)
+
+
+class SceneDraft(_PassageDraftBase):
     """A passage of a scene set at a known time: each fact and event also says if it
     happens there."""
 
-    facts: list[SceneFact] = Field(default_factory=list)  # type: ignore[assignment]
-    events: list[SceneEvent] = Field(default_factory=list)  # type: ignore[assignment]
+    facts: list[SceneFact] = Field(default_factory=list)
+    events: list[SceneEvent] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -499,7 +504,7 @@ class IntakeWorkflow(PlanWorkflow):
         about, listed = _context(entities, within, index, listing=listing)
 
         timed_scene = starts is not None
-        draft: PassageDraft = await self._generate(
+        draft: PassageDraft | SceneDraft = await self._generate(
             messages=(read_scene_messages if timed_scene else read_passage_messages)(
                 about,
                 passage,
@@ -989,7 +994,7 @@ class IntakeWorkflow(PlanWorkflow):
         events = await self._events(workspace_id, project_id)
         threads: list[PlanItem] = []
         if scene is not None:
-            items = await self._reader.list_plan_items(  # type: ignore[attr-defined]
+            items = await self._reader.list_plan_items(
                 workspace_id=workspace_id, project_id=project_id
             )
             threads = [item for item in items if item.is_active and item.kind is PlanKind.THREAD]
@@ -1014,12 +1019,12 @@ class IntakeWorkflow(PlanWorkflow):
         """A scene of the plan a pasted text is the prose of (EXT-001): reading the text
         then proposes the steps of the plan's threads it shows, as a scene's reading
         does. The text keeps no link to it; the author names the scene each time."""
-        item = await self._reader.get_plan_item(  # type: ignore[attr-defined]
+        item = await self._reader.get_plan_item(
             workspace_id=workspace_id, project_id=project_id, plan_id=scene_id
         )
         if item is None or not item.is_active or item.kind is not PlanKind.SCENE:
             raise NotFoundError("That scene of the plan was not found.")
-        return item  # type: ignore[no-any-return]
+        return item
 
     @staticmethod
     def _pointed(
@@ -1289,7 +1294,7 @@ def _new_threads(
 
 
 def _read_events(
-    items: list[ReadEvent],
+    items: Sequence[ReadEvent],
     *,
     content: str,
     bounds: tuple[int, int],

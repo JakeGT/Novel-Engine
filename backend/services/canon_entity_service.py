@@ -8,6 +8,12 @@ identical ids/names in different projects never collide.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.services.tenancy_service import TenancyService
+
+
 from backend.adapters.system import uuid7
 from backend.domain.canon.entities import CanonEntity
 from backend.domain.canon.ids import format_canon_id
@@ -34,7 +40,7 @@ class CanonEntityService:
         mutation: MutationService,
         reader: CanonRepositoryPort,
         schema_store: SchemaVersionStorePort | None = None,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
     ) -> None:
         self._mutation = mutation
@@ -48,7 +54,7 @@ class CanonEntityService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     async def _published_schema_id(self, workspace_id: str, project_id: str) -> str | None:
         if self._schema_store is None:

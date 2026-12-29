@@ -25,7 +25,7 @@ router = APIRouter(prefix="/projects/{project_id}/plan", tags=["plan-help"])
 
 
 def get_planning_help(container: Container = Depends(get_container)) -> PlanningHelpService:
-    return container.planning_help  # type: ignore[no-any-return]
+    return container.planning_help
 
 
 class HelpEstimateModel(BaseModel):

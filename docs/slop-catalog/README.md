@@ -49,7 +49,34 @@ When auditing or cleaning code against this catalog, execute in strict order fro
 Run the repository's deterministic slop scanner alongside standard quality gates:
 
 ```bash
-uv run python -m scripts.ci.slop_scan
+make slop-scan                                  # hard CI gates (part of make check)
+uv run --locked python -m scripts.ci.slop_scan --audit  # hard + advisory report
 ```
 
 Standard static checks (`make check`, `make frontend-lint`, `make frontend-typecheck`) catch syntax, formatting, and declared type errors; `scripts/ci/slop_scan.py` complements them with AST and pattern checks for valid, lint-clean code that still exhibits AI slop patterns.
+
+### CI-Enforced Hard Rules (`make slop-scan`)
+
+| Rule ID | Scope | Enforced invariant |
+| --- | --- | --- |
+| `SLOP-001` | Python | No bare `except:` clauses |
+| `SLOP-002` | Python | No silent `except Exception: pass` error swallowing |
+| `SLOP-005` | Python | No redundant try/except handlers that only rethrow |
+| `SLOP-010` | TS/TSX | No `as any` assertions in production frontend code |
+| `SLOP-011` | Python & TS/TSX | No bare `# type: ignore`, bare `# noqa`, `@ts-ignore`, or `@ts-nocheck` |
+| `SLOP-025` | Python | No unreachable statements (including nested blocks) or constant `if True:`/`if False:` |
+| `SLOP-026` | Python & TS/TSX | No `print()` in non-CLI Python or `console.log`/`console.debug` in production TS/TSX |
+| `SLOP-045` | Python | No mutable default arguments (`[]`, `{}`, `set()`) |
+| `SLOP-046` | Python | No C-style `for i in range(len(...))` loops |
+| `SLOP-047` | Python | No chained `dict.get(..., {}).get(...)` schema-gap masking |
+| `SLOP-048` | Python | No blocking `time.sleep`, `socket.getaddrinfo`, `requests.*`, `httpx.*`, `urllib.request.urlopen`, or `subprocess.*` directly inside `async def` |
+| `SLOP-052` | Python | No naive `datetime.utcnow()`, `datetime.now()`, or `datetime.today()` |
+| `SLOP-060` | TS/TSX | No direct `fetch()` / `window.fetch()` outside `frontend/src/api/client.ts` and `frontend/src/lib/reauth.ts` |
+| `SLOP-062` | TS/TSX | No static inline `style={{...}}` literals (dynamic computed values like progress widths remain allowed) |
+| `SLOP-063` | CSS & TS/TSX | No undefined `var(--token)` references without a fallback |
+| `SLOP-069` | Python & TS/TSX | No conversational/changelog meta-comments |
+| `SLOP-075` | Python & TS/TSX | No `eval`, `exec`, `pickle.load(s)`, `os.system`/`os.popen`, `dangerouslySetInnerHTML`, `new Function`, or `.innerHTML =` |
+| `SLOP-078` | TS/TSX | No hardcoded `confirmed_tokens: <N>` bypassing spend confirmation |
+| `SLOP-080` | Python tests | No tautological assertions (`assert True`, `assert not False`, `assert x == x`, `assert x is x`, `assert 1 == 1`) |
+| `SLOP-081` | Python tests | Every `test_*` function must assert or verify an exception (directly or via an asserting helper) |
+| `SLOP-083` | Python tests | No `time.sleep()` directly inside `test_*` functions |

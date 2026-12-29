@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import logging
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import PlainTextResponse
 
 from backend.api.dependencies import get_container
 from backend.container import Container
+from backend.core.logging import log_event
 from backend.core.metrics import metrics
 from backend.core.observability import client_config, release_name, sentry_enabled
 
 router = APIRouter(tags=["health"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/health/metrics", include_in_schema=False)
@@ -43,6 +46,16 @@ STALE_QUEUE_SECONDS = 300
 OPTIONAL_CHECK_SECONDS = 3.0
 
 
+def _log_check_failure(check: str, error: Exception) -> None:
+    log_event(
+        logger,
+        "health.check_failed",
+        level=logging.WARNING,
+        check=check,
+        error_type=type(error).__name__,
+    )
+
+
 async def _job_worker(
     container: Container,
 ) -> tuple[bool, str | None, dict[str, object], str | None]:
@@ -65,7 +78,8 @@ async def _job_worker(
             waiting, oldest = await asyncio.wait_for(
                 container.jobs.waiting(), timeout=OPTIONAL_CHECK_SECONDS
             )
-        except Exception:  # noqa: BLE001 - reported in plain words, never the error text
+        except Exception as error:  # noqa: BLE001 - reported in plain words, never the error text
+            _log_check_failure("job_worker", error)
             problems.append("The list of waiting background work could not be read.")
             brief.append(problems[-1])
         else:
@@ -96,7 +110,8 @@ async def _vector_store(container: Container) -> tuple[bool, str | None]:
         healthy = await asyncio.wait_for(
             asyncio.to_thread(container.vectors.health), timeout=OPTIONAL_CHECK_SECONDS
         )
-    except Exception:  # noqa: BLE001 - a slow or failing store is simply down
+    except Exception as error:  # noqa: BLE001 - a slow or failing store is simply down
+        _log_check_failure("vector_store", error)
         healthy = False
     if not healthy:
         index = getattr(container.vectors, "index", None)
@@ -104,7 +119,8 @@ async def _vector_store(container: Container) -> tuple[bool, str | None]:
         if index is not None and hasattr(index, "ping"):
             try:
                 reachable = bool(await asyncio.to_thread(index.ping))
-            except Exception:  # noqa: BLE001 - unreachable is simply down
+            except Exception as error:  # noqa: BLE001 - unreachable is simply down
+                _log_check_failure("vector_index_ping", error)
                 reachable = False
         if reachable:
             return False, (
@@ -133,9 +149,11 @@ async def _search_index(
             status = await asyncio.wait_for(
                 service.status(with_lag=False), timeout=OPTIONAL_CHECK_SECONDS
             )
-        except Exception:  # noqa: BLE001 - a slow or failing store is simply down
+        except Exception as error:  # noqa: BLE001 - a slow or failing store is simply down
+            _log_check_failure("search_index", error)
             return False, "The search index could not be read.", {}
-    except Exception:  # noqa: BLE001 - a slow or failing store is simply down
+    except Exception as error:  # noqa: BLE001 - a slow or failing store is simply down
+        _log_check_failure("search_index", error)
         return False, "The search index could not be read.", {}
     active = status.active or {}
     building = status.building or {}
@@ -172,7 +190,8 @@ async def _passage_index(
         return None
     try:
         lag = await asyncio.wait_for(index.lag(), timeout=OPTIONAL_CHECK_SECONDS)
-    except Exception:  # noqa: BLE001 - reported in plain words, never the error text
+    except Exception as error:  # noqa: BLE001 - reported in plain words, never the error text
+        _log_check_failure("passage_index", error)
         return False, "How far reading in your writing has got could not be read.", {}
     if lag is None:
         return None
@@ -206,7 +225,8 @@ async def _picture_processing(
         return None
     try:
         lag = await asyncio.wait_for(media.processing_lag(), timeout=OPTIONAL_CHECK_SECONDS)
-    except Exception:  # noqa: BLE001 - reported in plain words, never the error text
+    except Exception as error:  # noqa: BLE001 - reported in plain words, never the error text
+        _log_check_failure("picture_processing", error)
         return False, "How far picture preparation has got could not be read.", {}
     if lag is None:
         return None
@@ -284,20 +304,30 @@ async def readiness(
             ok = ok and check_ok
 
     try:
-        migration = container.neo4j_migrations.status()
+        migration = await asyncio.wait_for(
+            asyncio.to_thread(container.neo4j_migrations.status),
+            timeout=OPTIONAL_CHECK_SECONDS,
+        )
         record("neo4j_migrations", migration.current, migration.detail or None)
     except Exception as error:
+        _log_check_failure("neo4j_migrations", error)
         record("neo4j_migrations", False, f"migration check failed: {type(error).__name__}")
 
     try:
-        record("neo4j", container.graph.ping())
+        neo4j_ok = await asyncio.wait_for(
+            asyncio.to_thread(container.graph.ping),
+            timeout=OPTIONAL_CHECK_SECONDS,
+        )
+        record("neo4j", neo4j_ok)
     except Exception as error:
+        _log_check_failure("neo4j", error)
         record("neo4j", False, f"connectivity check failed: {type(error).__name__}")
 
     if container.database is not None:
         try:
             record("postgres", await container.database.ready())
         except Exception as error:
+            _log_check_failure("postgres", error)
             record("postgres", False, f"readiness check failed: {type(error).__name__}")
 
         try:
@@ -308,6 +338,7 @@ async def readiness(
                 database_migration.detail or None,
             )
         except Exception as error:
+            _log_check_failure("postgres_migrations", error)
             record(
                 "postgres_migrations",
                 False,

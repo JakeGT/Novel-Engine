@@ -124,7 +124,7 @@ function AssetDetail({ asset, picture }: { asset: Asset; picture: LibraryPicture
     entries.names.get(id) ?? sceneNames.get(id) ?? (type === 'plan_item' ? 'A scene no longer in the plan' : 'An entry')
 
   return (
-    <div className="stack" style={{ padding: '0 1.25rem 1.25rem' }}>
+    <div className="stack media-detail-body">
       <ErrorNotice error={versions.error ?? lifecycle.error ?? links.error} />
       {picture && (
         <div className="media-picture">
@@ -150,7 +150,7 @@ function AssetDetail({ asset, picture }: { asset: Asset; picture: LibraryPicture
       )}
       <div>
         <h2>Versions</h2>
-        <ul className="rows" style={{ marginTop: '0.5rem' }}>
+        <ul className="rows mt-sm">
           {(versions.data?.items ?? []).map((version) => (
             <li className="row" key={version.id}>
               <span className="grow">
@@ -187,8 +187,8 @@ function AssetDetail({ asset, picture }: { asset: Asset; picture: LibraryPicture
       <details className="more">
         <summary>Activity</summary>
         <ol className="timeline">
-          {(lifecycle.data?.items ?? []).map((event, index) => (
-            <li key={index}>
+          {(lifecycle.data?.items ?? []).map((event) => (
+            <li key={`${event.created_at}:${event.action}:${event.canon_revision ?? ''}`}>
               {words(event.action)}
               <div className="when" title={fullDate(event.created_at)}>
                 {event.actor_user_id ? `${actorLabel(event.actor_user_id, userId)} · ` : ''}
@@ -561,17 +561,7 @@ export function MediaPage() {
               <li key={asset.id} id={asset.id} className="card flush">
                 <button
                   type="button"
-                  className="row"
-                  style={{
-                    width: '100%',
-                    padding: '0.9rem 1.25rem',
-                    border: 0,
-                    background: 'transparent',
-                    color: 'inherit',
-                    font: 'inherit',
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                  }}
+                  className="row row-button"
                   aria-expanded={open}
                   onClick={() => setOpenId(open ? null : asset.id)}
                 >

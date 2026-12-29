@@ -3890,6 +3890,7 @@
         "type": "object"
       },
       "BootstrapLoraRequest": {
+        "additionalProperties": false,
         "properties": {
           "count": {
             "default": 2,
@@ -3904,6 +3905,7 @@
           },
           "extra_prompt": {
             "default": "",
+            "maxLength": 2000,
             "title": "Extra Prompt",
             "type": "string"
           }
@@ -4208,9 +4210,11 @@
         "type": "object"
       },
       "CaptionDatasetRequest": {
+        "additionalProperties": false,
         "properties": {
           "notes": {
             "default": "",
+            "maxLength": 2000,
             "title": "Notes",
             "type": "string"
           },
@@ -7797,6 +7801,7 @@
         "type": "object"
       },
       "CreateLoraDatasetRequest": {
+        "additionalProperties": false,
         "properties": {
           "entity_id": {
             "anyOf": [
@@ -26462,6 +26467,7 @@
         "type": "object"
       },
       "TrainLoraRequest": {
+        "additionalProperties": false,
         "properties": {
           "base_checkpoint": {
             "anyOf": [
@@ -26487,6 +26493,7 @@
           },
           "idempotency_key": {
             "default": "",
+            "maxLength": 200,
             "title": "Idempotency Key",
             "type": "string"
           },
@@ -27109,6 +27116,7 @@
         "type": "object"
       },
       "UpdateLoraDatasetRequest": {
+        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {

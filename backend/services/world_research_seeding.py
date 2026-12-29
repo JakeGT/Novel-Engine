@@ -404,9 +404,11 @@ async def seed_dossier_to_review(
                             HowLong(travel=merged_travel, lasting=list(table.lasting)),
                             ver,
                         )
-            except Exception:
-                logger.debug(
-                    "world_research: deferred HowLong sync until canon approval", exc_info=True
+            except Exception as error:  # noqa: BLE001 - deferred until canon approval
+                logger.warning(
+                    "world_research: deferred HowLong sync until canon approval (%s)",
+                    type(error).__name__,
+                    exc_info=True,
                 )
 
     seeded = replace(

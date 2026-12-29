@@ -10,6 +10,8 @@ import {
   type WorldBuilderValues,
 } from '../components/world-research/WorldBuilderForm'
 import { newRequestKey } from '../lib/studio'
+import { THEME_LABELS } from '../lib/visuals'
+import { words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 type Schemas = components['schemas']
@@ -222,15 +224,15 @@ export function WorldResearchPage() {
       {visualBanner && (
         <div className="panel stack tight" role="status">
           <p>
-            <strong>Visual cues applied</strong> ({visualBanner.theme_id}).
+            <strong>Visual cues applied</strong> ({THEME_LABELS[visualBanner.theme_id] ?? words(visualBanner.theme_id)}).
           </p>
           {visualBanner.negative_guidance && (
             <p className="muted small">Avoid cues: {visualBanner.negative_guidance}</p>
           )}
           {(visualBanner.prompt_seeds ?? []).length > 0 && (
             <ul className="stack tight small">
-              {(visualBanner.prompt_seeds ?? []).map((seed, i) => (
-                <li key={i}>{seed}</li>
+              {(visualBanner.prompt_seeds ?? []).map((seed) => (
+                <li key={seed}>{seed}</li>
               ))}
             </ul>
           )}
@@ -260,7 +262,7 @@ export function WorldResearchPage() {
                     setDraftEdits(null)
                   }}
                 >
-                  {d.anchor_query} ({d.status})
+                  {d.anchor_query} ({words(d.status).toLowerCase()})
                 </Button>
               ))}
             </div>

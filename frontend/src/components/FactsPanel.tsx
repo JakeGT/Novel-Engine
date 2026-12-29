@@ -183,12 +183,12 @@ export function FactsPanel({ entity }: { entity: CanonEntity }) {
       )}
 
       {canWrite && active && predicates.length > 0 && (
-        <form className="stack tight" onSubmit={onSubmit} noValidate aria-label="Add a fact" style={{ marginTop: '1.1rem' }}>
+        <form className="stack tight mt-lg" onSubmit={onSubmit} noValidate aria-label="Add a fact">
           <hr className="divider" />
           <span className="label">Add a fact</span>
           <div className="actions">
             <strong>{entity.name}</strong>
-            <span style={{ flex: '1 1 11rem' }}>
+            <span className="field-grow-sm">
               <select
                 aria-label="How the sentence continues"
                 value={predicateName}
@@ -209,7 +209,7 @@ export function FactsPanel({ entity }: { entity: CanonEntity }) {
               </select>
             </span>
             {predicate && (
-              <span style={{ flex: '1 1 11rem', display: 'flex', gap: '0.5rem' }}>
+              <span className="field-grow-sm row-inline">
                 {/* Locked while a fact is being saved, so the reset afterwards cannot wipe new input. */}
                 <ObjectControl
                   predicate={predicate}

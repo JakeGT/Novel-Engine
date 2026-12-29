@@ -9,6 +9,12 @@ not see everything it needed only ever warns.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.services.tenancy_service import TenancyService
+
+
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -91,11 +97,11 @@ class RuleCheck:
 class RuleService:
     def __init__(
         self,
-        store: object,
+        store: Any,
         *,
         reader: CanonRepositoryPort,
         schema_store: SchemaVersionStorePort | None = None,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
     ) -> None:
         self._store = store
@@ -109,7 +115,7 @@ class RuleService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     async def vocabulary(self, workspace_id: str, project_id: str) -> tuple[set[str], set[str]]:
         predicates = set(CORE_PREDICATES)
@@ -161,12 +167,12 @@ class RuleService:
         return {entry.id: entry.name for entry in world.entries.values()}
 
     async def _rule(self, workspace_id: str, project_id: str, rule_id: str) -> StoryRule:
-        rule = await self._store.get_rule(  # type: ignore[attr-defined]
+        rule = await self._store.get_rule(
             workspace_id=workspace_id, project_id=project_id, rule_id=rule_id
         )
         if rule is None:
             raise NotFoundError("That rule was not found.")
-        return rule  # type: ignore[no-any-return]
+        return rule
 
     def _reading(self, rule: StoryRule, world: World) -> RuleReading:
         return RuleReading(
@@ -183,9 +189,7 @@ class RuleService:
         self, scope: AccessScope, workspace_id: str, project_id: str
     ) -> list[RuleReading]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        rules = await self._store.list_rules(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        rules = await self._store.list_rules(workspace_id=workspace_id, project_id=project_id)
         if not rules:
             return []
         world = await self.world(workspace_id, project_id, [rule.body for rule in rules])
@@ -265,14 +269,12 @@ class RuleService:
     ) -> RuleReading:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         title, sentence = self._text(title, sentence)
-        existing = await self._store.list_rules(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        existing = await self._store.list_rules(workspace_id=workspace_id, project_id=project_id)
         if len(existing) >= MAX_RULES:
             raise ValidationError("This story has as many rules as it can hold.")
         await self._accepted(workspace_id, project_id, body, examples)
         rule_id = format_canon_id("story_invariant", str(uuid7()))
-        await self._store.add_rule(  # type: ignore[attr-defined]
+        await self._store.add_rule(
             workspace_id=workspace_id,
             project_id=project_id,
             rule_id=rule_id,
@@ -318,7 +320,7 @@ class RuleService:
             await self._accepted(workspace_id, project_id, body, examples)
             if body == rule.body and list(examples) == rule.examples:
                 body = None
-        await self._store.change_rule(  # type: ignore[attr-defined]
+        await self._store.change_rule(
             workspace_id=workspace_id,
             project_id=project_id,
             rule_id=rule_id,
@@ -339,7 +341,7 @@ class RuleService:
         self, scope: AccessScope, workspace_id: str, project_id: str, rule_id: str
     ) -> None:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        removed = await self._store.remove_rule(  # type: ignore[attr-defined]
+        removed = await self._store.remove_rule(
             workspace_id=workspace_id, project_id=project_id, rule_id=rule_id
         )
         if not removed:
@@ -414,7 +416,7 @@ class RuleService:
             return []
         rules = [
             rule
-            for rule in await self._store.list_rules(  # type: ignore[attr-defined]
+            for rule in await self._store.list_rules(
                 workspace_id=context.workspace_id, project_id=context.project_id
             )
             if rule.status is RuleStatus.ON

@@ -83,14 +83,14 @@ export function RestoreDialog({
             {operations.length > 0 && (
               <div>
                 <p className="label">What going back would do</p>
-                <ul className="rows" style={{ marginTop: '0.5rem' }}>
+                <ul className="rows mt-sm">
                   {operations.map((operation, index) => (
                     <li className="row" key={index}>
                       {describeOperation(operation, names)}
                     </li>
                   ))}
                 </ul>
-                <details className="more" style={{ marginTop: '0.75rem' }}>
+                <details className="more mt-md">
                   <summary>Show the stored changes</summary>
                   <Json value={proposal.operations} />
                 </details>
@@ -102,8 +102,8 @@ export function RestoreDialog({
                   <strong>These can’t be undone automatically</strong> and would need fixing by hand:
                 </p>
                 <ul>
-                  {manual.map((change, index) => (
-                    <li key={index}>
+                  {manual.map((change) => (
+                    <li key={`${change.revision}:${change.record_id}:${change.operation_type}`}>
                       • Version {change.revision}: {words(change.operation_type).toLowerCase()} —{' '}
                       {change.reason}
                     </li>

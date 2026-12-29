@@ -44,11 +44,11 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["character-voices"])
 
 
 def get_voice_service(container: Container = Depends(get_container)) -> CharacterVoiceService:
-    return container.character_voice_service  # type: ignore[no-any-return]
+    return container.character_voice_service
 
 
 def get_beat_service(container: Container = Depends(get_container)) -> BeatSheetService:
-    return container.beat_sheet_service  # type: ignore[no-any-return]
+    return container.beat_sheet_service
 
 
 # ------------------------------------------------------------ DTOs

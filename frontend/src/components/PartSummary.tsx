@@ -2,20 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { api, type PartSummaries, type PartSummary, type PlanItem } from '../api/client'
 import { pollWhile } from '../lib/polling'
-import { isFinished } from '../lib/studio'
+import { isFinished, SUMMARY_ORIGIN as ORIGIN } from '../lib/studio'
+import { wordCount as words } from '../lib/texts'
 import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 import { Button, ErrorNotice } from './ui'
 
 const JOB_EVERY = 1500
-
-const ORIGIN: Record<string, string> = {
-  author: 'Written by you',
-  model: 'Suggested by the assistant and kept by you',
-  model_corrected: 'Suggested by the assistant and corrected by you',
-}
-
-const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
 
 /**
  * The short summary scenes after a whole beat or arc are given of it (CTX-006). Until the

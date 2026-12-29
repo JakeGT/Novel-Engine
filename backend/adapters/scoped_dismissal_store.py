@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.dismissals import DismissalScope, DismissReason, FindingKind, ScopedDismissal
 
 _SELECT = (
@@ -129,7 +129,7 @@ class PostgresScopedDismissalStore:
                     "gone": item.withdrawn_at,
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def withdraw(
         self, *, workspace_id: str, project_id: str, branch_id: str, dismissal_id: str, at: Any
@@ -143,7 +143,7 @@ class PostgresScopedDismissalStore:
                 ),
                 {"w": workspace_id, "p": project_id, "b": branch_id, "id": dismissal_id, "at": at},
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
 
 __all__ = ["PostgresScopedDismissalStore"]

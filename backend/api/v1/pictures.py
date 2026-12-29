@@ -54,7 +54,7 @@ ROLE_WORDS = {
 
 
 def get_observations(container: Container = Depends(get_container)) -> MediaObservationService:
-    return container.media_observations  # type: ignore[no-any-return]
+    return container.media_observations
 
 
 class PictureVersionModel(BaseModel):

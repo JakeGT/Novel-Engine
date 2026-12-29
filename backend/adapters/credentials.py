@@ -23,7 +23,7 @@ from backend.core.crypto import (
     key_last4,
     rewrap_envelope,
 )
-from backend.core.database import Base, session_scope
+from backend.core.database import Base, affected_rows, session_scope
 from backend.domain.credentials import (
     Credential,
     CredentialNotFound,
@@ -383,7 +383,7 @@ class PostgresCredentialVault:
             result = await session.execute(
                 delete(CredentialRow).where(CredentialRow.workspace_id == workspace_id)
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     # -- Re-locking under a new credential key (OPS-004) ------------------------------
 

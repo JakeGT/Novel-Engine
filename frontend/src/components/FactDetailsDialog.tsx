@@ -122,7 +122,7 @@ export function FactDetailsDialog({
               />
               <span>
                 {item.label}
-                <span className="hint small muted" style={{ display: 'block' }}>
+                <span className="hint small muted block">
                   {item.hint}
                 </span>
               </span>

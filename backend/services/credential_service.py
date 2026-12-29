@@ -25,8 +25,6 @@ from backend.domain.tenancy import Permission
 from backend.ports import CredentialVaultPort
 from backend.services.tenancy_service import TenancyService
 
-SUPPORTED_PROVIDERS = tuple(CredentialProvider)
-
 MAX_MODEL_LENGTH = 200
 # Named here because the service has a method called ``list``.
 ModelNames = list[str]

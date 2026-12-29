@@ -512,7 +512,7 @@ class PlanningHelpService:
         item = await self._plan.get(scope, workspace_id, project_id, plan_id)
         if item.kind is not PlanKind.SCENE or not item.is_active:
             raise ValidationError("Only a scene of the plan can have this.")
-        return item  # type: ignore[no-any-return]
+        return item
 
     async def _names(self, workspace_id: str, project_id: str) -> dict[str, CanonEntity]:
         return {
@@ -527,7 +527,7 @@ class PlanningHelpService:
         self, workspace_id: str, project_id: str, plan_id: str
     ) -> tuple[str, str | None, str | None]:
         """(the scene's saved words, its text id, the version read), or ("", None, None)."""
-        text = await self._studio._text(workspace_id, project_id, plan_id)  # noqa: SLF001
+        text = await self._studio.scene_text(workspace_id, project_id, plan_id)
         if text is None:
             return "", None, None
         _, current, _ = await self._sources.version(workspace_id, project_id, text.id)
@@ -600,7 +600,7 @@ class PlanningHelpService:
         head = await self._canon.get_head(
             workspace_id=workspace_id,
             project_id=project_id,
-            branch_id=await self._studio._branch_id(workspace_id, project_id),  # noqa: SLF001
+            branch_id=await self._studio.working_branch_id(workspace_id, project_id),
         )
         mutation = await self._mutation.propose(
             scope,
@@ -632,7 +632,7 @@ class PlanningHelpService:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -692,7 +692,7 @@ class PlanningHelpService:
     async def intent_estimate(
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str
     ) -> dict[str, Any]:
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _scene, messages, _card, content, _t, _v = await self._intent_request(
             scope, workspace_id, project_id, plan_id
         )
@@ -711,7 +711,7 @@ class PlanningHelpService:
         confirmed_tokens: int | None = None,
     ) -> Job:
         """Ask the assistant to suggest the scene's goal, obstacle and outcome, for review."""
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _scene, messages, _card, _content, text_id, version_id = await self._intent_request(
             scope, workspace_id, project_id, plan_id
         )
@@ -852,7 +852,7 @@ class PlanningHelpService:
     async def bridge_estimate(
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str, index: int
     ) -> dict[str, Any]:
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _s, _c, messages, _l = await self._bridge_request(
             scope, workspace_id, project_id, plan_id, index
         )
@@ -869,7 +869,7 @@ class PlanningHelpService:
         confirmed_tokens: int | None = None,
     ) -> Job:
         """Ask for one or two scenes to come before this one and bring about what it needs."""
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _s, _c, messages, _l = await self._bridge_request(
             scope, workspace_id, project_id, plan_id, index
         )
@@ -1010,7 +1010,7 @@ class PlanningHelpService:
     async def arc_estimate(
         self, scope: AccessScope, workspace_id: str, project_id: str, arc_id: str
     ) -> dict[str, Any]:
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _a, messages, *_ = await self._arc_request(scope, workspace_id, project_id, arc_id)
         return {"total_tokens": _tokens(messages, ARC_ANSWER_TOKENS), "reads_prose": False}
 
@@ -1024,7 +1024,7 @@ class PlanningHelpService:
         confirmed_tokens: int | None = None,
     ) -> Job:
         """Ask the assistant to suggest the stages of an arc with none yet, for review."""
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _a, messages, *_ = await self._arc_request(scope, workspace_id, project_id, arc_id)
         await self._guard(
             scope,
@@ -1136,7 +1136,7 @@ class PlanningHelpService:
         plan_id: str,
         stage: int | None,
     ) -> dict[str, Any]:
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _g, messages, _l, _i = await self._gap_request(
             scope, workspace_id, project_id, plan_id, stage
         )
@@ -1154,7 +1154,7 @@ class PlanningHelpService:
     ) -> Job:
         """Ask for one scene that moves a quiet thread along, or reaches an arc's stage
         that no scene reaches, as a plan change for review."""
-        await self._studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         _g, messages, _l, _i = await self._gap_request(
             scope, workspace_id, project_id, plan_id, stage
         )

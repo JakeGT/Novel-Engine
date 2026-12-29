@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.conversations import (
     KEPT_FOR_YOU,
     MAX_TURNS,
@@ -272,7 +272,7 @@ class PostgresConversationStore:
                 ),
                 {"w": workspace_id, "p": project_id, "t": thread_id},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def delete_member_threads(self, *, workspace_id: str, actor_user_id: str) -> int:
         """Erase every thread a person kept in a workspace (they were removed from it)."""
@@ -283,7 +283,7 @@ class PostgresConversationStore:
                 ),
                 {"w": workspace_id, "a": actor_user_id},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def list_threads(self, *, workspace_id: str, project_id: str) -> list[Thread]:
         """Every kept thread in a story, oldest first (for the project archive)."""

@@ -54,15 +54,15 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["studio"])
 
 
 def get_studio(container: Container = Depends(get_container)) -> StudioService:
-    return container.studio_service  # type: ignore[no-any-return]
+    return container.studio_service
 
 
 def get_reading(container: Container = Depends(get_container)) -> SceneReadingService:
-    return container.scene_reading  # type: ignore[no-any-return]
+    return container.scene_reading
 
 
 def get_plan_card(container: Container = Depends(get_container)) -> ScenePlanCardService:
-    return container.scene_plan_card  # type: ignore[no-any-return]
+    return container.scene_plan_card
 
 
 async def _answer(

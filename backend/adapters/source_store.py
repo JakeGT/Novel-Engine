@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.errors import ConflictError
 from backend.domain.sources import (
     AliasBinding,
@@ -446,7 +446,7 @@ class PostgresSourceStore:
                     "examples": _examples_json(binding),
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def delete_binding(self, *, workspace_id: str, project_id: str, binding_id: str) -> bool:
         async with session_scope(self._session_factory) as db:
@@ -457,7 +457,7 @@ class PostgresSourceStore:
                 ),
                 {"ws": workspace_id, "pj": project_id, "id": binding_id},
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     # --------------------------------------------------------------- purge
     async def delete_project(self, workspace_id: str, project_id: str) -> int:
@@ -475,7 +475,7 @@ class PostgresSourceStore:
                 text("DELETE FROM source_texts WHERE workspace_id = :ws AND project_id = :pj"),
                 params,
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def delete_workspace(self, workspace_id: str) -> int:
         async with session_scope(self._session_factory) as db:
@@ -488,4 +488,4 @@ class PostgresSourceStore:
             result = await db.execute(
                 text("DELETE FROM source_texts WHERE workspace_id = :ws"), {"ws": workspace_id}
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)

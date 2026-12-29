@@ -51,7 +51,6 @@ from backend.domain.consistency_runs import (
     FixedBy,
     RecordedCheck,
     RunInput,
-    RunKind,
     RunScope,
     ScenePart,
     Staleness,
@@ -306,13 +305,8 @@ class ConsistencyRunService:
     # ------------------------------------------------------------------ helpers
 
     async def _line(self, workspace_id: str, project_id: str) -> tuple[str, int]:
-        branch = await self._studio._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
-        )
-        head = await self._studio._reader.get_head(
-            workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-        )
-        return str(branch.id), int(head)
+        branch_id, head = await self._studio.working_branch_head(workspace_id, project_id)
+        return branch_id, head
 
     async def _checks_of(
         self, workspace_id: str, project_id: str, scene: PlanItem, source_id: str, content: str
@@ -400,7 +394,7 @@ class ConsistencyRunService:
             and latest[0].story_revision == head
             and latest[0].rules == rules
         ):
-            return latest[0]  # type: ignore[no-any-return]
+            return latest[0]
         run = ConsistencyRun(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -856,7 +850,7 @@ class ConsistencyRunService:
     async def _job(self, workspace_id: str, project_id: str, run: ConsistencyRun) -> Job | None:
         if run.job_id is None:
             return None
-        return await self._studio._jobs.get(  # type: ignore[no-any-return]
+        return await self._studio._jobs.get(
             workspace_id=workspace_id, project_id=project_id, job_id=run.job_id
         )
 
@@ -1245,12 +1239,9 @@ def _timings(job: Job | None) -> list[PassTiming]:
     return found
 
 
-RUN_KINDS: tuple[RunKind, ...] = ("checks", "assistant", "audit")
-
 __all__ = [
     "MIN_CALIBRATION_FINDINGS",
     "calibration_note",
-    "RUN_KINDS",
     "CalibrationLine",
     "ConsistencyRunService",
     "FindingView",

@@ -42,7 +42,7 @@ class AssistantSettingsService:
 
     async def for_story(self, workspace_id: str, project_id: str) -> AssistantSettings:
         """Callers have authorized reading the story."""
-        return await self._store.get(workspace_id=workspace_id, project_id=project_id)  # type: ignore[no-any-return]
+        return await self._store.get(workspace_id=workspace_id, project_id=project_id)
 
     async def story(
         self, scope: AccessScope, workspace_id: str, project_id: str
@@ -68,7 +68,7 @@ class AssistantSettingsService:
         return settings
 
     async def workspace(self, workspace_id: str) -> AssistantSettings:
-        return await self._store.get(workspace_id=workspace_id, project_id="")  # type: ignore[no-any-return]
+        return await self._store.get(workspace_id=workspace_id, project_id="")
 
     async def set_workspace(
         self,

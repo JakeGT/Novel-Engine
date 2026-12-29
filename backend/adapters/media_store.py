@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import text
 
 from backend.adapters.system import uuid7
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.core.logging import log_event
 from backend.domain.canon.ids import format_canon_id
 from backend.domain.media import (
@@ -394,7 +394,7 @@ class PostgresMediaStore:
                 ),
                 {"w": workspace_id, "p": project_id, "id": asset_id, "rev": retired_revision},
             )
-            if result.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(result):
                 await _record_event(
                     session,
                     workspace_id=workspace_id,
@@ -506,7 +506,7 @@ class PostgresMediaStore:
                 ),
                 {"w": workspace_id, "p": project_id, "id": asset_id, "lifecycle": lifecycle.value},
             )
-        return bool(result.rowcount)  # type: ignore[attr-defined]
+        return bool(affected_rows(result))
 
     async def release_hold(
         self, *, workspace_id: str, project_id: str, asset_id: str, lifecycle: AssetLifecycle
@@ -586,7 +586,7 @@ class PostgresMediaStore:
                     "rev": retired_revision if retired_revision is not None else 0,
                 },
             )
-            if result.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(result):
                 await _record_event(
                     session,
                     workspace_id=workspace_id,
@@ -620,7 +620,7 @@ class PostgresMediaStore:
                     "created_at": asset.created_at,
                 },
             )
-            if inserted.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(inserted):
                 await _record_event(
                     session,
                     workspace_id=asset.workspace_id,
@@ -667,7 +667,7 @@ class PostgresMediaStore:
                     "deleted_at": version.deleted_at,
                 },
             )
-            if inserted.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(inserted):
                 await _record_event(
                     session,
                     workspace_id=version.workspace_id,

@@ -40,6 +40,7 @@ from backend.api.v1.plan import OpenItemModel
 from backend.api.v1.plan import _model as plan_item_model
 from backend.domain.access_keys import AccessKeyScope
 from backend.domain.canon.assertions import Belief, Fact
+from backend.domain.canon.propositions import entity_ref_id
 from backend.domain.drafting import word_count
 from backend.domain.errors import ForbiddenError, ValidationError
 from backend.domain.journal import MutationStatus
@@ -157,7 +158,7 @@ async def search_entries(call: ToolCall) -> dict[str, Any]:
 
 def _mentions(record: Fact | Belief, entity_id: str) -> bool:
     proposition = record.proposition
-    target = getattr(proposition.object, "entity_id", None)
+    target = entity_ref_id(proposition.object)
     return proposition.subject_id == entity_id or target == entity_id
 
 

@@ -982,7 +982,7 @@ export function ReviewDetail() {
         {session.data && session.data.suggestions.length > 0 && <SetupSuggestions session={session.data} />}
 
         <section aria-labelledby="changes-heading" className="stack">
-          <div className="actions" style={{ justifyContent: 'space-between' }}>
+          <div className="actions row-between">
             <h2 id="changes-heading">The changes</h2>
             {editable && (
               <Button size="sm" icon="shield" disabled={validate.isPending} onClick={() => validate.mutate()}>
@@ -1011,8 +1011,8 @@ export function ReviewDetail() {
                 </strong>{' '}
                 This is a preview; everything is checked again when you add it.
               </p>
-              {general.map((issue, index) => (
-                <p key={index}>{issue.message}</p>
+              {general.map((issue) => (
+                <p key={`${issue.code}:${issue.message}`}>{issue.message}</p>
               ))}
             </div>
           )}
@@ -1030,7 +1030,7 @@ export function ReviewDetail() {
             return (
               <section key={group.label} aria-label={group.label} className="stack tight">
                 {groups.length > 1 && (
-                  <div className="actions" style={{ justifyContent: 'space-between', marginTop: '0.75rem' }}>
+                  <div className="actions row-between mt-md">
                     <h3 className="eyebrow">
                       {group.label} · {kept} of {group.items.length} kept
                     </h3>
@@ -1113,7 +1113,7 @@ export function ReviewDetail() {
 
         {editable && (
           <section className="sticky-bar" aria-label="Decision">
-            <div style={{ flex: '1 1 14rem' }}>
+            <div className="field-grow-lg">
               <strong>
                 {ruleBlocked
                   ? 'Nothing can be added until the problem above is fixed'

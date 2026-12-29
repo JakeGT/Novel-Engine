@@ -556,7 +556,7 @@ export function ProjectLayout() {
               {access.data && <span className="muted">{roleLabel(access.data.role)}</span>}
             </span>
           </div>
-          <div className="actions" style={{ justifyContent: 'space-between', padding: '0 0.3rem' }}>
+          <div className="actions row-between sidebar-foot-actions">
             <ThemeToggle />
             {session.data?.platform_admin && (
               <Link className="btn ghost sm" to="/site">
@@ -627,7 +627,7 @@ export function ProjectLayout() {
             </div>
           )}
           {banners && (
-          <div className="stack" style={{ marginBottom: '1.25rem' }}>
+          <div className="stack mb-lg">
             {importState && importState.status !== 'completed' && (
               <p className={`notice ${importState.status === 'failed' ? 'danger' : 'warn'}`} role="alert">
                 <span>

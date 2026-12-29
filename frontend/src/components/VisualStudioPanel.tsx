@@ -3,28 +3,17 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import type { components } from '../api/schema'
 import { pollWhile } from '../lib/polling'
+import { THEME_LABELS, THEME_OPTIONS, type ThemeId } from '../lib/visuals'
 import { plural, words } from '../lib/words'
 import { scopedKey, useInvalidateProject, useProject } from '../project'
 import { ScopedImage } from './ScopedImage'
 import { Badge, Button, ErrorNotice, Field, Loading } from './ui'
 
-type ThemeId = components['schemas']['ThemeId']
 type VisualTask = components['schemas']['VisualTask']
 type VisualDraft = components['schemas']['VisualDraftModel']
 type VisualCheckFinding = components['schemas']['VisualCheckFindingModel']
 
 const DEFAULT_INPAINT_REGION: [number, number, number, number] = [0.25, 0.25, 0.5, 0.5]
-
-const THEME_OPTIONS: { value: ThemeId; label: string }[] = [
-  { value: 'anime-manga', label: 'Anime / Manga' },
-  { value: 'western-animation', label: 'Western Animation' },
-  { value: 'realism', label: 'Realism' },
-  { value: 'painterly', label: 'Painterly' },
-]
-
-const THEME_LABELS: Record<string, string> = Object.fromEntries(
-  THEME_OPTIONS.map((opt) => [opt.value, opt.label]),
-)
 
 const DRAFT_STATUS_LABELS: Record<string, string> = {
   queued: 'Queued',
@@ -237,13 +226,13 @@ export function VisualStudioPanel({
       {items.length > 0 && (
         <ul className="rows" aria-label="Generated picture drafts">
           {items.map((draft) => (
-            <li key={draft.id} className="row row-wrap">
+            <li key={draft.id} className="row row-start">
               {(draft.status === 'ready' || draft.status === 'kept') && (
                 <ScopedImage
                   cacheKey={`visual-draft:${scope.workspaceId ?? ''}:${scope.projectId}:${scope.branchId ?? ''}:${draft.id}:${draft.status}`}
                   load={() => api.visualDraftImageUrl(scope, draft.id)}
-                  alt={`${draft.task} draft`}
-                  style={{ maxWidth: '160px', borderRadius: '6px' }}
+                  alt={`${TASK_LABELS[draft.task] ?? words(draft.task)} draft`}
+                  className="thumb-preview"
                 />
               )}
               <span className="grow stack tight">
@@ -487,7 +476,7 @@ export function SiteGpuCard() {
   }
   return (
     <section className="card stack tight" aria-label="Site picture server">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="actions row-between">
         <h2>Shared picture server (GPU)</h2>
         <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => setOpen(false)}>
           Close

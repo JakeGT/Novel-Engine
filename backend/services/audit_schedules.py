@@ -166,7 +166,7 @@ class AuditScheduleService:
             )
         )
         log_event(logger, "audit.schedule_saved", every_days=every_days, passes=len(chosen))
-        return saved  # type: ignore[no-any-return]
+        return saved
 
     async def remove(
         self, scope: AccessScope, workspace_id: str, project_id: str, schedule_id: str

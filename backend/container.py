@@ -314,8 +314,9 @@ class Container:
             await self.database.aclose()
 
 
-def build_container(settings: Settings | None = None) -> Container:
-    resolved = settings or default_settings
+def _build_core_container(
+    resolved: Settings,
+) -> tuple[Container, GraphManager, PostgresDatabase, OpenAIGateway, OIDCIdentityProvider]:
     manager = GraphManager(resolved)
     artifacts: ArtifactStore = (
         FilesystemArtifactStore(resolved.ARTIFACT_STORE_DIR)
@@ -427,6 +428,16 @@ def build_container(settings: Settings | None = None) -> Container:
         site_embedder=multimodal_embedder,
     )
 
+    return container, manager, database, openai_gateway, identity_provider
+
+
+def _wire_identity_and_credentials(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+    openai_gateway: OpenAIGateway,
+    identity_provider: OIDCIdentityProvider,
+) -> Any:
     from backend.adapters.identity_store import (
         PostgresIdentityStore,
         PostgresLoginAttemptStore,
@@ -564,6 +575,16 @@ def build_container(settings: Settings | None = None) -> Container:
         ),
     )
 
+    return purger
+
+
+def _wire_canon_and_story_services(
+    container: Container,
+    resolved: Settings,
+    manager: GraphManager,
+    database: PostgresDatabase,
+    purger: Any,
+) -> None:
     from backend.adapters.schema_store import PostgresSchemaVersionStore
     from backend.services.schema_service import SchemaService
 
@@ -647,7 +668,6 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     from backend.adapters.story_clock import PostgresStoryClockStore
     from backend.services.story_time_service import StoryTimeService
-    from backend.services.what_if_service import WhatIfService
 
     container.story_clocks = PostgresStoryClockStore(database.session_factory)
     container.plan_service.clocks = container.story_clocks
@@ -703,10 +723,19 @@ def build_container(settings: Settings | None = None) -> Container:
         journal=container.journal,
         local_mode=not resolved.is_hosted,
     )
+
+
+def _wire_studio_and_projections(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+    openai_gateway: OpenAIGateway,
+) -> None:
     from backend.adapters.job_store import PostgresJobStore
     from backend.adapters.studio_store import PostgresStudioStore
     from backend.services.job_runner import JobRunner
     from backend.services.studio_service import StudioService
+    from backend.services.what_if_service import WhatIfService
 
     container.jobs = PostgresJobStore(database.session_factory)
     container.job_runner = JobRunner(
@@ -850,6 +879,13 @@ def build_container(settings: Settings | None = None) -> Container:
         local_mode=not resolved.is_hosted,
     )
     container.mutation_service.delegation = container.delegation_service
+
+
+def _wire_media_and_workflows(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+) -> None:
     from datetime import timedelta
 
     from backend.adapters.image_processor import ProcessorLimits, SubprocessImageProcessor
@@ -1037,6 +1073,13 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     container.assist_budget = AssistBudget(container.assistant_settings, container.assist_sessions)
     container.studio_service.controls = container.assistant_settings
+
+
+def _wire_archives_and_search(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+) -> None:
     from backend.services.graph_archive_upgrade import GraphArchiveUpgradeService
 
     container.graph_upgrade_service = GraphArchiveUpgradeService(
@@ -1161,6 +1204,15 @@ def build_container(settings: Settings | None = None) -> Container:
         research_adapter=HttpResearchAdapter(),
         model=resolved.AI_MODEL,
     )
+
+
+def _wire_gpu_and_ai_routing(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+    openai_gateway: OpenAIGateway,
+    purger: Any,
+) -> None:
     from backend.adapters.gpu_http import HttpGpuMediaAdapter
     from backend.adapters.gpu_store import PostgresGpuStore
     from backend.services.gpu_routing import GpuRoutingService
@@ -1239,8 +1291,7 @@ def build_container(settings: Settings | None = None) -> Container:
         ai=container.ai,
         devices=container.connector_service,
     )
-    if container.credential_service is not None:
-        container.credential_service.attach_ai_routing(container.ai_routing_service)
+    container.credential_service.attach_ai_routing(container.ai_routing_service)
     purger.attach_ai_routing(container.ai_routing_store)
     if (
         resolved.is_hosted
@@ -1262,6 +1313,13 @@ def build_container(settings: Settings | None = None) -> Container:
     openai_gateway.attach_safety(container.content_safety)
     container.media_service.content_safety = container.content_safety
     container.media_service.ai_routing = container.ai_routing_service
+
+
+def _wire_wave3_authoring(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+) -> None:
     from backend.adapters.character_voice_store import PostgresCharacterVoiceStore
     from backend.services.beat_sheet_service import BeatSheetService
     from backend.services.character_voice_service import CharacterVoiceService
@@ -1395,4 +1453,20 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     container.world_research_service.register_jobs()
     container.archive_service.world_research_store = container.world_research_store
+
+
+def build_container(settings: Settings | None = None) -> Container:
+    resolved = settings or default_settings
+    container, manager, database, openai_gateway, identity_provider = _build_core_container(
+        resolved
+    )
+    purger = _wire_identity_and_credentials(
+        container, resolved, database, openai_gateway, identity_provider
+    )
+    _wire_canon_and_story_services(container, resolved, manager, database, purger)
+    _wire_studio_and_projections(container, resolved, database, openai_gateway)
+    _wire_media_and_workflows(container, resolved, database)
+    _wire_archives_and_search(container, resolved, database)
+    _wire_gpu_and_ai_routing(container, resolved, database, openai_gateway, purger)
+    _wire_wave3_authoring(container, resolved, database)
     return container

@@ -24,7 +24,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["revision-inbox"])
 def get_revision_inbox_service(
     container: Container = Depends(get_container),
 ) -> RevisionInboxService:
-    return container.revision_inbox_service  # type: ignore[no-any-return]
+    return container.revision_inbox_service
 
 
 class TkInboxItemModel(BaseModel):

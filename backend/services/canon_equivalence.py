@@ -195,6 +195,12 @@ class CanonEquivalenceService:
         facts: dict[str, Fact] = {}
         beliefs: dict[str, Belief] = {}
         events: dict[str, Event] = {}
+        replayers: dict[str, tuple[dict[str, Any], Any]] = {
+            "entity": (entities, _replay_entity),
+            "fact": (facts, _replay_fact),
+            "belief": (beliefs, _replay_belief),
+            "event": (events, _replay_event),
+        }
         after = 0
         while True:
             commits = await self._canon.list_commits(
@@ -225,22 +231,10 @@ class CanonEquivalenceService:
                         change=operation.model_dump(mode="json"),
                         created_at=envelope.created_at,
                     )
-                    if record_type == "entity":
-                        replayed = _replay_entity(version, entities.get(operation.id))
-                        if replayed is not None:
-                            entities[operation.id] = replayed
-                    elif record_type == "fact":
-                        fact = _replay_fact(version, facts.get(operation.id))
-                        if fact is not None:
-                            facts[operation.id] = fact
-                    elif record_type == "belief":
-                        belief = _replay_belief(version, beliefs.get(operation.id))
-                        if belief is not None:
-                            beliefs[operation.id] = belief
-                    else:
-                        event = _replay_event(version, events.get(operation.id))
-                        if event is not None:
-                            events[operation.id] = event
+                    bucket, apply_version = replayers.get(record_type, (events, _replay_event))
+                    replayed = apply_version(version, bucket.get(operation.id))
+                    if replayed is not None:
+                        bucket[operation.id] = replayed
                 after = commit.revision
             if len(commits) < _PAGE:
                 break

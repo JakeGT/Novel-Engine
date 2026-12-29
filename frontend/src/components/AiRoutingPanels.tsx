@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, isApiError, type AiProvider, type Scope } from '../api/client'
 import type { components } from '../api/schema'
+import { words } from '../lib/words'
 import { Badge, Button, ConfirmDialog, ErrorNotice, Field } from './ui'
 
 type Schemas = components['schemas']
@@ -369,7 +370,7 @@ function RoleRow({
         <div>
           <strong>{label}</strong>{' '}
           <Badge tone={override ? 'accent' : 'neutral'}>
-            {override ? `Override (${override.source})` : resolved?.source ?? 'default'}
+            {override ? `Override (${words(override.source).toLowerCase()})` : resolved?.source ? words(resolved.source) : 'Default'}
           </Badge>
           <p className="muted small mt-xs">{description}</p>
         </div>

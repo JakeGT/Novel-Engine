@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -44,6 +44,7 @@ from backend.domain.canon.entities import CanonEntity
 from backend.domain.canon.events import Event
 from backend.domain.canon.marks import TAGS_KEY, clean_tags
 from backend.domain.canon.naming import normalize_name
+from backend.domain.canon.propositions import Proposition, entity_ref_id, object_value
 from backend.domain.operations import (
     AmendEventOp,
     AmendFactOp,
@@ -397,27 +398,27 @@ def _tags(attributes: dict[str, object]) -> frozenset[str]:
 
 
 def _scalar(obj: object) -> str | None:
-    value = getattr(obj, "value", None)
+    value = object_value(obj)
     if value is None or isinstance(value, dict):
         return None
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
-def _time(when: object) -> StoryTime | None:
+def _time(when: StoryTime | None) -> StoryTime | None:
     """A stored time, with "unknown" meaning no time at all, as the commit stores it."""
     if when is None or isinstance(when, Unknown):
         return None
-    return when  # type: ignore[return-value]
+    return when
 
 
-def _world_belief(belief_id: str, holder_id: str, proposition: object) -> WorldBelief:
-    obj = getattr(proposition, "object", None)
+def _world_belief(belief_id: str, holder_id: str, proposition: Proposition) -> WorldBelief:
+    obj = proposition.object
     return WorldBelief(
         id=belief_id,
         holder_id=holder_id,
-        subject_id=proposition.subject_id,  # type: ignore[attr-defined]
-        predicate=proposition.predicate,  # type: ignore[attr-defined]
-        object_id=getattr(obj, "entity_id", None),
+        subject_id=proposition.subject_id,
+        predicate=proposition.predicate,
+        object_id=entity_ref_id(obj),
         value=_scalar(obj),
     )
 
@@ -443,7 +444,7 @@ def world_from_canon(
             id=fact.id,
             subject_id=fact.proposition.subject_id,
             predicate=fact.proposition.predicate,
-            object_id=getattr(obj, "entity_id", None),
+            object_id=entity_ref_id(obj),
             value=_scalar(obj),
             starts=_time(fact.starts),
             ends=_time(fact.ends),
@@ -459,96 +460,138 @@ def world_from_canon(
     return world
 
 
+def _apply_create_entity(after: World, op: CreateEntityOp) -> None:
+    after.entries[op.id] = WorldEntry(op.id, op.type, op.name, _tags(op.attributes))
+
+
+def _apply_update_entity(after: World, op: UpdateEntityOp) -> None:
+    current = after.entries.get(op.id)
+    if current is not None:
+        after.entries[op.id] = WorldEntry(
+            current.id,
+            op.type or current.type,
+            op.name or current.name,
+            current.tags if op.attributes is None else _tags(op.attributes),
+        )
+
+
+def _apply_retire_entity(after: World, op: RetireEntityOp) -> None:
+    gone = after.entries.pop(op.id, None)
+    if gone is not None:
+        after.retired[op.id] = gone
+
+
+def _apply_restore_entity(after: World, op: RestoreEntityOp) -> None:
+    back = after.retired.pop(op.id, None)
+    if back is not None:
+        after.entries[op.id] = back
+
+
+def _apply_assert_fact(after: World, op: AssertFactOp) -> None:
+    obj = op.proposition.object
+    after.facts[op.id] = WorldFact(
+        id=op.id,
+        subject_id=op.proposition.subject_id,
+        predicate=op.proposition.predicate,
+        object_id=entity_ref_id(obj),
+        value=_scalar(obj),
+        starts=_time(op.starts),
+        ends=_time(op.ends),
+    )
+
+
+def _apply_amend_fact(after: World, op: AmendFactOp) -> None:
+    fact = after.facts.get(op.id)
+    if fact is not None:
+        after.facts[op.id] = WorldFact(
+            fact.id,
+            fact.subject_id,
+            fact.predicate,
+            fact.object_id,
+            fact.value,
+            starts=fact.starts if op.starts is None else _time(op.starts),
+            ends=fact.ends if op.ends is None else _time(op.ends),
+        )
+
+
+def _apply_close_fact(after: World, op: CloseFactOp) -> None:
+    after.facts.pop(op.id, None)
+
+
+def _apply_assert_belief(after: World, op: AssertBeliefOp) -> None:
+    after.beliefs[op.id] = _world_belief(op.id, op.holder_entity_id, op.proposition)
+
+
+def _apply_close_belief(after: World, op: CloseBeliefOp) -> None:
+    after.beliefs.pop(op.id, None)
+
+
+def _apply_create_event(after: World, op: CreateEventOp) -> None:
+    after.events[op.id] = op.when
+
+
+def _apply_amend_event(after: World, op: AmendEventOp) -> None:
+    if op.when is not None and op.id in after.events:
+        after.events[op.id] = op.when
+
+
+def _apply_retire_event(after: World, op: RetireEventOp) -> None:
+    after.events.pop(op.id, None)
+
+
+def _apply_merge_entities(after: World, op: MergeEntitiesOp) -> None:
+    # What names the merged entry names the kept one (backend/domain/merge.py).
+    merged, kept = op.id, op.into
+    gone = after.entries.pop(merged, None)
+    if gone is not None:
+        after.retired[merged] = gone
+
+    def swap(entry_id: str | None) -> str | None:
+        return kept if entry_id == merged else entry_id
+
+    for fact_id, fact in list(after.facts.items()):
+        if merged not in (fact.subject_id, fact.object_id):
+            continue
+        if fact_id in op.drop_facts:
+            after.facts.pop(fact_id)
+            continue
+        after.facts[fact_id] = replace(
+            fact, subject_id=swap(fact.subject_id) or kept, object_id=swap(fact.object_id)
+        )
+    for belief_id, belief in list(after.beliefs.items()):
+        if merged in (belief.holder_id, belief.subject_id, belief.object_id):
+            after.beliefs[belief_id] = replace(
+                belief,
+                holder_id=swap(belief.holder_id) or kept,
+                subject_id=swap(belief.subject_id) or kept,
+                object_id=swap(belief.object_id),
+            )
+
+
+_RULE_OP_APPLIERS: dict[type[Any], Callable[[World, Any], None]] = {
+    CreateEntityOp: _apply_create_entity,
+    UpdateEntityOp: _apply_update_entity,
+    RetireEntityOp: _apply_retire_entity,
+    RestoreEntityOp: _apply_restore_entity,
+    AssertFactOp: _apply_assert_fact,
+    AmendFactOp: _apply_amend_fact,
+    CloseFactOp: _apply_close_fact,
+    AssertBeliefOp: _apply_assert_belief,
+    CloseBeliefOp: _apply_close_belief,
+    CreateEventOp: _apply_create_event,
+    AmendEventOp: _apply_amend_event,
+    RetireEventOp: _apply_retire_event,
+    MergeEntitiesOp: _apply_merge_entities,
+}
+
+
 def apply_operations(world: World, operations: Sequence[CanonOperation]) -> World:
     """The world as it would be once these changes were kept. Unknown kinds change nothing."""
     after = world.copy()
     for operation in operations:
-        if isinstance(operation, CreateEntityOp):
-            after.entries[operation.id] = WorldEntry(
-                operation.id, operation.type, operation.name, _tags(operation.attributes)
-            )
-        elif isinstance(operation, UpdateEntityOp):
-            current = after.entries.get(operation.id)
-            if current is not None:
-                after.entries[operation.id] = WorldEntry(
-                    current.id,
-                    operation.type or current.type,
-                    operation.name or current.name,
-                    current.tags if operation.attributes is None else _tags(operation.attributes),
-                )
-        elif isinstance(operation, RetireEntityOp):
-            gone = after.entries.pop(operation.id, None)
-            if gone is not None:
-                after.retired[operation.id] = gone
-        elif isinstance(operation, RestoreEntityOp):
-            back = after.retired.pop(operation.id, None)
-            if back is not None:
-                after.entries[operation.id] = back
-        elif isinstance(operation, AssertFactOp):
-            obj = operation.proposition.object
-            after.facts[operation.id] = WorldFact(
-                id=operation.id,
-                subject_id=operation.proposition.subject_id,
-                predicate=operation.proposition.predicate,
-                object_id=getattr(obj, "entity_id", None),
-                value=_scalar(obj),
-                starts=_time(operation.starts),
-                ends=_time(operation.ends),
-            )
-        elif isinstance(operation, AmendFactOp):
-            fact = after.facts.get(operation.id)
-            if fact is not None:
-                after.facts[operation.id] = WorldFact(
-                    fact.id,
-                    fact.subject_id,
-                    fact.predicate,
-                    fact.object_id,
-                    fact.value,
-                    starts=fact.starts if operation.starts is None else _time(operation.starts),
-                    ends=fact.ends if operation.ends is None else _time(operation.ends),
-                )
-        elif isinstance(operation, CloseFactOp):
-            after.facts.pop(operation.id, None)
-        elif isinstance(operation, AssertBeliefOp):
-            after.beliefs[operation.id] = _world_belief(
-                operation.id, operation.holder_entity_id, operation.proposition
-            )
-        elif isinstance(operation, CloseBeliefOp):
-            after.beliefs.pop(operation.id, None)
-        elif isinstance(operation, CreateEventOp):
-            after.events[operation.id] = operation.when
-        elif isinstance(operation, AmendEventOp):
-            if operation.when is not None and operation.id in after.events:
-                after.events[operation.id] = operation.when
-        elif isinstance(operation, RetireEventOp):
-            after.events.pop(operation.id, None)
-        elif isinstance(operation, MergeEntitiesOp):
-            # What names the merged entry names the kept one (backend/domain/merge.py).
-            merged, kept = operation.id, operation.into
-            gone = after.entries.pop(merged, None)
-            if gone is not None:
-                after.retired[merged] = gone
-
-            def swap(entry_id: str | None, merged: str = merged, kept: str = kept) -> str | None:
-                return kept if entry_id == merged else entry_id
-
-            for fact_id, fact in list(after.facts.items()):
-                if merged not in (fact.subject_id, fact.object_id):
-                    continue
-                if fact_id in operation.drop_facts:
-                    after.facts.pop(fact_id)
-                    continue
-                after.facts[fact_id] = replace(
-                    fact, subject_id=swap(fact.subject_id) or kept, object_id=swap(fact.object_id)
-                )
-            for belief_id, belief in list(after.beliefs.items()):
-                if merged in (belief.holder_id, belief.subject_id, belief.object_id):
-                    after.beliefs[belief_id] = replace(
-                        belief,
-                        holder_id=swap(belief.holder_id) or kept,
-                        subject_id=swap(belief.subject_id) or kept,
-                        object_id=swap(belief.object_id),
-                    )
+        applier = _RULE_OP_APPLIERS.get(type(operation))
+        if applier is not None:
+            applier(after, operation)
     return after
 
 
@@ -709,11 +752,6 @@ def _facts(world: World, index: FactIndex, entry_id: str, pattern: Pattern) -> l
         )
         if _other_fits(world, pattern, fact.object_id if outgoing else fact.subject_id, fact.value)
     ]
-
-
-def _matches(world: World, index: FactIndex, entry_id: str, pattern: Pattern) -> int:
-    """How many facts of this shape the entry has, whatever their time."""
-    return len(_facts(world, index, entry_id, pattern))
 
 
 def _count(
@@ -1051,40 +1089,37 @@ def affected_entries(
             if fact.object_id is not None:
                 affected.add(fact.object_id)
 
+    def touch_entry(entry_id: str) -> None:
+        affected.add(entry_id)
+        for index in (before_index, after_index):
+            for fact in index.touching.get(entry_id, ()):
+                ends(fact)
+            for belief in index.believed_about.get(entry_id, ()):
+                affected.add(belief.holder_id)
+
     for operation in operations:
         if isinstance(operation, MergeEntitiesOp):
-            for entry_id in (operation.id, operation.into):
-                affected.add(entry_id)
-                for index in (before_index, after_index):
-                    for fact in index.touching.get(entry_id, ()):
-                        ends(fact)
-                    for belief in index.believed_about.get(entry_id, ()):
-                        affected.add(belief.holder_id)
-        elif isinstance(
-            operation, (CreateEntityOp, UpdateEntityOp, RetireEntityOp, RestoreEntityOp)
-        ):
-            affected.add(operation.id)
-            for index in (before_index, after_index):
-                for fact in index.touching.get(operation.id, ()):
-                    ends(fact)
-                for belief in index.believed_about.get(operation.id, ()):
-                    affected.add(belief.holder_id)
-        elif isinstance(operation, (AssertFactOp, CloseFactOp, AmendFactOp)):
+            touch_entry(operation.id)
+            touch_entry(operation.into)
+            continue
+        if isinstance(operation, (CreateEntityOp, UpdateEntityOp, RetireEntityOp, RestoreEntityOp)):
+            touch_entry(operation.id)
+            continue
+        if isinstance(operation, (AssertFactOp, CloseFactOp, AmendFactOp)):
             ends(before.facts.get(operation.id))
             ends(after.facts.get(operation.id))
-            proposition = getattr(operation, "proposition", None)
-            if proposition is not None:
-                affected.add(proposition.subject_id)
-                other = getattr(proposition.object, "entity_id", None)
+            if isinstance(operation, AssertFactOp):
+                affected.add(operation.proposition.subject_id)
+                other = entity_ref_id(operation.proposition.object)
                 if other is not None:
                     affected.add(other)
-        elif isinstance(operation, (AssertBeliefOp, CloseBeliefOp)):
+            continue
+        if isinstance(operation, (AssertBeliefOp, CloseBeliefOp)):
             for held in (before.beliefs.get(operation.id), after.beliefs.get(operation.id)):
                 if held is not None:
                     affected.add(held.holder_id)
-            holder = getattr(operation, "holder_entity_id", None)
-            if holder is not None:
-                affected.add(holder)
+            if isinstance(operation, AssertBeliefOp):
+                affected.add(operation.holder_entity_id)
     return affected
 
 

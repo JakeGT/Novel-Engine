@@ -34,6 +34,7 @@ from backend.domain.canon.assertions import Fact
 from backend.domain.canon.entities import CanonEntity
 from backend.domain.canon.events import CLAIM_KIND, Event
 from backend.domain.canon.plans import PlanItem, PlanKind
+from backend.domain.canon.propositions import entity_ref_id, object_value
 from backend.domain.knowledge import scene_time
 from backend.domain.plan_checks import fact_sentence
 from backend.domain.worldtime import (
@@ -879,7 +880,7 @@ def _presences(c: _Checker) -> dict[str, list[_Presence]]:
     for fact in c.facts:
         if fact.proposition.predicate != "LOCATED_AT":
             continue
-        place = getattr(fact.proposition.object, "entity_id", None)
+        place = entity_ref_id(fact.proposition.object)
         if place not in c.entities:
             continue
         stretch = c.certain(c.span(fact))
@@ -1020,7 +1021,7 @@ def check_ages(c: _Checker) -> None:
         if fact.proposition.predicate not in AGE_KINDS or fact.starts is None:
             continue
         obj = fact.proposition.object
-        value = _number(getattr(obj, "value", None))
+        value = _number(object_value(obj))
         if value is None or value < 0:
             continue
         said_unit = getattr(obj, "unit", None)
@@ -1170,7 +1171,7 @@ def check_place_lifetimes(c: _Checker) -> None:
     for fact in c.facts:
         if fact.proposition.predicate != "LOCATED_AT" or fact.starts is None:
             continue
-        place = getattr(fact.proposition.object, "entity_id", None)
+        place = entity_ref_id(fact.proposition.object)
         span = c.span(fact)
         if place is None or span.start is None:
             continue
@@ -1202,7 +1203,7 @@ def _holders(c: _Checker) -> dict[str, list[Fact]]:
     for fact in c.facts:
         if fact.proposition.predicate not in POSSESSION_KINDS:
             continue
-        thing = getattr(fact.proposition.object, "entity_id", None)
+        thing = entity_ref_id(fact.proposition.object)
         if thing in c.entities and fact.proposition.subject_id in c.entities:
             found.setdefault(thing, []).append(fact)
     return found
@@ -1270,7 +1271,7 @@ def check_possession(c: _Checker) -> None:
 
 
 def _status_word(fact: Fact) -> str | None:
-    value = getattr(fact.proposition.object, "value", None)
+    value = object_value(fact.proposition.object)
     if fact.proposition.object.kind not in {"enum", "string"} or not isinstance(value, str):
         return None
     word = _word(value)
@@ -1457,7 +1458,7 @@ def _status_of(c: _Checker, fact: Fact) -> list[tuple[str, str, str | None, str 
     if c.kind_of(subject) != "Character":
         return []
     predicate = fact.proposition.predicate
-    other = getattr(fact.proposition.object, "entity_id", None)
+    other = entity_ref_id(fact.proposition.object)
     if other is not None:
         if predicate in HELD_KINDS:
             place = other if c.kind_of(other) == "Location" else None
@@ -1467,7 +1468,7 @@ def _status_of(c: _Checker, fact: Fact) -> list[tuple[str, str, str | None, str 
         if predicate in MARRIED_KINDS and c.kind_of(other) == "Character":
             return [(subject, "married", None, other), (other, "married", None, subject)]
         return []
-    value = getattr(fact.proposition.object, "value", None)
+    value = object_value(fact.proposition.object)
     if not isinstance(value, str):
         return []
     word = _word(value)
@@ -1749,7 +1750,7 @@ def movement_context(parts: StoryParts, scene_id: str, people: Iterable[str]) ->
 
 def _change_kind(c: _Checker, fact: Fact) -> str | None:
     predicate = fact.proposition.predicate
-    other = getattr(fact.proposition.object, "entity_id", None)
+    other = entity_ref_id(fact.proposition.object)
     if predicate in GOAL_KINDS or (other is not None and c.kind_of(other) == "Goal"):
         return "goal"
     if predicate in POSSESSION_KINDS or predicate == "LOCATED_AT" or other is None:
@@ -1769,7 +1770,7 @@ def check_changes(c: _Checker) -> None:
         if kind is None:
             continue
         involved = {fact.proposition.subject_id}
-        other = getattr(fact.proposition.object, "entity_id", None)
+        other = entity_ref_id(fact.proposition.object)
         if other is not None and c.kind_of(other) == "Character":
             involved.add(other)
         span = c.span(fact)

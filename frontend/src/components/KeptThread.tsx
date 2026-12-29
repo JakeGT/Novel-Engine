@@ -18,8 +18,8 @@ function Turn({ turn, onLeave }: { turn: ThreadTurn; onLeave?: () => void }) {
         {turn.body && <p>{turn.body}</p>}
         {turn.answers.length > 0 && (
           <ul>
-            {turn.answers.map((item, index) => (
-              <li key={index}>
+            {turn.answers.map((item) => (
+              <li key={`${item.question}:${item.answer}`}>
                 <span className="muted">{item.question}</span> {item.answer}
               </li>
             ))}

@@ -14,6 +14,12 @@ arc's character changes stage by stage (STY-006).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.services.tenancy_service import TenancyService
+
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -52,7 +58,7 @@ from backend.domain.canon.plans import (
     PlanKind,
     PlanRef,
 )
-from backend.domain.canon.propositions import Proposition
+from backend.domain.canon.propositions import Proposition, entity_ref_id, object_value
 from backend.domain.errors import ConflictError, NotFoundError, ValidationError
 from backend.domain.identity import AccessScope
 from backend.domain.knowledge import (
@@ -100,7 +106,7 @@ from backend.domain.threads import (
     thread_progress,
     with_advances,
 )
-from backend.domain.worldtime import Relative, Truth, is_unknown, true_at
+from backend.domain.worldtime import Interval, Relative, Truth, WorldTime, is_unknown, true_at
 from backend.ports import CanonRepositoryPort, SchemaVersionStorePort
 from backend.services.knowledge_timing import StoryOrder, plan_signals
 from backend.services.mutation_service import CommitResult, MutationService
@@ -174,38 +180,54 @@ def open_items(items: list[PlanItem], entities: dict[str, CanonEntity]) -> list[
     def add(item: PlanItem, code: str, message: str) -> None:
         found.append(OpenItem(item.id, code, message))
 
+    def _check_scene(item: PlanItem, _kinds: set[PlanKind]) -> None:
+        if not item.refs_as("place"):
+            add(item, "needs_place", "This scene needs a place.")
+        if not item.refs_as("point_of_view"):
+            add(item, "needs_point_of_view", "This scene needs a point of view.")
+        if not item.summary.strip():
+            add(item, "needs_intent", "This scene does not say what happens yet.")
+
+    def _check_beat(item: PlanItem, kinds: set[PlanKind]) -> None:
+        if PlanKind.SCENE not in kinds:
+            add(item, "needs_scene", "This beat has no scene yet.")
+
+    def _check_arc(item: PlanItem, kinds: set[PlanKind]) -> None:
+        # An arc told as a path of stages is carried by the scenes it names.
+        if not kinds & {PlanKind.BEAT, PlanKind.SCENE} and not arc_path(item.details):
+            add(item, "needs_beats", "This arc has no beats yet.")
+        if not item.refs_as("about"):
+            add(item, "needs_owner", "This arc does not say whose it is.")
+
+    def _check_story(item: PlanItem, _kinds: set[PlanKind]) -> None:
+        if not item.summary.strip():
+            add(item, "needs_premise", "The story has no premise written down yet.")
+
+    def _check_thread(item: PlanItem, _kinds: set[PlanKind]) -> None:
+        if item.id not in opened:
+            add(item, "needs_setup", "Nothing sets this thread up yet.")
+        elif item.id not in resolved:
+            add(item, "needs_payoff", "This thread is opened and never resolved.")
+        elif never_moved_along(progress.get(item.id, []), order):
+            add(
+                item,
+                "needs_progress",
+                "This thread opens and resolves, but no scene in between moves it along.",
+            )
+
+    checkers: dict[PlanKind, Callable[[PlanItem, set[PlanKind]], None]] = {
+        PlanKind.SCENE: _check_scene,
+        PlanKind.BEAT: _check_beat,
+        PlanKind.ARC: _check_arc,
+        PlanKind.STORY: _check_story,
+        PlanKind.THREAD: _check_thread,
+    }
+
     for item in active:
         kinds = {child.kind for child in children.get(item.id, [])}
-        if item.kind is PlanKind.SCENE:
-            if not item.refs_as("place"):
-                add(item, "needs_place", "This scene needs a place.")
-            if not item.refs_as("point_of_view"):
-                add(item, "needs_point_of_view", "This scene needs a point of view.")
-            if not item.summary.strip():
-                add(item, "needs_intent", "This scene does not say what happens yet.")
-        elif item.kind is PlanKind.BEAT:
-            if PlanKind.SCENE not in kinds:
-                add(item, "needs_scene", "This beat has no scene yet.")
-        elif item.kind is PlanKind.ARC:
-            # An arc told as a path of stages is carried by the scenes it names.
-            if not kinds & {PlanKind.BEAT, PlanKind.SCENE} and not arc_path(item.details):
-                add(item, "needs_beats", "This arc has no beats yet.")
-            if not item.refs_as("about"):
-                add(item, "needs_owner", "This arc does not say whose it is.")
-        elif item.kind is PlanKind.STORY:
-            if not item.summary.strip():
-                add(item, "needs_premise", "The story has no premise written down yet.")
-        elif item.kind is PlanKind.THREAD:
-            if item.id not in opened:
-                add(item, "needs_setup", "Nothing sets this thread up yet.")
-            elif item.id not in resolved:
-                add(item, "needs_payoff", "This thread is opened and never resolved.")
-            elif never_moved_along(progress.get(item.id, []), order):
-                add(
-                    item,
-                    "needs_progress",
-                    "This thread opens and resolves, but no scene in between moves it along.",
-                )
+        checker = checkers.get(item.kind)
+        if checker is not None:
+            checker(item, kinds)
         for ref in item.refs:
             entity = entities.get(ref.entity_id)
             if entity is None or not entity.is_active:
@@ -225,7 +247,7 @@ class PlanService:
         mutation: MutationService,
         reader: CanonRepositoryPort,
         schema_store: SchemaVersionStorePort | None = None,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
         clocks: Any = None,
     ) -> None:
@@ -242,7 +264,7 @@ class PlanService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     async def _schema_id(self, workspace_id: str, project_id: str) -> str | None:
         if self._schema_store is None:
@@ -584,9 +606,9 @@ class PlanService:
         }
 
         def words(proposition: Proposition) -> str:
-            target = names.get(getattr(proposition.object, "entity_id", "") or "")
+            target = names.get((entity_ref_id(proposition.object) or "") or "")
             if target is None:
-                value = getattr(proposition.object, "value", None)
+                value = object_value(proposition.object)
                 target = "" if value is None else str(value)
             subject = names.get(proposition.subject_id, "Someone")
             return f"{subject} {phrase(proposition.predicate)} {target}".strip()
@@ -725,7 +747,7 @@ class PlanService:
         wanted = about | named
         for fact in facts.values():
             wanted.add(fact.proposition.subject_id)
-            other = getattr(fact.proposition.object, "entity_id", None)
+            other = entity_ref_id(fact.proposition.object)
             if other:
                 wanted.add(other)
         entities: dict[str, CanonEntity] = {}
@@ -823,7 +845,7 @@ class PlanService:
         result = await self._commit(scope, workspace_id, project_id, [operation], expected_revision)
         return result, await self.get(scope, workspace_id, project_id, plan_id)
 
-    async def _set_scene_details(
+    async def set_scene_details(
         self,
         scope: AccessScope,
         workspace_id: str,
@@ -842,6 +864,19 @@ class PlanService:
         operation = UpdatePlanItemOp(id=plan_id, details=details)
         result = await self._commit(scope, workspace_id, project_id, [operation], expected_revision)
         return result, await self.get(scope, workspace_id, project_id, plan_id)
+
+    async def _set_scene_details(
+        self,
+        scope: AccessScope,
+        workspace_id: str,
+        project_id: str,
+        plan_id: str,
+        details_for: Callable[[dict[str, str]], dict[str, str]],
+        expected_revision: int,
+    ) -> tuple[CommitResult, PlanItem]:
+        return await self.set_scene_details(
+            scope, workspace_id, project_id, plan_id, details_for, expected_revision
+        )
 
     async def set_reveals(
         self,
@@ -880,7 +915,7 @@ class PlanService:
         project_id: str,
         plan_id: str,
         *,
-        when: object | None,
+        when: WorldTime | None,
         expected_revision: int,
     ) -> tuple[CommitResult, PlanItem]:
         """Say when in story time a scene happens, or clear it."""
@@ -1253,13 +1288,13 @@ class PlanService:
         return result, len(doomed)
 
 
-def _world_at(story: Story, moment: object, times: dict) -> tuple[World, World]:
+def _world_at(story: Story, moment: Interval, times: dict[str, Any]) -> tuple[World, World]:
     """The story at one moment: facts certainly true then, and those that may be."""
     sure, maybe = [], []
     for fact in story.facts:
         if fact.closed_revision is not None:
             continue
-        truth = true_at(fact_span(fact, times), moment)  # type: ignore[arg-type]
+        truth = true_at(fact_span(fact, times), moment)
         if truth is Truth.TRUE:
             sure.append(fact)
         if truth is not Truth.FALSE:

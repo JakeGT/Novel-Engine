@@ -134,7 +134,7 @@ class BeatSheetService:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         await self._scene(workspace_id, project_id, plan_id)
         branch_id = await self._branch_id(workspace_id, project_id)
-        return await self._store.get_beat_sheet(  # type: ignore[no-any-return]
+        return await self._store.get_beat_sheet(
             workspace_id, project_id, plan_id, branch_id=branch_id
         )
 

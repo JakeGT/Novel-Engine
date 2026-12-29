@@ -209,8 +209,8 @@ export function RuleDialog({
                   ))}
                   {found.example_results.length > 0 && (
                     <ul className="rule-examples" aria-label="Examples">
-                      {found.example_results.map((item, index) => (
-                        <li key={index} className={item.agrees ? '' : 'disagrees'}>
+                      {found.example_results.map((item) => (
+                        <li key={`${item.expect}:${item.outcome}:${item.description}`} className={item.agrees ? '' : 'disagrees'}>
                           {item.agrees
                             ? item.outcome === 'caught'
                               ? 'Would warn about: '

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -30,6 +31,15 @@ def affected_rows(result: Any) -> int:
     if isinstance(result, CursorResult):
         return int(result.rowcount or 0)
     return int(getattr(result, "rowcount", 0) or 0)
+
+
+def decode_json(value: Any, default: Any = None) -> Any:
+    """Decode a JSON/JSONB database value that may arrive as a JSON string or parsed object."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return json.loads(value) if value else default
+    return value
 
 
 def create_engine(settings: Settings) -> AsyncEngine:

@@ -56,6 +56,7 @@ from backend.domain.canon.plans import (
     PlanItem,
     PlanRef,
 )
+from backend.domain.canon.propositions import entity_ref_id
 from backend.domain.canon.registry import Cardinality, PredicateSpec
 from backend.domain.canon.revisions import OriginKind
 from backend.domain.errors import ValidationError
@@ -338,7 +339,7 @@ def _fact_extras(fact: Fact, unit: str, event_names: dict[str, str]) -> str:
 
 
 def _value(fact_object: object, names: dict[str, str]) -> str:
-    target = getattr(fact_object, "entity_id", None)
+    target = entity_ref_id(fact_object)
     if target:
         return f"{names.get(target, target)} ({target})"
     return str(getattr(fact_object, "value", ""))
@@ -476,11 +477,11 @@ def story_links(
     """Pairs of entries one fact, belief or event apart."""
     pairs: list[tuple[str, str]] = []
     for fact in facts:
-        target = getattr(fact.proposition.object, "entity_id", None)
+        target = entity_ref_id(fact.proposition.object)
         if target:
             pairs.append((fact.proposition.subject_id, target))
     for belief in beliefs:
-        target = getattr(belief.proposition.object, "entity_id", None)
+        target = entity_ref_id(belief.proposition.object)
         pairs.append((belief.holder_entity_id, belief.proposition.subject_id))
         if target:
             pairs.append((belief.holder_entity_id, target))
@@ -558,9 +559,7 @@ class CanonChangeWorkflow(CanonCreationWorkflow):
     async def _unit(self, workspace_id: str, project_id: str) -> str:
         if self._clocks is None:
             return "year"
-        unit = await self._clocks.get_unit(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        unit = await self._clocks.get_unit(workspace_id=workspace_id, project_id=project_id)
         return unit or "year"
 
     async def _events(self, workspace_id: str, project_id: str) -> list[Event]:
@@ -575,7 +574,7 @@ class CanonChangeWorkflow(CanonCreationWorkflow):
         """Entries the author's own writing names in the same passages as named ones."""
         if self._passages is None or not named:
             return []
-        passages = await self._passages.mentioning(  # type: ignore[attr-defined]
+        passages = await self._passages.mentioning(
             workspace_id=workspace_id,
             project_id=project_id,
             entity_ids=list(named),
@@ -691,7 +690,7 @@ class CanonChangeWorkflow(CanonCreationWorkflow):
             )
         for fact in facts:
             subject = fact.proposition.subject_id
-            target = getattr(fact.proposition.object, "entity_id", None)
+            target = entity_ref_id(fact.proposition.object)
             lines.append(
                 Line(
                     "facts",
@@ -720,7 +719,7 @@ class CanonChangeWorkflow(CanonCreationWorkflow):
             )
         for belief in beliefs:
             subject = belief.proposition.subject_id
-            target = getattr(belief.proposition.object, "entity_id", None)
+            target = entity_ref_id(belief.proposition.object)
             lines.append(
                 Line(
                     "beliefs",
@@ -1305,13 +1304,16 @@ class CanonChangeWorkflow(CanonCreationWorkflow):
                 for op in refs.values()
                 if op is not None
             ]
+
+            def _resolved_ref(ref_id: str) -> str:
+                created = refs.get(ref_id)
+                return created.id if created is not None else swap.get(ref_id, ref_id)
+
             items = [
                 item.model_copy(
                     update={
                         "entries": [
-                            entry.model_copy(update={"ref": refs[entry.ref].id})  # type: ignore[union-attr]
-                            if refs.get(entry.ref) is not None
-                            else entry.model_copy(update={"ref": swap.get(entry.ref, entry.ref)})
+                            entry.model_copy(update={"ref": _resolved_ref(entry.ref)})
                             for entry in item.entries
                         ]
                     }
@@ -1676,7 +1678,7 @@ class CanonChangeWorkflow(CanonCreationWorkflow):
             for fact in facts:
                 if fact.id in ending:
                     continue
-                target = getattr(fact.proposition.object, "entity_id", None)
+                target = entity_ref_id(fact.proposition.object)
                 if entity.id in (fact.proposition.subject_id, target):
                     mentions += 1
             if mentions:
@@ -1843,7 +1845,7 @@ def _fits(record: Any, entity_id: str, new_type: str, predicates: dict[str, Pred
         return True
     if proposition.subject_id == entity_id and new_type not in spec.subject_types:
         return False
-    target = getattr(proposition.object, "entity_id", None)
+    target = entity_ref_id(proposition.object)
     return not (target == entity_id and spec.object_types and new_type not in spec.object_types)
 
 
@@ -1868,7 +1870,7 @@ def _kind_problem(
         return (
             f"{old} cannot become {_kind_words(kind)}: it is not said of a {subject_type.lower()}"
         )
-    target_id = getattr(fact.proposition.object, "entity_id", None)
+    target_id = entity_ref_id(fact.proposition.object)
     if target_id is not None and spec.object_types:
         target = active.get(target_id)
         target_type = retyped.get(target_id) or (target.type if target else "")

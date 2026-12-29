@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.rules import RuleBody, RuleExample, RuleStatus, StoryRule
 from backend.domain.validation import RuleEnforcement
 
@@ -211,7 +211,7 @@ class PostgresRuleStore:
                 ),
                 {"ws": workspace_id, "pj": project_id, "id": rule_id},
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def delete_project(self, workspace_id: str, project_id: str) -> int:
         async with session_scope(self._session_factory) as db:
@@ -219,11 +219,11 @@ class PostgresRuleStore:
                 text("DELETE FROM story_rules WHERE workspace_id = :ws AND project_id = :pj"),
                 {"ws": workspace_id, "pj": project_id},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def delete_workspace(self, workspace_id: str) -> int:
         async with session_scope(self._session_factory) as db:
             result = await db.execute(
                 text("DELETE FROM story_rules WHERE workspace_id = :ws"), {"ws": workspace_id}
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)

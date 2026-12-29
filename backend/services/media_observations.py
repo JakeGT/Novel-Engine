@@ -436,17 +436,17 @@ class MediaObservationService:
     # ------------------------------------------------------------------ reading
 
     async def _asset(self, workspace_id: str, project_id: str, asset_id: str) -> MediaAsset:
-        asset = await self._media._media.get_asset(  # noqa: SLF001 - same media boundary
+        asset = await self._media.media_store.get_asset(
             workspace_id=workspace_id, project_id=project_id, asset_id=asset_id
         )
         if asset is None or asset.lifecycle is not AssetLifecycle.ACTIVE:
             raise NotFoundError("That picture was not found.")
-        return asset  # type: ignore[no-any-return]
+        return asset
 
     async def _versions(
         self, workspace_id: str, project_id: str, asset_id: str
     ) -> list[MediaAssetVersion]:
-        return await self._media._media.list_versions(  # type: ignore[no-any-return]  # noqa: SLF001
+        return await self._media.media_store.list_versions(
             workspace_id=workspace_id, project_id=project_id, asset_id=asset_id
         )
 
@@ -855,12 +855,12 @@ class MediaObservationService:
             return found
         assets = {
             asset.id: asset
-            for asset in await self._media._media.list_assets(  # noqa: SLF001
+            for asset in await self._media.media_store.list_assets(
                 workspace_id=workspace_id, project_id=project_id, limit=2000
             )
             if asset.id in set(ids)
         }
-        versions = await self._media._media.list_versions_for_assets(  # noqa: SLF001
+        versions = await self._media.media_store.list_versions_for_assets(
             workspace_id=workspace_id, project_id=project_id, asset_ids=ids
         )
         observations = await self._store.for_assets(
@@ -1063,7 +1063,7 @@ class MediaObservationService:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -1311,7 +1311,7 @@ class MediaObservationService:
         )
         if found is None:
             raise NotFoundError("That observation was not found.")
-        return found  # type: ignore[no-any-return]
+        return found
 
     async def review(
         self,
@@ -1620,7 +1620,7 @@ class MediaObservationService:
             timed=applies_from is not None or applies_until is not None,
             one_version=version_id is not None,
         )
-        return link  # type: ignore[no-any-return]
+        return link
 
     # ------------------------------------------------------------- archives
 
@@ -1632,7 +1632,7 @@ class MediaObservationService:
         about it goes with it, and only its tombstone stays."""
         assets = [
             asset
-            for asset in await self._media._media.list_assets(  # noqa: SLF001
+            for asset in await self._media.media_store.list_assets(
                 workspace_id=workspace_id, project_id=project_id, limit=100_000
             )
             if asset.lifecycle is not AssetLifecycle.DELETED
@@ -1674,7 +1674,7 @@ class MediaObservationService:
         once offered as a fact comes back without that link: the proposal is not carried."""
         assets = {
             asset.id
-            for asset in await self._media._media.list_assets(  # noqa: SLF001
+            for asset in await self._media.media_store.list_assets(
                 workspace_id=workspace_id, project_id=project_id, limit=100_000
             )
         }
