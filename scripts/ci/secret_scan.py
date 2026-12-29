@@ -34,12 +34,15 @@ PLACEHOLDER_MARKERS = (
     "redacted",
     "dummy",
     "fake",
-    "<",
     "xxx",
 )
 
-ALLOWLIST_SUBSTRINGS = (
-    "tests/",
+# Explicit placeholder tokens like <API_KEY> or <your-token>, without letting
+# HTML tags (`<input value="sk-...">`) or `<` comparisons disable scanning.
+ANGLE_PLACEHOLDER_RE = re.compile(r"<[A-Za-z][A-Za-z0-9_ .-]{1,40}>")
+
+ALLOWLIST_PREFIXES = ("tests/",)
+ALLOWLIST_EXACT = (
     ".env.example",
     "scripts/ci/secret_scan.py",
 )
@@ -53,7 +56,11 @@ def _mask(value: str) -> str:
 
 def is_allowlisted(path: str) -> bool:
     normalized = path.replace("\\", "/")
-    return any(marker in normalized for marker in ALLOWLIST_SUBSTRINGS)
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    if normalized in ALLOWLIST_EXACT:
+        return True
+    return any(normalized.startswith(prefix) for prefix in ALLOWLIST_PREFIXES)
 
 
 def scan_text(text: str) -> list[tuple[str, int, str]]:
@@ -66,6 +73,8 @@ def scan_text(text: str) -> list[tuple[str, int, str]]:
         for name, pattern in SECRET_PATTERNS.items():
             match = pattern.search(line)
             if match:
+                if ANGLE_PLACEHOLDER_RE.search(match.group(0)):
+                    continue
                 findings.append((name, line_number, _mask(match.group(0))))
     return findings
 

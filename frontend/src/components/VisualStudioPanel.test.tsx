@@ -49,7 +49,7 @@ describe('VisualStudioPanel', () => {
     })
 
     await user.click(await screen.findByRole('button', { name: 'Preview what will be used' }))
-    expect(await screen.findByText(/1 secret fact\(s\) kept out/i)).toBeInTheDocument()
+    expect(await screen.findByText(/1 secret fact kept out/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Generate draft' }))
     expectPlainLanguage(container)
     await expectAccessible(container)

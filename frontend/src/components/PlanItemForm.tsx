@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, type CanonEntity, type PlanItem, type PlanKind, type PlanRef, type SceneIntent } from '../api/client'
-import { parseRows, toRows, type AttributeRow } from '../attributes'
+import { parseRows, emptyAttributeRow, toRows, type AttributeRow } from '../attributes'
 import { OUTCOMES } from '../lib/plan'
 import { planKindLabel, typeLabel } from '../lib/words'
 import { useCanonWrite, useProject } from '../project'
@@ -102,7 +102,7 @@ export function PlanItemForm({ item, kind, parentId, entries, threads, onSaved, 
   const [goal, setGoal] = useState(item?.intent?.goal ?? '')
   const [obstacle, setObstacle] = useState(item?.intent?.obstacle ?? '')
   const [outcome, setOutcome] = useState<string>(item?.intent?.outcome ?? '')
-  const [rows, setRows] = useState<AttributeRow[]>(toRows(item?.details))
+  const [rows, setRows] = useState<AttributeRow[]>(() => toRows(item?.details))
   const [problems, setProblems] = useState<Record<string, string>>({})
 
   const active = entries.filter((entry) => entry.lifecycle === 'active')
@@ -289,7 +289,7 @@ export function PlanItemForm({ item, kind, parentId, entries, threads, onSaved, 
           <legend className="sr-only">Notes</legend>
           <p className="hint small muted">Short notes of your own, like “stakes: the lighthouse licence”.</p>
           {rows.map((row, index) => (
-            <div className="pair" key={index}>
+            <div className="pair" key={row.id ?? index}>
               <label className="mini">
                 <span>Note</span>
                 <input aria-label={`Note ${index + 1} name`} value={row.key} onChange={(event) => setRow(index, { key: event.target.value })} />
@@ -319,7 +319,7 @@ export function PlanItemForm({ item, kind, parentId, entries, threads, onSaved, 
             </div>
           ))}
           <div>
-            <Button size="sm" icon="plus" onClick={() => setRows((list) => [...list, { key: '', value: '' }])}>
+            <Button size="sm" icon="plus" onClick={() => setRows((list) => [...list, emptyAttributeRow()])}>
               Add a note
             </Button>
           </div>

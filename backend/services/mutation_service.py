@@ -9,10 +9,17 @@ rebuildable projection.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from backend.services.delegation_service import DelegationService
+    from backend.services.tenancy_service import TenancyService
+
+
 import hashlib
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -411,7 +418,7 @@ class MutationService:
         journal: CanonJournalPort,
         repository: CanonRepositoryPort,
         *,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
         validator: AuthoritativeValidator | None = None,
         schema_store: SchemaVersionStorePort | None = None,
@@ -426,14 +433,14 @@ class MutationService:
         self._schema_store = schema_store
         # "Keep the safe ones for me" (AST-EXP-015): told about every commit of the
         # assistant's work, and asked whether a suggestion may be kept. Set by the container.
-        self.delegation: object | None = None
+        self.delegation: DelegationService | None = None
 
     async def _authorize(
         self, scope: AccessScope, workspace_id: str, project_id: str, permission: Permission
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     async def create_draft(
         self,
@@ -615,22 +622,19 @@ class MutationService:
         record_type = _TARGET_RECORD[operation.operation_type]
         target_id = str(operation.payload.get("id", ""))
         scope = {"workspace_id": mutation.workspace_id, "project_id": mutation.project_id}
-        record: object | None
-        if record_type == "entity":
-            record = await self._repository.get_entity(**scope, entity_id=target_id)
-        elif record_type == "fact":
-            record = await self._repository.get_fact(**scope, fact_id=target_id)
-        elif record_type == "belief":
-            record = await self._repository.get_belief(**scope, belief_id=target_id)
-        elif record_type == "event":
-            record = await self._repository.get_event(**scope, event_id=target_id)
-        elif record_type == "plan_item":
-            record = await self._repository.get_plan_item(**scope, plan_id=target_id)
-        else:
-            record = await self._repository.get_link(**scope, link_id=target_id)
+        loaders: dict[str, tuple[Callable[..., Any], str]] = {
+            "entity": (self._repository.get_entity, "entity_id"),
+            "fact": (self._repository.get_fact, "fact_id"),
+            "belief": (self._repository.get_belief, "belief_id"),
+            "event": (self._repository.get_event, "event_id"),
+            "plan_item": (self._repository.get_plan_item, "plan_id"),
+            "asset_link": (self._repository.get_link, "link_id"),
+        }
+        loader, id_param = loaders.get(record_type, (self._repository.get_link, "link_id"))
+        record: Any = await loader(**scope, **{id_param: target_id})
         if record is None:
             return {}
-        return record.model_dump(mode="json")  # type: ignore[attr-defined,no-any-return]
+        return dict(record.model_dump(mode="json"))
 
     async def review(self, scope: AccessScope, mutation_id: str) -> MutationReview:
         mutation = await self._require(scope, mutation_id, Permission.PROJECT_READ)
@@ -867,10 +871,10 @@ class MutationService:
         """
         if self.delegation is None:
             return mutation
-        considered = await self.delegation.consider(  # type: ignore[attr-defined]
+        considered = await self.delegation.consider(
             scope, mutation.id, via=via, validation=validation
         )
-        return considered.mutation  # type: ignore[no-any-return]
+        return considered.mutation
 
     async def return_to_review(self, scope: AccessScope, mutation_id: str, reason: str) -> None:
         """Send an approved suggestion that was not committed back to the review queue."""
@@ -1168,7 +1172,7 @@ class MutationService:
         _record_commit(mutation.origin, "committed", duration, len(resolved))
         if self.delegation is not None and mutation.status is not MutationStatus.COMMITTED:
             try:
-                await self.delegation.committed(scope, mutation, accepted, revision)  # type: ignore[attr-defined]
+                await self.delegation.committed(scope, mutation, accepted, revision)
             except Exception as error:  # noqa: BLE001 - the commit itself has succeeded
                 log_event(
                     logger,

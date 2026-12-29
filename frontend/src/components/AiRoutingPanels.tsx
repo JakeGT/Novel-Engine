@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { api, type AiProvider, type Scope } from '../api/client'
+import { api, isApiError, type AiProvider, type Scope } from '../api/client'
 import type { components } from '../api/schema'
+import { words } from '../lib/words'
 import { Badge, Button, ConfirmDialog, ErrorNotice, Field } from './ui'
 
 type Schemas = components['schemas']
@@ -35,6 +36,9 @@ export function HostedAupBanner({ workspaceId }: { workspaceId: string }) {
     },
   })
 
+  if (status.isError && !(isApiError(status.error) && status.error.status === 404)) {
+    return <ErrorNotice error={status.error} prefix="Could not check hosted policy status" />
+  }
   if (!status.data || !status.data.required || status.data.accepted) return null
 
   return (
@@ -148,7 +152,10 @@ export function CustomEndpointsCard({
           <span className="muted small"> · {list.length} configured</span>
         )}
       </summary>
-      <div className="stack" style={{ marginTop: '0.85rem' }}>
+      <div className="stack mt-md">
+        {endpoints.isError && !(isApiError(endpoints.error) && endpoints.error.status === 404) && (
+          <ErrorNotice error={endpoints.error} prefix="Could not load custom endpoints" />
+        )}
         <p className="muted small">
           Connect any OpenAI-compatible API (such as Featherless, NanoGPT, LLM Gateway, or a
           self-hosted vLLM server).{' '}
@@ -159,18 +166,9 @@ export function CustomEndpointsCard({
         </p>
 
         {list.length > 0 && (
-          <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+          <ul className="stack list-reset">
             {list.map((ep) => (
-              <li
-                key={ep.id}
-                className="row"
-                style={{
-                  justifyContent: 'space-between',
-                  padding: '0.6rem 0.75rem',
-                  border: '1px solid var(--line)',
-                  borderRadius: '8px',
-                }}
-              >
+              <li key={ep.id} className="row spread panel-inset">
                 <div className="grow">
                   <strong>{ep.label}</strong>{' '}
                   <span className="muted small">{ep.base_url}</span>
@@ -367,25 +365,14 @@ function RoleRow({
       : 'Inherits default'
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="stack"
-      style={{
-        padding: '0.75rem',
-        border: '1px solid var(--line)',
-        borderRadius: '8px',
-      }}
-      noValidate
-    >
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+    <form onSubmit={handleSubmit} className="stack panel-inset" noValidate>
+      <div className="row spread row-baseline">
         <div>
           <strong>{label}</strong>{' '}
           <Badge tone={override ? 'accent' : 'neutral'}>
-            {override ? `Override (${override.source})` : resolved?.source ?? 'default'}
+            {override ? `Override (${words(override.source).toLowerCase()})` : resolved?.source ? words(resolved.source) : 'Default'}
           </Badge>
-          <p className="muted small" style={{ margin: '0.15rem 0 0' }}>
-            {description}
-          </p>
+          <p className="muted small mt-xs">{description}</p>
         </div>
         <span className="muted small">Active: {effectiveText}</span>
       </div>
@@ -420,7 +407,7 @@ function RoleRow({
           )}
         </Field>
       </div>
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+      <div className="row spread row-end">
         <Field label="Reasoning effort">
           {(props) => (
             <select
@@ -552,7 +539,13 @@ export function RoleRoutesCard({
             : 'All tasks use the default model'}
         </span>
       </summary>
-      <div className="stack" style={{ marginTop: '0.85rem' }}>
+      <div className="stack mt-md">
+        {routes.isError && !(isApiError(routes.error) && routes.error.status === 404) && (
+          <ErrorNotice error={routes.error} prefix="Could not load task model routes" />
+        )}
+        {endpoints.isError && !(isApiError(endpoints.error) && endpoints.error.status === 404) && (
+          <ErrorNotice error={endpoints.error} prefix="Could not load custom endpoints" />
+        )}
         <p className="muted small">
           {isProject
             ? 'Override the workspace models for this story alone (for example, routing an adult or dark story to a separate endpoint).'

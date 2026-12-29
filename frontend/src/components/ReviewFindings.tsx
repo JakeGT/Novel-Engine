@@ -1,6 +1,11 @@
 import { useId, useState } from 'react'
-import type { MutationValidation, ReviewDismissAsk, ReviewFinding } from '../api/client'
-import type { ReviewFindings } from '../lib/reviewFindings'
+import type { ReviewDismissAsk, ReviewFinding } from '../api/client'
+import {
+  DISMISSAL_REASONS as REASONS,
+  MAX_DISMISSAL_REASON as MAX_REASON,
+  dismissalReasonText,
+} from '../lib/dismissals'
+import type { Issue, ReviewFindings } from '../lib/reviewFindings'
 import { Button, ErrorNotice } from './ui'
 
 // Advisory findings on a proposal in review can be dismissed with a reason, for this
@@ -8,21 +13,10 @@ import { Button, ErrorNotice } from './ui'
 // stay the same: edit the change, or let the story change what it says, and it comes
 // back. A finding that must be fixed first is never dismissed.
 
-type Issue = MutationValidation['issues'][number]
 type Reason = ReviewDismissAsk['reason']
 
-const REASONS: { value: Reason; label: string }[] = [
-  { value: 'intended', label: 'Intended' },
-  { value: 'not_a_problem', label: 'Not a problem' },
-  { value: 'other', label: 'Other reason' },
-]
-const MAX_REASON = 200
-
 function reasonText(finding: ReviewFinding): string {
-  const dismissal = finding.dismissal
-  if (!dismissal) return ''
-  if (dismissal.reason === 'other') return `“${dismissal.note}”`
-  return REASONS.find((item) => item.value === dismissal.reason)?.label ?? 'Dismissed'
+  return finding.dismissal ? dismissalReasonText(finding.dismissal) : ''
 }
 
 function DismissForm({
@@ -101,7 +95,8 @@ function IssueNotice({
   const formId = useId()
   const blocking = issue.severity === 'blocking'
   const finding = !blocking ? reviewed?.find(issue) : undefined
-  if (finding?.dismissal) {
+  const dismissal = finding?.dismissal
+  if (finding && dismissal) {
     return (
       <div className="notice plain review-dismissed" role="note">
         <p className="muted">
@@ -113,7 +108,7 @@ function IssueNotice({
             variant="ghost"
             disabled={reviewed.undo.isPending}
             aria-label={`Bring back: ${issue.message}`}
-            onClick={() => reviewed.undo.mutate(finding.dismissal!.id)}
+            onClick={() => reviewed.undo.mutate(dismissal.id)}
           >
             Bring back
           </Button>

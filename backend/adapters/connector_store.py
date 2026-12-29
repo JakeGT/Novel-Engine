@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.connector import (
     ChannelRequest,
     CodeStatus,
@@ -493,7 +493,7 @@ class PostgresConnectorStore:
                 ),
                 {"at": at, "open_before": open_before, "read_before": read_before},
             )
-        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+        return affected_rows(result)
 
     async def request(self, request_id: str) -> ChannelRequest | None:
         async with session_scope(self._session_factory) as db:
@@ -577,7 +577,7 @@ class PostgresConnectorStore:
                 ),
                 {"ws": workspace_id, "project": project_id},
             )
-        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+        return affected_rows(result)
 
     async def delete_workspace(self, workspace_id: str) -> int:
         async with session_scope(self._session_factory) as db:
@@ -587,7 +587,7 @@ class PostgresConnectorStore:
                     text(f"DELETE FROM {table} WHERE workspace_id = :ws"),  # noqa: S608 - fixed names
                     {"ws": workspace_id},
                 )
-                total += result.rowcount or 0  # type: ignore[attr-defined]
+                total += affected_rows(result)
         return total
 
 

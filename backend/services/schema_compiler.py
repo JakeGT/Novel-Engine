@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -218,31 +219,47 @@ def _compile_field(spec: FieldDef) -> tuple[Any, FieldInfoLike]:
     if spec.field_type is FieldType.LIST:
         constraints["max_length"] = spec.max_items
 
-    annotation: Any
-    if spec.field_type is FieldType.STRING:
-        annotation = str
-        if spec.format is not None and spec.format is not StringFormat.TEXT:
-            pattern = _FORMAT_PATTERNS[spec.format]
-            constraints["pattern"] = pattern
-    elif spec.field_type is FieldType.INTEGER:
-        annotation = int
-    elif spec.field_type is FieldType.DECIMAL:
-        annotation = Decimal
-    elif spec.field_type is FieldType.BOOLEAN:
-        annotation = bool
-    elif spec.field_type is FieldType.ENUM:
-        annotation = _literal_enum(spec.values)
-    elif spec.field_type is FieldType.ENTITY_REF:
-        annotation = str
-    elif spec.field_type is FieldType.LIST and spec.items is not None:
-        item_annotation, _ = _compile_field(spec.items)
-        annotation = list[item_annotation]  # type: ignore[valid-type]
-    elif spec.field_type is FieldType.RECORD:
-        annotation = _compile_record(spec)
-    else:  # pragma: no cover - covered by meta-schema validators
-        raise SchemaCompilationError(f"unsupported field type {spec.field_type}")
-
+    annotation = _resolve_field_annotation(spec, constraints)
     return annotation, Field(default, **constraints)
+
+
+_PRIMITIVE_FIELD_ANNOTATIONS: dict[FieldType, Any] = {
+    FieldType.INTEGER: int,
+    FieldType.DECIMAL: Decimal,
+    FieldType.BOOLEAN: bool,
+    FieldType.ENTITY_REF: str,
+}
+
+
+def _compile_string_annotation(spec: FieldDef, constraints: dict[str, Any]) -> Any:
+    if spec.format is not None and spec.format is not StringFormat.TEXT:
+        constraints["pattern"] = _FORMAT_PATTERNS[spec.format]
+    return str
+
+
+def _compile_list_annotation(spec: FieldDef, _constraints: dict[str, Any]) -> Any:
+    if spec.items is None:  # pragma: no cover - covered by meta-schema validators
+        raise SchemaCompilationError(f"list field {spec.name!r} missing items")
+    item_annotation, _ = _compile_field(spec.items)
+    return list[item_annotation]  # type: ignore[valid-type]
+
+
+_COMPLEX_FIELD_COMPILERS: dict[FieldType, Callable[[FieldDef, dict[str, Any]], Any]] = {
+    FieldType.STRING: _compile_string_annotation,
+    FieldType.ENUM: lambda spec, _c: _literal_enum(spec.values),
+    FieldType.LIST: _compile_list_annotation,
+    FieldType.RECORD: lambda spec, _c: _compile_record(spec),
+}
+
+
+def _resolve_field_annotation(spec: FieldDef, constraints: dict[str, Any]) -> Any:
+    primitive = _PRIMITIVE_FIELD_ANNOTATIONS.get(spec.field_type)
+    if primitive is not None:
+        return primitive
+    compiler = _COMPLEX_FIELD_COMPILERS.get(spec.field_type)
+    if compiler is not None:
+        return compiler(spec, constraints)
+    raise SchemaCompilationError(f"unsupported field type {spec.field_type}")  # pragma: no cover
 
 
 def _compile_record(spec: FieldDef) -> type[BaseModel]:
@@ -254,7 +271,7 @@ def _compile_record(spec: FieldDef) -> type[BaseModel]:
 
 
 def _literal_enum(values: list[str]) -> Any:
-    return Literal[tuple(values)]  # type: ignore[valid-type]
+    return Literal[tuple(values)]
 
 
 def _entity_json_schema(extension: EntityExtension) -> dict[str, Any]:
@@ -272,39 +289,50 @@ def _entity_json_schema(extension: EntityExtension) -> dict[str, Any]:
     }
 
 
+def _string_json_schema(spec: FieldDef) -> dict[str, Any]:
+    schema: dict[str, Any] = {"type": "string"}
+    if spec.format is not None:
+        schema["format"] = spec.format.value
+    if spec.min_length is not None:
+        schema["minLength"] = spec.min_length
+    if spec.max_length is not None:
+        schema["maxLength"] = spec.max_length
+    return schema
+
+
+def _list_json_schema(spec: FieldDef) -> dict[str, Any]:
+    if spec.items is None:
+        raise ValueError(f"List field {spec.name!r} is missing an item specification.")
+    schema: dict[str, Any] = {"type": "array", "items": _field_json_schema(spec.items)}
+    if spec.max_items is not None:
+        schema["maxItems"] = spec.max_items
+    return schema
+
+
+def _record_json_schema(spec: FieldDef) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {n.name: _field_json_schema(n) for n in spec.fields},
+        "required": sorted(n.name for n in spec.fields if n.required),
+    }
+
+
 def _field_json_schema(spec: FieldDef) -> dict[str, Any]:
-    if spec.field_type is FieldType.STRING:
-        schema: dict[str, Any] = {"type": "string"}
-        if spec.format is not None:
-            schema["format"] = spec.format.value
-        if spec.min_length is not None:
-            schema["minLength"] = spec.min_length
-        if spec.max_length is not None:
-            schema["maxLength"] = spec.max_length
-        return schema
-    if spec.field_type is FieldType.INTEGER:
-        return _numeric_schema("integer", spec)
-    if spec.field_type is FieldType.DECIMAL:
-        return _numeric_schema("number", spec)
-    if spec.field_type is FieldType.BOOLEAN:
-        return {"type": "boolean"}
-    if spec.field_type is FieldType.ENUM:
-        return {"enum": list(spec.values)}
-    if spec.field_type is FieldType.ENTITY_REF:
-        return {"type": "string", "x-entity-types": list(spec.entity_types)}
-    if spec.field_type is FieldType.LIST:
-        schema = {"type": "array", "items": _field_json_schema(spec.items)}  # type: ignore[arg-type]
-        if spec.max_items is not None:
-            schema["maxItems"] = spec.max_items
-        return schema
-    if spec.field_type is FieldType.RECORD:
-        return {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {n.name: _field_json_schema(n) for n in spec.fields},
-            "required": sorted(n.name for n in spec.fields if n.required),
-        }
-    raise SchemaCompilationError(f"unsupported field type {spec.field_type}")  # pragma: no cover
+    builders: dict[FieldType, Callable[[FieldDef], dict[str, Any]]] = {
+        FieldType.STRING: _string_json_schema,
+        FieldType.INTEGER: lambda s: _numeric_schema("integer", s),
+        FieldType.DECIMAL: lambda s: _numeric_schema("number", s),
+        FieldType.BOOLEAN: lambda _s: {"type": "boolean"},
+        FieldType.ENUM: lambda s: {"enum": list(s.values)},
+        FieldType.ENTITY_REF: lambda s: {"type": "string", "x-entity-types": list(s.entity_types)},
+        FieldType.LIST: _list_json_schema,
+        FieldType.RECORD: _record_json_schema,
+    }
+    builder = builders.get(spec.field_type)
+    if builder is None:  # pragma: no cover
+        raise SchemaCompilationError(f"unsupported field type {spec.field_type}")
+    return builder(spec)
 
 
 def _numeric_schema(kind: str, spec: FieldDef) -> dict[str, Any]:

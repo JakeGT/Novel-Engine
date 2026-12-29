@@ -16,19 +16,17 @@ import { JobProgress } from '../components/StudioWork'
 import { Badge, Button, ErrorNotice, Loading } from '../components/ui'
 import { WhenField } from '../components/WhenField'
 import { usePictureUrl } from '../lib/pictures'
+import { pollWhile } from '../lib/polling'
 import { boxStyle, toFractions, type PixelBox } from '../lib/regions'
 import { useStoryClock } from '../lib/storytime'
 import { isFinished, tokenCount } from '../lib/studio'
-import { plural } from '../lib/words'
+import { formatBytes, plural } from '../lib/words'
 import { scopedKey, useEntries, useProject } from '../project'
 import '../styles/picture.css'
 
 const JOB_EVERY = 1500
 
-function size(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
+const size = (bytes: number) => formatBytes(bytes, { roundKb: true })
 
 const TYPE_WORDS: Record<string, string> = {
   'image/png': 'PNG',
@@ -563,7 +561,7 @@ function Describe({ picture, marked, onMark }: { picture: Picture; marked: Pictu
     queryKey: scopedKey(scope, 'picture-describe-job', jobId),
     queryFn: () => api.job(scope, jobId as string),
     enabled: Boolean(jobId),
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data) ? false : JOB_EVERY),
+    refetchInterval: (query) => pollWhile(query, JOB_EVERY, (data) => !(data && isFinished(data))),
   })
   const done = isFinished(job.data)
   useEffect(() => {
@@ -611,6 +609,7 @@ function Describe({ picture, marked, onMark }: { picture: Picture; marked: Pictu
           <ErrorNotice error={estimate.error ?? start.error} prefix="Could not describe the picture" />
         </div>
       )}
+      <ErrorNotice error={job.error} prefix="Could not check description progress" />
       {job.data && running && (
         <JobProgress job={job.data} stopping={stop.isPending} error={stop.error} onStop={() => stop.mutate()} />
       )}

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { shouldHoldFor401 } from './reauth'
+import { pingSession, shouldHoldFor401 } from './reauth'
 
 const EVERY_MS = 4 * 60_000
 
@@ -13,9 +13,7 @@ export function KeepSignedIn() {
     const touch = () => {
       // Only once signed in, and only when the tab is in use or being returned to.
       if (!shouldHoldFor401() || document.visibilityState !== 'visible') return
-      void fetch('/auth/me', { credentials: 'include', headers: { Accept: 'application/json' } }).catch(
-        () => undefined,
-      )
+      void pingSession()
     }
     const timer = window.setInterval(touch, EVERY_MS)
     document.addEventListener('visibilitychange', touch)

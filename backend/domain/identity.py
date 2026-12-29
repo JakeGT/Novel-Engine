@@ -38,17 +38,6 @@ class User(BaseModel):
     created_at: datetime = Field(default_factory=utcnow)
 
 
-class ExternalIdentity(BaseModel):
-    """A user's link to one provider identity, keyed by (issuer, subject)."""
-
-    issuer: str
-    subject: str
-    user_id: str
-    email: str | None = None
-    display_name: str | None = None
-    linked_at: datetime = Field(default_factory=utcnow)
-
-
 class IdentityClaims(BaseModel):
     """Validated claims from an identity provider. ``raw`` is never persisted verbatim."""
 
@@ -98,7 +87,7 @@ class LoginAttempt(BaseModel):
 
 @dataclass(frozen=True)
 class AccessScope:
-    """Request/job scope. Workspace/project are optional until tenancy lands (1B/1D)."""
+    """Request/job scope carrying actor, auth mode, correlation, and tenant ids."""
 
     actor_user_id: str
     auth_mode: AuthMode
@@ -121,7 +110,3 @@ class InvalidIdentityToken(IdentityError):
 
 class StaleSignIn(IdentityError):
     """A fresh sign-in was asked for, but the provider did not just authenticate."""
-
-
-class SessionInvalid(IdentityError):
-    """The session is missing, expired, or revoked."""

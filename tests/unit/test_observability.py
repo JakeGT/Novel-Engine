@@ -142,8 +142,17 @@ def test_scrubbing_keeps_ids_and_drops_anything_else_attached_to_an_event() -> N
     assert "Mara" not in str(scrubbed) and "Salt Road" not in str(scrubbed)
 
 
-def test_identifying_a_request_does_nothing_when_reporting_is_off() -> None:
-    from backend.core.observability import identify_request
+def test_identifying_a_request_does_nothing_when_reporting_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
 
-    # Must be safe to call on every request of a site with no DSN.
-    identify_request(user_id="usr_1", workspace_id="ws_1", project_id="prj_1", auth_mode="local")
+    from backend.core import observability
+
+    monkeypatch.setattr(observability, "_initialized", False)
+    # Fail loudly if identify_request tries to import or touch sentry_sdk while disabled.
+    monkeypatch.setitem(sys.modules, "sentry_sdk", None)
+    result = observability.identify_request(
+        user_id="usr_1", workspace_id="ws_1", project_id="prj_1", auth_mode="local"
+    )
+    assert result is None

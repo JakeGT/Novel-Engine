@@ -44,6 +44,7 @@ def test_the_runbooks_have_queries_to_check() -> None:
 def test_a_runbook_query_runs_on_the_current_schema(disposable_database, runbook, sql) -> None:
     with psycopg.connect(disposable_database.psycopg_dsn) as connection:
         try:
-            connection.execute(sql)
+            cursor = connection.execute(sql)
+            assert cursor.statusmessage
         finally:
             connection.rollback()

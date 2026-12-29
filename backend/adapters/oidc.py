@@ -208,7 +208,13 @@ class OIDCIdentityProvider:
     ) -> str:
         try:
             discovery = await self._discover()
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - logout must still complete locally
+            log_event(
+                logger,
+                "oidc.logout_discovery_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return post_logout_redirect_uri
         endpoint = discovery.get("end_session_endpoint")
         if not endpoint:

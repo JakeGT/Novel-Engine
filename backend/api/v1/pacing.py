@@ -23,7 +23,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["pacing"])
 
 
 def get_pacing_service(container: Container = Depends(get_container)) -> PacingService:
-    return container.pacing_service  # type: ignore[no-any-return]
+    return container.pacing_service
 
 
 class ScenePacingModel(BaseModel):

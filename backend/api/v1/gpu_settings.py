@@ -69,7 +69,7 @@ async def _authorize_workspace_admin(
     container: Container, scope: AccessScope, workspace_id: str
 ) -> None:
     if container.settings.is_hosted and container.tenancy_service is not None:
-        await container.tenancy_service.require_workspace(
+        await container.tenancy_service.require_permission(
             scope, workspace_id, Permission.WORKSPACE_ADMIN
         )
 

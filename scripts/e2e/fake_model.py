@@ -11,6 +11,7 @@ import json
 import re
 import threading
 import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -484,36 +485,33 @@ def _plan_draft(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_STRUCTURED_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "IntentDraft": _intent,
+    "BridgeSheet": _bridges,
+    "StageSheet": _stages,
+    "PictureDescription": _describe,
+    "PictureNotes": _picture_check,
+    "CheckNotes": _check,
+    "PassageDraft": _read,
+    "SceneDraft": _read,
+    "PlanCardDraft": _plan_card,
+    "ChangePlan": _change,
+    "PremiseRound": _premise,
+    "LinkPlan": _links,
+    "PlanDraft": _plan_draft,
+    # A fixed, plain summary (CTX-006): the author keeps, corrects or turns it down.
+    "SceneSummaryDraft": lambda _body: {
+        "summary": "Someone arrives at the harbour and is not welcomed."
+    },
+}
+
+
 def _structured(name: str, body: dict[str, Any]) -> dict[str, Any]:
-    if name == "IntentDraft":
-        return _intent(body)
-    if name == "BridgeSheet":
-        return _bridges(body)
-    if name == "StageSheet":
-        return _stages(body)
-    if name == "PictureDescription":
-        return _describe(body)
-    if name == "PictureNotes":
-        return _picture_check(body)
-    if name == "CheckNotes":
-        return _check(body)
+    handler = _STRUCTURED_HANDLERS.get(name)
+    if handler is not None:
+        return handler(body)
     if "Review" in name:
         return REVIEW
-    if name in ("PassageDraft", "SceneDraft"):
-        return _read(body)
-    if name == "PlanCardDraft":
-        return _plan_card(body)
-    if name == "ChangePlan":
-        return _change(body)
-    if name == "PremiseRound":
-        return _premise(body)
-    if name == "LinkPlan":
-        return _links(body)
-    if name == "PlanDraft":
-        return _plan_draft(body)
-    if name == "SceneSummaryDraft":
-        # A fixed, plain summary (CTX-006): the author keeps, corrects or turns it down.
-        return {"summary": "Someone arrives at the harbour and is not welcomed."}
     return {}
 
 

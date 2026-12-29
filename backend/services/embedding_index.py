@@ -36,6 +36,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from backend.adapters.image_processor import ImageRejected
 from backend.core.logging import log_event
 from backend.domain.embedding import (
     EmbeddingError,
@@ -48,6 +49,7 @@ from backend.domain.embedding import (
     VectorRow,
 )
 from backend.domain.media_observations import region_caption
+from backend.domain.objects import ObjectNotFound, ObjectStoreError
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +256,13 @@ class EmbeddingIndexService:
     def configured_ready(self) -> bool:
         try:
             return self._embedder is not None and bool(self._embedder.available())
-        except Exception:  # noqa: BLE001 - an unavailable model is simply not ready
+        except Exception as error:  # noqa: BLE001 - an unavailable model is simply not ready
+            log_event(
+                logger,
+                "embedding.readiness_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
     def _matches(self, generation: Generation | None) -> bool:
@@ -276,8 +284,9 @@ class EmbeddingIndexService:
         if self._embedder is None:
             configured: dict[str, Any] = {"provider": "none", "available": False}
         else:
-            health = self._embedder.health()
-            space = self._embedder.space
+            health, space = await asyncio.to_thread(
+                lambda: (self._embedder.health(), self._embedder.space)
+            )
             configured = {
                 "model": space.model,
                 "revision": space.revision,
@@ -364,13 +373,16 @@ class EmbeddingIndexService:
         """Make an empty generation for the configured model beside the one in use."""
         if self._embedder is None:
             raise EmbeddingError("search by meaning is switched off; there is nothing to build")
-        if not self.configured_ready():
-            raise EmbeddingError(
-                str(self._embedder.health().reason or "the model for search is not available")
+        ready, reason, space = await asyncio.to_thread(
+            lambda: (
+                self.configured_ready(),
+                str(self._embedder.health().reason or "the model for search is not available"),
+                self._embedder.space,
             )
-        generation: Generation = await self._call(
-            "create_building", self._embedder.space, note=note
         )
+        if not ready:
+            raise EmbeddingError(reason)
+        generation: Generation = await self._call("create_building", space, note=note)
         log_event(logger, "embedding.build_started", generation=generation.id)
         return generation
 
@@ -615,7 +627,19 @@ class EmbeddingIndexService:
                             task=EmbeddingTask.DOCUMENT,
                         )
                     )[0]
-                except Exception:  # noqa: BLE001 - an unreadable part is counted, not fatal
+                except (
+                    ObjectNotFound,
+                    ObjectStoreError,
+                    ImageRejected,
+                    EmbeddingError,
+                    OSError,
+                ) as error:
+                    log_event(
+                        logger,
+                        "embedding.region_unreadable",
+                        level=logging.WARNING,
+                        error_type=type(error).__name__,
+                    )
                     report.regions_unreadable += 1
                     continue
                 row = VectorRow(
@@ -762,7 +786,13 @@ class EmbeddingIndexService:
                 continue
             try:
                 data = await asyncio.to_thread(self._objects.open, picture.object_key, **scope)
-            except Exception:  # noqa: BLE001 - a missing copy is counted, not fatal
+            except (ObjectNotFound, ObjectStoreError, OSError) as error:
+                log_event(
+                    logger,
+                    "embedding.picture_unreadable",
+                    level=logging.WARNING,
+                    error_type=type(error).__name__,
+                )
                 report.pictures_unreadable += 1
                 continue
             item = ImageInput(data=data, media_type=picture.content_type, checksum=picture.checksum)

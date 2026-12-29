@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.context import (
     IndexWaiting,
     SavedManifest,
@@ -96,6 +96,29 @@ class PostgresPassageStore:
                 )
             ).all()
         return [_passage(row) for row in rows]
+
+    async def for_sources(
+        self, *, workspace_id: str, project_id: str, source_ids: Sequence[str]
+    ) -> dict[str, list[IndexedPassage]]:
+        """Batch-load indexed passages for multiple source texts in one query."""
+        ids = list(dict.fromkeys(source_ids))
+        if not ids:
+            return {}
+        async with session_scope(self._session_factory) as db:
+            rows = (
+                await db.execute(
+                    text(
+                        "SELECT * FROM text_passages WHERE workspace_id = :w AND project_id = :p "
+                        "AND source_id = ANY(:s) ORDER BY source_id, number"
+                    ),
+                    {"w": workspace_id, "p": project_id, "s": ids},
+                )
+            ).all()
+        grouped: dict[str, list[IndexedPassage]] = {sid: [] for sid in ids}
+        for row in rows:
+            passage = _passage(row)
+            grouped.setdefault(passage.source_id, []).append(passage)
+        return grouped
 
     async def mentioning(
         self, *, workspace_id: str, project_id: str, entity_ids: Sequence[str], limit: int = 200
@@ -288,7 +311,7 @@ class PostgresPassageQueue:
                 ),
                 scope,
             )
-            if removed.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(removed):
                 return True
             await db.execute(
                 text(
@@ -322,7 +345,7 @@ class PostgresPassageQueue:
                 ),
                 {**scope, "e": error[:200], "after": retry_after_seconds},
             )
-            if counted.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(counted):
                 return True
             await db.execute(
                 text(

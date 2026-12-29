@@ -69,7 +69,7 @@ export function ClaimsPanel({ entity }: { entity: CanonEntity }) {
                 <span className="grow">
                   <span className="sentence">{claimSentence(claim, entries.names)}</span>
                   {(narrated || scene || heard.length > 0) && (
-                    <span className="muted small" style={{ display: 'block' }}>
+                    <span className="muted small block">
                       {[
                         narrated ? 'As narrator, perhaps unreliably' : '',
                         scene ? `In “${scene}”` : '',

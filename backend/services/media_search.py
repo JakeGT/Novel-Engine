@@ -23,10 +23,12 @@ Nothing here reads or logs the picture's bytes, the caption's words or any vecto
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
+from backend.core.logging import log_event
 from backend.domain.branching import working_branch_id
 from backend.domain.embedding import (
     EmbeddingError,
@@ -40,6 +42,7 @@ from backend.domain.embedding import (
 )
 from backend.services.embedding_index import MEDIA_KINDS, REGION_CAPTION_KIND, REGION_KIND
 
+logger = logging.getLogger(__name__)
 REGION_KINDS = frozenset({REGION_KIND, REGION_CAPTION_KIND})
 
 # How many raw hits are read per picture wanted, so grouping a picture with its caption
@@ -101,21 +104,35 @@ class MediaSearchService:
     async def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
         return await asyncio.to_thread(getattr(self._index, name), *args, **kwargs)
 
+    def _embedder_snapshot(self) -> tuple[bool, str | None, str]:
+        if not self._embedder.available():
+            return (
+                False,
+                str(self._embedder.health().reason or "The model for search is not available."),
+                "",
+            )
+        return True, None, str(self._embedder.space.key)
+
     async def searchable(self) -> tuple[Generation | None, str | None]:
         """The active generation when the configured model can query it, else why not."""
         if self._embedder is None:
             return None, "Search by meaning is switched off."
         try:
-            if not self._embedder.available():
-                return None, str(
-                    self._embedder.health().reason or "The model for search is not available."
-                )
+            ready, reason, space_key = await asyncio.to_thread(self._embedder_snapshot)
+            if not ready:
+                return None, reason
             active: Generation | None = await self._call("active")
-        except Exception:  # noqa: BLE001 - an outage leaves links working
+        except Exception as error:  # noqa: BLE001 - an outage leaves links working
+            log_event(
+                logger,
+                "media_search.index_unavailable",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return None, "The search index cannot be reached; linked pictures are still used."
         if active is None:
             return None, "No search index has been built yet."
-        if active.space_key != self._embedder.space.key:
+        if active.space_key != space_key:
             return None, (
                 "The search index was built with a different model; until it is rebuilt "
                 "only linked pictures are used."

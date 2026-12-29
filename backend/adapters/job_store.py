@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import decode_json, session_scope
 from backend.domain.identity import AuthMode
 from backend.domain.jobs import (
     ANY_BRANCH,
@@ -32,10 +32,9 @@ _COLUMNS = (
 )
 
 
-def _load(value: Any) -> dict:
-    if isinstance(value, dict):
-        return value
-    return json.loads(value) if value else {}
+def _load(value: Any) -> dict[str, Any]:
+    loaded = decode_json(value, {})
+    return loaded if isinstance(loaded, dict) else {}
 
 
 def _job(row: Any) -> Job:

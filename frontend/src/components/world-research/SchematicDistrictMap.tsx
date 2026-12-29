@@ -73,7 +73,7 @@ export const SchematicDistrictMap = memo(function SchematicDistrictMap({
           viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
           role="group"
           aria-label={`Schematic district and route map for ${anchorQuery}`}
-          style={{ width: '100%', height: 'auto', display: 'block', color: 'var(--ink)' }}
+          className="world-map-svg"
         >
           {distances.map((dist, idx) => {
             const fromP = placeByKey.get(dist.from_key)
@@ -130,7 +130,6 @@ export const SchematicDistrictMap = memo(function SchematicDistrictMap({
                 tabIndex={0}
                 aria-pressed={isSelected}
                 aria-label={`Inspect ${name}`}
-                style={{ cursor: 'pointer' }}
                 onClick={() => onSelectPlace(p.key)}
                 onKeyDown={(event) => handleNodeKey(event, p.key)}
               >

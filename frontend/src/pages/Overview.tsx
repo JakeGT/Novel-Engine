@@ -108,7 +108,7 @@ export function Overview() {
             drafts the entries, links them together, and shows you everything before it is saved.
           </p>
           {canWrite ? (
-            <div className="tiles" style={{ marginTop: '1.5rem' }}>
+            <div className="tiles mt-xl">
               {STARTERS.map((starter) => {
                 const look = typeLook(starter.type ?? 'Concept')
                 if (!starter.type) {
@@ -128,7 +128,6 @@ export function Overview() {
                     key={starter.title}
                     type="button"
                     className="tile"
-                    style={{ textAlign: 'left', font: 'inherit', cursor: 'pointer' }}
                     onClick={() => newEntry?.(starter.type)}
                   >
                     <span className={`avatar tint-${look.tint}`} aria-hidden="true">
@@ -141,7 +140,7 @@ export function Overview() {
               })}
             </div>
           ) : (
-            <p className="notice plain" role="note" style={{ marginTop: '1.25rem' }}>
+            <p className="notice plain mt-xl" role="note">
               Nothing has been added yet, and you have read-only access to this project.
             </p>
           )}
@@ -204,7 +203,7 @@ export function Overview() {
           {entries.truncated ? ' or more' : ''} across {plural(types.length, 'type')}.
           {awaiting > 0 ? ` ${plural(awaiting, 'suggested change')} ${awaiting === 1 ? 'is' : 'are'} waiting for you.` : ''}
         </p>
-        <div className="actions" style={{ marginTop: '1.25rem' }}>
+        <div className="actions mt-xl">
           {canWrite && (
             <Button variant="primary" icon="plus" onClick={() => newEntry?.()}>
               New entry

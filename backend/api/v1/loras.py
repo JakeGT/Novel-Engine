@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_container
@@ -19,12 +19,16 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["loras"])
 
 
 class BootstrapLoraRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     entity_id: str
     count: int = Field(default=2, ge=1, le=4)
-    extra_prompt: str = ""
+    extra_prompt: str = Field(default="", max_length=2_000)
 
 
 class CreateLoraDatasetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     entity_id: str | None = None
     scope_kind: LoraScopeKind = LoraScopeKind.CHARACTER
     name: str = Field(min_length=1, max_length=120)
@@ -32,12 +36,16 @@ class CreateLoraDatasetRequest(BaseModel):
 
 
 class UpdateLoraDatasetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     items: list[dict[str, Any]]
 
 
 class CaptionDatasetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     subject_name: str = Field(min_length=1, max_length=120)
-    notes: str = ""
+    notes: str = Field(default="", max_length=2_000)
 
 
 class LoraDatasetModel(BaseModel):
@@ -56,12 +64,14 @@ class LoraDatasetListModel(BaseModel):
 
 
 class TrainLoraRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     dataset_id: str
     name: str = Field(min_length=1, max_length=120)
     base_checkpoint: str | None = None
     steps: int = Field(default=800, ge=10, le=10_000)
-    default_strength: float = Field(default=0.85, ge=0.0, le=1.5)
-    idempotency_key: str = ""
+    default_strength: float = Field(default=0.85, ge=0.0, le=1.5, allow_inf_nan=False)
+    idempotency_key: str = Field(default="", max_length=200)
 
 
 class LoraAdapterModel(BaseModel):

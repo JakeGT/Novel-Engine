@@ -29,7 +29,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["knowledge"])
 
 
 def get_knowledge_service(container: Container = Depends(get_container)) -> KnowledgeService:
-    return container.knowledge_service  # type: ignore[no-any-return]
+    return container.knowledge_service
 
 
 class KnownFactModel(BaseModel):
@@ -342,7 +342,7 @@ def _learned_model(view: LearnedView) -> LearnedModel:
         scene_title=view.scene_title,
         when=view.when,
         premises=[
-            PremiseModel(id=item.id, kind=item.kind, sentence=item.sentence)  # type: ignore[arg-type]
+            PremiseModel(id=item.id, kind=item.kind, sentence=item.sentence)
             for item in view.premises
         ],
         fact_id=view.fact_id,

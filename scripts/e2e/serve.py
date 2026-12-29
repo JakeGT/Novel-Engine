@@ -21,6 +21,7 @@ import sys
 import tempfile
 import uuid
 from collections.abc import Sequence
+from http.server import ThreadingHTTPServer
 
 import psycopg
 from alembic import command
@@ -78,6 +79,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     database = f"novel_e2e_{uuid.uuid4().hex[:10]}"
     object_dir = tempfile.mkdtemp(prefix="novel-e2e-objects-")
     process: subprocess.Popen[bytes] | None = None
+    fake_model_server: ThreadingHTTPServer | None = None
 
     def _stop(_signum: int, _frame: object) -> None:
         if process is not None and process.poll() is None:
@@ -104,7 +106,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             from scripts.e2e.fake_model import start
 
             # A fixed port when asked, so a browser test can point site search at it.
-            _server, base_url = start(args.host, int(os.environ.get("E2E_MODEL_PORT") or 0))
+            fake_model_server, base_url = start(
+                args.host, int(os.environ.get("E2E_MODEL_PORT") or 0)
+            )
             env.update(
                 {
                     "OPENAI_API_KEY": "e2e-stand-in",
@@ -133,6 +137,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if process is not None and process.poll() is None:
             process.kill()
             process.wait()
+        if fake_model_server is not None:
+            fake_model_server.shutdown()
+            fake_model_server.server_close()
         _drop_database(database)
         shutil.rmtree(object_dir, ignore_errors=True)
 

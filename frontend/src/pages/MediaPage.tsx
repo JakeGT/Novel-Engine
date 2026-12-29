@@ -7,19 +7,13 @@ import { PictureImage } from '../components/Pictures'
 import { LoraDrawer } from '../components/LoraPanel'
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorNotice, Loading, WriteProblem } from '../components/ui'
 import { usePictureLibrary } from '../lib/pictures'
+import { pollWhile } from '../lib/polling'
 import { fullDate, timeAgo } from '../lib/time'
-import { words } from '../lib/words'
+import { formatBytes as size, words } from '../lib/words'
 import { actorLabel, scopedKey, useCanonWrite, useEntries, useInvalidateProject, useProject } from '../project'
 
 const MAX_BYTES = 8 * 1024 * 1024
 const ACCEPT = 'image/png,image/jpeg,image/webp'
-
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
-}
 
 // How often a picture being prepared is checked on while its page is open.
 const PREPARING_POLL_MS = 3000
@@ -54,10 +48,11 @@ function PictureState({ picture }: { picture: LibraryPicture }) {
   const state = useQuery({
     queryKey: key,
     queryFn: () => api.pictureProcessing(scope, picture.asset_id, picture.version_id),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status
-      return status === 'queued' || status === 'processing' ? PREPARING_POLL_MS : false
-    },
+    refetchInterval: (query) =>
+      pollWhile(query, PREPARING_POLL_MS, (data) => {
+        const status = data?.status
+        return status === 'queued' || status === 'processing'
+      }),
   })
   const retry = useMutation({
     mutationFn: () => api.retryPicture(scope, picture.asset_id, picture.version_id),
@@ -129,7 +124,7 @@ function AssetDetail({ asset, picture }: { asset: Asset; picture: LibraryPicture
     entries.names.get(id) ?? sceneNames.get(id) ?? (type === 'plan_item' ? 'A scene no longer in the plan' : 'An entry')
 
   return (
-    <div className="stack" style={{ padding: '0 1.25rem 1.25rem' }}>
+    <div className="stack media-detail-body">
       <ErrorNotice error={versions.error ?? lifecycle.error ?? links.error} />
       {picture && (
         <div className="media-picture">
@@ -155,7 +150,7 @@ function AssetDetail({ asset, picture }: { asset: Asset; picture: LibraryPicture
       )}
       <div>
         <h2>Versions</h2>
-        <ul className="rows" style={{ marginTop: '0.5rem' }}>
+        <ul className="rows mt-sm">
           {(versions.data?.items ?? []).map((version) => (
             <li className="row" key={version.id}>
               <span className="grow">
@@ -175,13 +170,13 @@ function AssetDetail({ asset, picture }: { asset: Asset; picture: LibraryPicture
       </div>
       <div>
         <h2>Linked to</h2>
-        <ul className="rows" style={{ marginTop: '0.5rem' }}>
+        <ul className="rows mt-sm">
           {(links.data?.items ?? []).map((link) => (
             <li className="row" key={link.id}>
               <span className="grow">
                 {shownOn(link.target_record_type, link.target_record_id)}
               </span>
-              <Badge>{link.role}</Badge>
+              <Badge>{words(link.role)}</Badge>
               {link.retired_revision != null && <Badge tone="danger">Removed</Badge>}
             </li>
           ))}
@@ -192,8 +187,8 @@ function AssetDetail({ asset, picture }: { asset: Asset; picture: LibraryPicture
       <details className="more">
         <summary>Activity</summary>
         <ol className="timeline">
-          {(lifecycle.data?.items ?? []).map((event, index) => (
-            <li key={index}>
+          {(lifecycle.data?.items ?? []).map((event) => (
+            <li key={`${event.created_at}:${event.action}:${event.canon_revision ?? ''}`}>
               {words(event.action)}
               <div className="when" title={fullDate(event.created_at)}>
                 {event.actor_user_id ? `${actorLabel(event.actor_user_id, userId)} · ` : ''}
@@ -566,17 +561,7 @@ export function MediaPage() {
               <li key={asset.id} id={asset.id} className="card flush">
                 <button
                   type="button"
-                  className="row"
-                  style={{
-                    width: '100%',
-                    padding: '0.9rem 1.25rem',
-                    border: 0,
-                    background: 'transparent',
-                    color: 'inherit',
-                    font: 'inherit',
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                  }}
+                  className="row row-button"
                   aria-expanded={open}
                   onClick={() => setOpenId(open ? null : asset.id)}
                 >

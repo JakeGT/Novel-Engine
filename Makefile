@@ -6,7 +6,7 @@ export pnpm_config_store_dir = $(PNPM_STORE_DIR)
 
 TYPE_CHECK_TARGETS = backend connector gpu_service
 
-.PHONY: help install install-dev lock lock-check infra-up infra-down migrate migrate-verify verify seed reset-dev diagnostics retention rekey media read-models read-models-verify reindex reindex-refresh reindex-status reindex-activate reindex-rollback reindex-cancel eval-media eval eval-model reconcile project watch archive audit api test test-integration integration-test coverage-unit coverage-integration typecheck import-check lint format-check secret-scan frontend-install frontend-api-check frontend-lint frontend-typecheck frontend-test frontend-build frontend-e2e-install e2e release release-check check
+.PHONY: help install install-dev lock lock-check infra-up infra-down migrate migrate-verify verify seed reset-dev diagnostics retention rekey media read-models read-models-verify reindex reindex-refresh reindex-status reindex-activate reindex-rollback reindex-cancel eval-media eval eval-model reconcile project watch archive audit api test test-integration integration-test coverage-unit coverage-integration typecheck import-check lint format-check secret-scan slop-scan frontend-install frontend-api-check frontend-lint frontend-typecheck frontend-test frontend-build frontend-e2e-install e2e release release-check check
 
 help:
 	@echo "install             Install runtime Python dependencies"
@@ -52,6 +52,7 @@ help:
 	@echo "lint                Run Python lint checks"
 	@echo "format-check        Check Python formatting"
 	@echo "secret-scan         Scan tracked files for credential shapes"
+	@echo "slop-scan           Scan repository for high-signal AI slop patterns"
 	@echo "frontend-install    Install frontend dependencies"
 	@echo "frontend-api-check  Verify generated frontend API types match OpenAPI"
 	@echo "frontend-lint       Lint the frontend"
@@ -188,13 +189,16 @@ import-check:
 	uv run --locked python -c "import backend.main; print('import ok')"
 
 lint:
-	uv run --locked ruff check backend connector gpu_service tests
+	uv run --locked ruff check backend connector gpu_service tests scripts
 
 format-check:
-	uv run --locked ruff format --check backend connector gpu_service tests
+	uv run --locked ruff format --check backend connector gpu_service tests scripts
 
 secret-scan:
 	uv run --locked python -m scripts.ci.secret_scan
+
+slop-scan:
+	uv run --locked python -m scripts.ci.slop_scan
 
 frontend-install:
 	pnpm --dir frontend install --frozen-lockfile --store-dir "$(PNPM_STORE_DIR)"
@@ -247,4 +251,4 @@ release:
 release-check:
 	uv run --locked python -m scripts.release.build --check $(RELEASE_ARGS)
 
-check: lock-check lint format-check secret-scan typecheck test frontend-api-check frontend-lint frontend-typecheck frontend-test frontend-build
+check: lock-check lint format-check secret-scan slop-scan typecheck test frontend-api-check frontend-lint frontend-typecheck frontend-test frontend-build

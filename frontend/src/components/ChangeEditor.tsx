@@ -8,6 +8,7 @@ import {
   splitAliases,
   toFieldText,
   toRows,
+  emptyAttributeRow,
   type AttributeRow,
 } from '../attributes'
 import { buildObject, enteredFrom, type Entered } from '../lib/facts'
@@ -109,7 +110,7 @@ function EntryChangeForm({ operation, busy, onSave, onCancel }: Props) {
   const [type, setType] = useState(String(payload.type ?? before.type ?? ''))
   const [name, setName] = useState(current.name)
   const [aliases, setAliases] = useState(current.aliases.join(', '))
-  const [rows, setRows] = useState<AttributeRow[]>(toRows(detailsOf(current.attributes)))
+  const [rows, setRows] = useState<AttributeRow[]>(() => toRows(detailsOf(current.attributes)))
   const [tags, setTags] = useState(strings(current.attributes[TAGS_KEY]).join(', '))
   const [importance, setImportance] = useState(
     typeof current.attributes[IMPORTANCE_KEY] === 'string' ? String(current.attributes[IMPORTANCE_KEY]) : '',
@@ -236,7 +237,7 @@ function EntryChangeForm({ operation, busy, onSave, onCancel }: Props) {
         <fieldset className="stack tight">
           <legend>Details</legend>
           {rows.map((row, index) => (
-            <div className="pair" key={index}>
+            <div className="pair" key={row.id ?? index}>
               <label className="mini">
                 <span>Detail</span>
                 <input
@@ -270,7 +271,7 @@ function EntryChangeForm({ operation, busy, onSave, onCancel }: Props) {
             </div>
           ))}
           <div>
-            <Button size="sm" icon="plus" onClick={() => setRows((list) => [...list, { key: '', value: '' }])}>
+            <Button size="sm" icon="plus" onClick={() => setRows((list) => [...list, emptyAttributeRow()])}>
               Add a detail
             </Button>
           </div>

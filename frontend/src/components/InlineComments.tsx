@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   api,
   isApiError,
@@ -31,23 +31,23 @@ function PatchDiffCard({
   busy: boolean
 }) {
   return (
-    <div className="panel stack" style={{ padding: '0.6rem', gap: '0.4rem' }}>
+    <div className="panel panel-sm stack stack-xs">
       <p className="small">
         <strong>Suggested edit</strong>
         {patch.reason ? ` — ${patch.reason}` : ''}
       </p>
-      <div className="small" style={{ display: 'grid', gap: '0.25rem' }}>
-        <p style={{ margin: 0 }}>
+      <div className="small stack stack-xs">
+        <p>
           <span className="muted">Before: </span>
           <del>{patch.anchor.quote}</del>
         </p>
-        <p style={{ margin: 0 }}>
+        <p>
           <span className="muted">After: </span>
-          <ins style={{ textDecoration: 'none', fontWeight: 600 }}>{patch.replacement}</ins>
+          <ins className="patch-ins">{patch.replacement}</ins>
         </p>
       </div>
       {patch.status === 'proposed' && canWrite && (
-        <div className="row" style={{ gap: '0.5rem' }}>
+        <div className="row gap-sm">
           <Button size="sm" variant="primary" disabled={busy} onClick={onAccept}>
             Accept edit
           </Button>
@@ -92,6 +92,7 @@ export function InlineComments({
 }) {
   const { scope, canWrite } = useProject()
   const client = useQueryClient()
+  const commentInputId = useId()
   const [body, setBody] = useState('')
   const [replyText, setReplyText] = useState<Record<string, string>>({})
   const key = scopedKey(scope, 'comments', targetKind, targetId)
@@ -160,14 +161,13 @@ export function InlineComments({
   const items: CommentThread[] = threads.data?.items ?? []
 
   return (
-    <section className="card stack" aria-label="Notes and comments" style={{ gap: '0.75rem' }}>
+    <section className="card stack stack-md" aria-label="Notes and comments">
       <div className="card-head">
         <h2>Comments</h2>
       </div>
       {canWrite && (
         <form
-          className="stack"
-          style={{ gap: '0.5rem' }}
+          className="stack stack-sm"
           onSubmit={(event) => {
             event.preventDefault()
             if (body.trim()) create.mutate()
@@ -179,11 +179,11 @@ export function InlineComments({
               {selectedQuote.length > 140 ? '…' : ''}”
             </p>
           )}
-          <label className="sr-only" htmlFor={`cmt-${targetKind}-${targetId}`}>
+          <label className="sr-only" htmlFor={commentInputId}>
             Add a comment on {TARGET_LABEL[targetKind]}
           </label>
           <textarea
-            id={`cmt-${targetKind}-${targetId}`}
+            id={commentInputId}
             rows={2}
             placeholder={`Add a note on ${TARGET_LABEL[targetKind]}…`}
             value={body}
@@ -218,8 +218,8 @@ export function InlineComments({
         const c = thread.comment
         const draftReply = replyText[c.id] ?? ''
         return (
-          <article key={c.id} className="panel stack" style={{ padding: '0.75rem', gap: '0.5rem' }}>
-            <div className="row spread" style={{ alignItems: 'baseline', gap: '0.5rem' }}>
+          <article key={c.id} className="panel panel-compact stack stack-sm">
+            <div className="row spread row-baseline gap-sm">
               <strong className="small">
                 {thread.read_only_finding
                   ? 'Check note'
@@ -236,14 +236,14 @@ export function InlineComments({
               </span>
             </div>
             {c.anchor.quote && (
-              <blockquote className="muted small" style={{ margin: 0, paddingLeft: '0.6rem', borderLeft: '2px solid currentColor' }}>
+              <blockquote className="muted small comment-quote">
                 {c.anchor.quote}
               </blockquote>
             )}
-            <p style={{ margin: 0 }}>{c.body}</p>
+            <p>{c.body}</p>
 
             {(thread.replies ?? []).map((r) => (
-              <div key={r.id} className="small" style={{ paddingLeft: '0.75rem', borderLeft: '2px solid var(--line)' }}>
+              <div key={r.id} className="small comment-reply">
                 <strong>{r.author_kind === 'assistant' ? 'Assistant' : 'You'}:</strong> {r.body}
               </div>
             ))}
@@ -260,8 +260,8 @@ export function InlineComments({
             ))}
 
             {canWrite && !thread.read_only_finding && (
-              <div className="stack" style={{ gap: '0.4rem' }}>
-                <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
+              <div className="stack stack-xs">
+                <div className="row row-wrap gap-sm">
                   <Button
                     size="sm"
                     variant="ghost"
@@ -288,8 +288,7 @@ export function InlineComments({
                   </Button>
                 </div>
                 <form
-                  className="row"
-                  style={{ gap: '0.4rem' }}
+                  className="row gap-sm"
                   onSubmit={(event) => {
                     event.preventDefault()
                     if (draftReply.trim() && !reply.isPending) {
@@ -344,7 +343,7 @@ export function CommentsDrawer({
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="stack" style={{ gap: '0.5rem' }}>
+    <div className="stack stack-sm">
       <div>
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {open ? 'Hide comments' : 'Comments'}

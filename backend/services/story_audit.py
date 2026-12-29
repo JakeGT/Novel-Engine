@@ -451,7 +451,7 @@ class StoryAudit:
             idempotency_key=idempotency_key,
         )
         if existing is not None:
-            return existing  # type: ignore[no-any-return]
+            return existing
         if found is None:
             found = await self.estimate(scope, workspace_id, project_id, plan_id, passes)
         written = found.written
@@ -507,7 +507,7 @@ class StoryAudit:
                     actor_user_id=scope.actor_user_id,
                     estimated_tokens=total,
                 )
-        return await studio._runner.submit(  # type: ignore[no-any-return]
+        return await studio._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -793,7 +793,7 @@ class StoryAudit:
     ) -> list[Job]:
         studio = self._studio
         await studio._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await studio._jobs.recent(  # type: ignore[no-any-return]
+        return await studio._jobs.recent(
             workspace_id=workspace_id,
             project_id=project_id,
             kind=AUDIT_JOB,

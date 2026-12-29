@@ -119,6 +119,9 @@ export function AuditDialog({ item, onClose }: { item: PlanItem; onClose: () => 
           </Button>
         </div>
         {found && !blocked && <ScheduleSection item={item} passes={passes} cost={cost} />}
+        {earlier.isError && !(isApiError(earlier.error) && earlier.error.status === 404) && (
+          <ErrorNotice error={earlier.error} prefix="Could not load earlier audits" />
+        )}
         {earlier.data && earlier.data.items.length > 0 && (
           <section className="stack tight" aria-labelledby="earlier-audits">
             <h3 id="earlier-audits" className="audit-group-title">
@@ -161,7 +164,12 @@ function suggestedMost(cost: number | null): number {
 function ScheduleSection({ item, passes, cost }: { item: PlanItem; passes: CheckPass[]; cost: number | null }) {
   const { scope, canWrite } = useProject()
   const schedules = useQuery({ queryKey: scopedKey(scope, 'audit-schedules'), queryFn: () => api.auditSchedules(scope) })
-  if (!canWrite || !schedules.data) return null
+  if (!canWrite) return null
+  if (schedules.isError) {
+    if (isApiError(schedules.error) && schedules.error.status === 404) return null
+    return <ErrorNotice error={schedules.error} prefix="Could not load audit schedule" />
+  }
+  if (!schedules.data) return null
   const current = schedules.data.items.find((entry) => entry.plan_id === item.id)
   return <ScheduleForm item={item} passes={passes} cost={cost} current={current} />
 }

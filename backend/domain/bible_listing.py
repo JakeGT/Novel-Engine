@@ -246,7 +246,7 @@ class Names:
             if match.group(0) in self._ids:
                 found.setdefault(match.group(0), None)
         words = fold(text).split()
-        for start in range(len(words)):
+        for start, _ in enumerate(words):
             for size in range(min(self._longest, len(words) - start), 0, -1):
                 ids = self._labels.get(" ".join(words[start : start + size]))
                 if ids:

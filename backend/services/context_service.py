@@ -13,6 +13,7 @@ scene and changed through the ordinary reviewed path.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections import OrderedDict
@@ -21,6 +22,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from backend.adapters.system import uuid7
+from backend.core.logging import log_event
 from backend.domain.acquisition import held_at
 from backend.domain.arcs import moves_in_scene
 from backend.domain.branching import working_branch_id
@@ -96,6 +98,8 @@ from backend.services.story_time_service import (
     read_story,
     time_of,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_PASSAGES = 40
 # Whole-story continuity findings and the rules' world, kept for this many lines of the
@@ -426,7 +430,7 @@ class ContextService:
         scene = await self._plan.get(scope, workspace_id, project_id, plan_id)
         if scene.kind is not PlanKind.SCENE:
             raise ValidationError("Only a scene has something to write.")
-        return scene  # type: ignore[no-any-return]
+        return scene
 
     # ------------------------------------------------------------------ preview
 
@@ -506,7 +510,7 @@ class ContextService:
         spotlight_overlap = set(settings.spotlights) & set(settings.excludes)
         if spotlight_overlap:
             raise ValidationError("Something cannot be both spotlighted and never used.")
-        _result, item = await self._plan._set_scene_details(  # noqa: SLF001 - same plan path
+        _result, item = await self._plan.set_scene_details(
             scope,
             workspace_id,
             project_id,
@@ -514,7 +518,7 @@ class ContextService:
             lambda details: with_context_settings(details, settings),
             expected_revision,
         )
-        return item  # type: ignore[no-any-return]
+        return item
 
     async def keep(
         self,
@@ -641,7 +645,7 @@ class ContextService:
         beliefs = await self._reader.list_beliefs(
             workspace_id=workspace_id, project_id=project_id, limit=10_000
         )
-        items_all = await self._reader.list_plan_items(  # type: ignore[call-arg]
+        items_all = await self._reader.list_plan_items(
             workspace_id=workspace_id, project_id=project_id
         )
         plan_by_id = {item.id: item for item in items_all}
@@ -1414,7 +1418,13 @@ class ContextService:
                             items=items,
                         )
                     )
-                except Exception:  # noqa: BLE001 - ranking is extra; the context stands without it
+                except Exception as error:  # noqa: BLE001 - ranking is extra; the context stands without it
+                    log_event(
+                        logger,
+                        "context.continuity_ranking_failed",
+                        level=logging.WARNING,
+                        error_type=type(error).__name__,
+                    )
                     wide.findings = []
             for finding in wide.findings:
                 if finding.severity != "warning" or not near & set(finding.scene_ids):
@@ -1469,7 +1479,13 @@ class ContextService:
 
                 _, how_long_version = await how_long_of(self._clocks, workspace_id, project_id)
                 clock = (await unit_of(self._clocks, workspace_id, project_id), how_long_version)
-        except Exception:  # noqa: BLE001 - nothing kept; worked out afresh
+        except Exception as error:  # noqa: BLE001 - nothing kept; worked out afresh
+            log_event(
+                logger,
+                "context.story_wide_cache_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return _StoryWide()
         key = (workspace_id, project_id, str(branch.id), int(head), *clock)
         wide = self._story_wide.get(key)
@@ -1715,7 +1731,13 @@ class ContextService:
                 gate=SearchGate(point_of_view=True, point_of_view_id=pov),
                 limit=MAX_SIMILAR_PICTURES + len(linked),
             )
-        except Exception:  # noqa: BLE001 - search by meaning is extra; links stand alone
+        except Exception as error:  # noqa: BLE001 - search by meaning is extra; links stand alone
+            log_event(
+                logger,
+                "context.picture_search_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return {}
         secret = {
             link.asset_id
@@ -2259,6 +2281,22 @@ class ContextService:
                     seen.add(passage.key)
                     passages.append(passage)
         out: list[ContextItem] = []
+        if hasattr(self._sources, "latest_versions_for"):
+            missing_ids = list(
+                dict.fromkeys(
+                    passage.source_id
+                    for passage in passages
+                    if passage.source_id not in texts and passage.source_id in source_by_id
+                )
+            )
+            if missing_ids:
+                batched = await self._sources.latest_versions_for(
+                    workspace_id, project_id, missing_ids
+                )
+                for source_id, version in batched.items():
+                    cached_source = source_by_id.get(source_id)
+                    if cached_source is not None:
+                        texts[source_id] = (cached_source, version)
         has_latest = hasattr(self._sources, "latest_version")
         for passage in passages:
             if passage.source_id not in texts:
@@ -2396,22 +2434,48 @@ class ContextService:
             if all_texts is not None
             else await self._sources.all_texts(workspace_id, project_id)
         )
-        for source in sources_list:
-            if len(out) >= MAX_PASSAGES * 6:
-                break
-            if source.removed_at is not None or not _usable(source, usable):
-                continue
+        usable_sources = [
+            source
+            for source in sources_list
+            if source.removed_at is None and _usable(source, usable)
+        ]
+        batched_versions: dict[str, Any] | None = None
+        if usable_sources and hasattr(self._sources, "latest_versions_for"):
+            batched_versions = await self._sources.latest_versions_for(
+                workspace_id, project_id, [s.id for s in usable_sources]
+            )
+        matched_sources: list[tuple[Any, Any]] = []
+        for source in usable_sources:
             # Only the newest version's words are read: every older one would be loaded
             # whole for nothing, once per text, every time a context is built.
-            version = await self._sources.latest_version(workspace_id, project_id, source)
+            version = (
+                batched_versions.get(source.id)
+                if batched_versions is not None
+                else await self._sources.latest_version(workspace_id, project_id, source)
+            )
             if version is None:
                 continue
             content = normalize_name(version.content)
-            if not any(phrase in content for phrase in wanted):
-                continue
-            for passage in await self._passage_store.for_source(
-                workspace_id=workspace_id, project_id=project_id, source_id=source.id
-            ):
+            if any(phrase in content for phrase in wanted):
+                matched_sources.append((source, version))
+        batched_passages: dict[str, list[Any]] | None = None
+        if matched_sources and hasattr(self._passage_store, "for_sources"):
+            batched_passages = await self._passage_store.for_sources(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                source_ids=[source.id for source, _ in matched_sources],
+            )
+        for source, version in matched_sources:
+            if len(out) >= MAX_PASSAGES * 6:
+                break
+            source_passages = (
+                batched_passages.get(source.id, [])
+                if batched_passages is not None
+                else await self._passage_store.for_source(
+                    workspace_id=workspace_id, project_id=project_id, source_id=source.id
+                )
+            )
+            for passage in source_passages:
                 if passage.key in seen:
                     continue
                 words = normalize_name(version.content[passage.start : passage.end])

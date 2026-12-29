@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import logging
 from contextlib import nullcontext
@@ -23,7 +22,6 @@ from backend.domain.errors import (
 from backend.domain.identity import AccessScope
 from backend.domain.image_metadata import strip_metadata
 from backend.domain.jobs import Job
-from backend.domain.prompts import prompt_version
 from backend.domain.tenancy import Permission
 from backend.domain.visuals import (
     DEFAULT_CHECKPOINTS,
@@ -37,24 +35,14 @@ from backend.domain.visuals import (
 from backend.ports import ImageInput
 from backend.services.job_runner import JobContext, JobSubmission
 from backend.services.media_observations import CannotSeePictures
+from backend.services.object_io import decode_bytes as _decode_bytes
+from backend.services.object_io import object_open, object_put
 from backend.services.provider_route import resolve_provider
 from backend.services.visual_context import compile_visual_context
 
 logger = logging.getLogger(__name__)
 
 VISUAL_GENERATE_JOB = "visual_generate"
-VISUAL_CHECK_PROMPT_VERSION = prompt_version("visual-continuity-check")
-
-
-def _decode_bytes(raw: Any) -> bytes:
-    if isinstance(raw, (bytes, bytearray)):
-        return bytes(raw)
-    if isinstance(raw, str) and raw:
-        try:
-            return base64.b64decode(raw, validate=True)
-        except ValueError:
-            return b""
-    return b""
 
 
 class VisualCheckFinding(BaseModel):
@@ -170,7 +158,7 @@ class VisualService:
         self, scope: AccessScope, workspace_id: str, project_id: str
     ) -> VisualStyle:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.get_visual_style(workspace_id, project_id)  # type: ignore[no-any-return]
+        return await self._store.get_visual_style(workspace_id, project_id)
 
     async def set_style(
         self,
@@ -195,7 +183,7 @@ class VisualService:
             negative_guidance=negative_guidance.strip()[:1000],
             style_lora_id=style_lora_id,
         )
-        return await self._store.save_visual_style(style)  # type: ignore[no-any-return]
+        return await self._store.save_visual_style(style)
 
     async def preview_context(
         self,
@@ -416,7 +404,8 @@ class VisualService:
                 width = int(getattr(processed, "width", width) or width)
                 height = int(getattr(processed, "height", height) or height)
                 for rend in getattr(processed, "renditions", ()) or ():
-                    rstat = self._objects.put(
+                    rstat = await object_put(
+                        self._objects,
                         rend.data,
                         workspace_id=ws,
                         project_id=prj,
@@ -427,8 +416,12 @@ class VisualService:
                     elif rend.kind in ("thumbnail", "thumb"):
                         thumb_key = rstat.key
 
-            stat = self._objects.put(
-                clean_png, workspace_id=ws, project_id=prj, content_type="image/png"
+            stat = await object_put(
+                self._objects,
+                clean_png,
+                workspace_id=ws,
+                project_id=prj,
+                content_type="image/png",
             )
             draft_id = f"vdr_{uuid7()}"
             draft = VisualDraft(
@@ -471,7 +464,7 @@ class VisualService:
         target_id: str | None = None,
     ) -> list[VisualDraft]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.list_drafts(  # type: ignore[no-any-return]
+        return await self._store.list_drafts(
             workspace_id, project_id, target_kind=target_kind, target_id=target_id
         )
 
@@ -483,7 +476,9 @@ class VisualService:
         if draft is None or not draft.object_key:
             raise NotFoundError("Visual draft not found.")
         return bytes(
-            self._objects.open(draft.object_key, workspace_id=workspace_id, project_id=project_id)
+            await object_open(
+                self._objects, draft.object_key, workspace_id=workspace_id, project_id=project_id
+            )
         )
 
     async def keep_draft(
@@ -505,7 +500,9 @@ class VisualService:
         if self._media is None:
             raise ValidationError("Media service is unavailable.")
         raw = bytes(
-            self._objects.open(draft.object_key, workspace_id=workspace_id, project_id=project_id)
+            await object_open(
+                self._objects, draft.object_key, workspace_id=workspace_id, project_id=project_id
+            )
         )
         branch_cm = working_in(draft.branch_id) if draft.branch_id else nullcontext()
         with branch_cm:
@@ -598,7 +595,9 @@ class VisualService:
                 "vision-capable model to check this draft."
             )
         png_bytes = bytes(
-            self._objects.open(draft.object_key, workspace_id=workspace_id, project_id=project_id)
+            await object_open(
+                self._objects, draft.object_key, workspace_id=workspace_id, project_id=project_id
+            )
         )
         img = ImageInput(
             data=png_bytes,

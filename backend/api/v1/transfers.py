@@ -7,6 +7,8 @@ Excluded from the public OpenAPI document.
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 
@@ -21,7 +23,7 @@ router = APIRouter(tags=["internal"], include_in_schema=False)
 def download_encrypted_object(
     token: str, container: Container = Depends(get_container)
 ) -> Response:
-    transfers = getattr(container, "object_transfers", None)
+    transfers = container.object_transfers
     if transfers is None:
         return Response(status_code=status.HTTP_404_NOT_FOUND)
     try:
@@ -35,12 +37,12 @@ def download_encrypted_object(
 async def upload_encrypted_object(
     token: str, request: Request, container: Container = Depends(get_container)
 ) -> Response:
-    transfers = getattr(container, "object_transfers", None)
+    transfers = container.object_transfers
     if transfers is None:
         return Response(status_code=status.HTTP_404_NOT_FOUND)
     ciphertext = await request.body()
     try:
-        stat = transfers.fulfill_upload(token, ciphertext)
+        stat = await asyncio.to_thread(transfers.fulfill_upload, token, ciphertext)
     except ObjectNotFound:
         return Response(status_code=status.HTTP_404_NOT_FOUND)
     except ObjectStoreError:

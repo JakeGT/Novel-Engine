@@ -126,7 +126,7 @@ export const VIEWER: ProjectAccess = {
   hosted: true,
 }
 
-export function projectContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
+function projectContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
   const access = overrides.access ?? OWNER
   return {
     scope: { workspaceId: 'ws_1', projectId: 'prj_1' },

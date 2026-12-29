@@ -43,7 +43,9 @@ from backend.domain.audit_plans import (
 )
 from backend.domain.check_passes import PASS_DESCRIPTIONS, PASS_LABELS, CheckPass
 from backend.domain.identity import AccessScope
+from backend.services.audit_notices import AuditNoticeService
 from backend.services.audit_schedules import AuditScheduleService
+from backend.services.consistency_runs import quoted_excerpt
 from backend.services.correction_plans import CorrectionPlanService
 from backend.services.story_audit import (
     MAX_AUDIT_SCENES,
@@ -56,7 +58,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["audits"])
 
 
 def get_audits(container: Container = Depends(get_container)) -> StoryAudit:
-    return container.studio_service.audits  # type: ignore[no-any-return]
+    return container.studio_service.audits
 
 
 class AuditSceneEstimateModel(BaseModel):
@@ -96,12 +98,6 @@ class AuditNoteModel(AssistantNoteModel):
 
 class AuditCheckModel(CheckModel):
     quoted: str = ""
-
-
-def _quoted(content: str, start: int | None, end: int | None) -> str:
-    if start is None or end is None or not 0 <= start < end <= len(content):
-        return ""
-    return content[start:end][:MAX_QUOTED]
 
 
 class AuditSceneModel(BaseModel):
@@ -265,7 +261,9 @@ async def audit(
                 checks=[
                     AuditCheckModel(
                         **_check(item).model_dump(),
-                        quoted=_quoted(scene.content, item.start, item.end),
+                        quoted=quoted_excerpt(
+                            scene.content, item.start, item.end, max_chars=MAX_QUOTED
+                        ),
                     )
                     for item in scene.checks
                 ],
@@ -273,7 +271,9 @@ async def audit(
                 notes=[
                     AuditNoteModel(
                         **_note(item).model_dump(),
-                        quoted=_quoted(scene.content, item.start, item.end),
+                        quoted=quoted_excerpt(
+                            scene.content, item.start, item.end, max_chars=MAX_QUOTED
+                        ),
                     )
                     for item in scene.notes
                 ],
@@ -354,7 +354,7 @@ async def audit_drift(
 
 
 def get_corrections(container: Container = Depends(get_container)) -> CorrectionPlanService:
-    return container.correction_plans  # type: ignore[no-any-return]
+    return container.correction_plans
 
 
 class CorrectionItemModel(BaseModel):
@@ -477,7 +477,7 @@ async def decide_step(
 
 
 def get_schedules(container: Container = Depends(get_container)) -> AuditScheduleService:
-    return container.audit_schedules  # type: ignore[no-any-return]
+    return container.audit_schedules
 
 
 class ScheduleModel(BaseModel):
@@ -508,11 +508,14 @@ class ScheduleRequest(BaseModel):
     max_tokens: int = Field(ge=0, le=MAX_SCHEDULE_TOKENS)
 
 
+_VALID_PASS_VALUES = frozenset(member.value for member in CheckPass)
+
+
 def _schedule_model(item: AuditSchedule) -> ScheduleModel:
     return ScheduleModel(
         id=item.id,
         plan_id=item.plan_id,
-        passes=[CheckPass(value) for value in item.passes if value in CheckPass._value2member_map_],
+        passes=[CheckPass(value) for value in item.passes if value in _VALID_PASS_VALUES],
         every_days=item.every_days,
         max_tokens=item.max_tokens,
         enabled=item.enabled,
@@ -650,7 +653,7 @@ class NoticeListModel(BaseModel):
     items: list[NoticeModel]
 
 
-def get_notices(container: Container = Depends(get_container)) -> Any:
+def get_notices(container: Container = Depends(get_container)) -> AuditNoticeService | None:
     return container.audit_notices
 
 
@@ -660,7 +663,7 @@ async def list_notices(
     job_id: str | None = Query(default=None, max_length=200),
     unseen: bool = Query(default=False),
     scope: AccessScope = Depends(get_project_scope),
-    notices: Any = Depends(get_notices),
+    notices: AuditNoticeService | None = Depends(get_notices),
 ) -> NoticeListModel:
     """Your own notices in this story, newest first: one for each audit you scheduled that
     has finished. ``unseen`` keeps only those not yet marked read; ``job_id`` one audit's."""
@@ -699,7 +702,7 @@ async def mark_notice_seen(
     project_id: str,
     notice_id: str,
     scope: AccessScope = Depends(get_project_scope),
-    notices: Any = Depends(get_notices),
+    notices: AuditNoticeService | None = Depends(get_notices),
 ) -> None:
     """Mark one of your notices read. It stays listed, as read."""
     from backend.domain.errors import NotFoundError

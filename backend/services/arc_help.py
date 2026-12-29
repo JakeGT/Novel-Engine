@@ -63,7 +63,6 @@ from backend.domain.threads import (
 # Scenes and facts listed for the assistant, at most.
 MAX_LISTED_SCENES = 80
 MAX_LISTED_FACTS = 30
-MAX_SUMMARY = 300
 # Words copied to show a stage: at least this many in a row.
 MIN_QUOTE_WORDS = 3
 MAX_QUOTE = 300

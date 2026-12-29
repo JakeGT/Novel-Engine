@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from backend.adapters.system import uuid7
+from backend.core.logging import log_event
 from backend.domain.agent_harness import (
     AgentRunEvent,
     AgentRunMode,
@@ -39,6 +41,8 @@ from backend.domain.tenancy import Permission
 from backend.services.job_runner import JobContext, JobSubmission
 from backend.services.provider_route import resolve_provider
 from backend.services.send_preview import ask_before_sending
+
+logger = logging.getLogger(__name__)
 
 DEEP_SUBAGENT_AUDIT_JOB = "deep_subagent_audit"
 SUBAGENT_PROMPT_VERSION = prompt_version("subagent-bundle-audit")
@@ -162,7 +166,7 @@ class SubagentAuditService:
         dimensions: Sequence[ReviewDimension] | None = None,
         max_bundle_tokens: int = DEFAULT_MAX_BUNDLE_TOKENS,
     ) -> ReviewBundlePlan:
-        return await self._bundler.preview(  # type: ignore[no-any-return]
+        return await self._bundler.preview(
             scope,
             workspace_id,
             project_id,
@@ -531,42 +535,59 @@ class SubagentAuditService:
             ctx.partial = result
             await ctx.step("Finished deep subagent audit", 100)
             return result
-        except Exception as error:
+        except BaseException as error:
+            if isinstance(error, (KeyboardInterrupt, SystemExit)):
+                raise
             from backend.domain.jobs import JobCancelled
 
-            cancelled = isinstance(error, JobCancelled)
+            cancelled = isinstance(error, (JobCancelled, asyncio.CancelledError))
             if self._run_store is not None and run_record is not None:
-                await emit(
-                    "status",
-                    "cancel" if cancelled else "error",
-                    "stopped" if cancelled else "error",
-                    "Stopped at your request."
-                    if cancelled
-                    else "The deep audit stopped because something went wrong.",
-                )
-                await self._run_store.save_run(
-                    AgentRunRecord(
-                        workspace_id=run_record.workspace_id,
-                        project_id=run_record.project_id,
-                        id=run_record.id,
-                        mode=run_record.mode,
-                        status=AgentRunStatus.CANCELLED if cancelled else AgentRunStatus.FAILED,
-                        target_kind=run_record.target_kind,
-                        target_id=run_record.target_id,
-                        job_id=run_record.job_id,
-                        actor_user_id=run_record.actor_user_id,
-                        prompt_tokens=total_prompt,
-                        completion_tokens=total_completion,
-                        error_code=None if cancelled else type(error).__name__,
-                        summary=(
+                try:
+                    await asyncio.shield(
+                        emit(
+                            "status",
+                            "cancel" if cancelled else "error",
+                            "stopped" if cancelled else "error",
                             "Stopped at your request."
                             if cancelled
-                            else "The deep audit stopped because something went wrong."
-                        ),
-                        created_at=run_record.created_at,
-                        finished_at=utcnow(),
+                            else "The deep audit stopped because something went wrong.",
+                        )
                     )
-                )
+                    await asyncio.shield(
+                        self._run_store.save_run(
+                            AgentRunRecord(
+                                workspace_id=run_record.workspace_id,
+                                project_id=run_record.project_id,
+                                id=run_record.id,
+                                mode=run_record.mode,
+                                status=(
+                                    AgentRunStatus.CANCELLED if cancelled else AgentRunStatus.FAILED
+                                ),
+                                target_kind=run_record.target_kind,
+                                target_id=run_record.target_id,
+                                job_id=run_record.job_id,
+                                actor_user_id=run_record.actor_user_id,
+                                prompt_tokens=total_prompt,
+                                completion_tokens=total_completion,
+                                error_code=None if cancelled else type(error).__name__,
+                                summary=(
+                                    "Stopped at your request."
+                                    if cancelled
+                                    else "The deep audit stopped because something went wrong."
+                                ),
+                                created_at=run_record.created_at,
+                                finished_at=utcnow(),
+                            )
+                        )
+                    )
+                except Exception as cleanup_error:  # noqa: BLE001 - preserve original error
+                    log_event(
+                        logger,
+                        "subagent_audit.status_save_failed",
+                        level=logging.WARNING,
+                        exc_info=True,
+                        error_type=type(cleanup_error).__name__,
+                    )
             raise
 
 

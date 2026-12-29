@@ -28,7 +28,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from backend.adapters.system import uuid7
-from backend.core.logging import instrument
+from backend.core.logging import instrument, log_event
 from backend.domain.embedding import (
     CaptionSource,
     EmbeddingError,
@@ -404,7 +404,7 @@ class PgEmbeddingIndexStore:
                 meta[f"mk{number}"] = key
                 meta[f"mv{number}"] = list(allowed)
             # Fixed fragments only.
-            kinds = sql.SQL(" ".join(filters))  # type: ignore[arg-type]
+            kinds = sql.SQL(" ".join(filters))
             query = sql.SQL(
                 "SELECT v.id, v.kind, v.modality, v.document, v.metadata, v.asset_id, "
                 "v.asset_version_id, v.segment_id, 1 - ({distance}) AS score "
@@ -420,7 +420,7 @@ class PgEmbeddingIndexStore:
                 generation=sql.Literal(generation.id),
                 kinds=kinds,
                 # Assembled from fixed fragments only; values travel as parameters.
-                gate=sql.SQL(_gate_sql(gate, asset="v.asset_id", version="v.asset_version_id")),  # type: ignore[arg-type]
+                gate=sql.SQL(_gate_sql(gate, asset="v.asset_id", version="v.asset_version_id")),
             )
             rows = connection.execute(
                 query,
@@ -711,7 +711,13 @@ class PgEmbeddingIndexStore:
             with self._connect() as connection:
                 connection.execute("SELECT 1 FROM embedding_generations LIMIT 1")
             return True
-        except Exception:  # noqa: BLE001 - unreachable is simply down
+        except Exception as error:  # noqa: BLE001 - unreachable is simply down
+            log_event(
+                logger,
+                "embedding_index.ping_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
 

@@ -31,7 +31,7 @@ from backend.adapters.credentials import (
     RekeyReport,
     VerifyReport,
 )
-from backend.adapters.objects import _safe_component
+from backend.adapters.storage_paths import safe_storage_component as _safe_component
 from backend.adapters.system import uuid7
 from backend.core.crypto import (
     CHUNKED_FRAMING_VERSION,
@@ -49,7 +49,6 @@ from backend.domain.objects import ObjectNotFound, ObjectStat, ObjectStoreError
 
 logger = logging.getLogger(__name__)
 
-_EMPTY_HASH = hashlib.sha256(b"").hexdigest()
 _UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
 
 

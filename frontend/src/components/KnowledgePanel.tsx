@@ -1,21 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type CanonEntity, type Fact, type Learned } from '../api/client'
-import { objectText, plural, predicateLabel } from '../lib/words'
+import { factSentence as sentence } from '../lib/facts'
+import { plural } from '../lib/words'
 import { scopedKey, useCanonWrite, useEntries, useProject } from '../project'
 import { InferDialog } from './InferDialog'
 import { TellDialog } from './TellDialog'
 import { WitnessDialog } from './WitnessDialog'
 import { Button, ErrorNotice, Loading, UndoNotice, WriteProblem } from './ui'
-
-type Names = Map<string, string>
-
-function sentence(
-  item: { subject_id: string; predicate: string; object: Record<string, unknown> },
-  names: Names,
-): string {
-  return `${names.get(item.subject_id) ?? 'An entry'} ${predicateLabel(item.predicate)} ${objectText(item.object, names)}`
-}
 
 /** How and when they came to hold it (KNW-002): "Told by Mara · in “The Market” · year 12". */
 function LearnedLine({ learned }: { learned?: Learned }) {
@@ -130,7 +122,7 @@ export function KnowledgePanel({ entity }: { entity: CanonEntity }) {
                   <li className="row" key={belief.id}>
                     <span className="grow">
                       <span className="sentence">{sentence(belief, names)}</span>
-                      <span className="muted small" style={{ display: 'block' }}>
+                      <span className="muted small block">
                         In the story: {sentence(fact, names)}
                         {fact.visibility === 'secret' ? ', which is a secret.' : '.'}
                       </span>

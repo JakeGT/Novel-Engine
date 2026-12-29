@@ -8,6 +8,7 @@ import {
   type SchemaVersion,
 } from '../api/client'
 import { schemaFields } from '../attributes'
+import { nextRowKey } from '../lib/keys'
 import { RoleRoutesCard } from '../components/AiRoutingPanels'
 import { Icon } from '../components/icons'
 import {
@@ -71,6 +72,7 @@ const OBJECT_KINDS: { value: string; label: string }[] = [
 ]
 
 interface FieldRow {
+  id: string
   label: string
   kind: string
   values: string
@@ -190,8 +192,9 @@ function TypeDialog({
 }) {
   const [name, setName] = useState(existing ? words(String(existing.entity_type)) : '')
   const [description, setDescription] = useState(String(existing?.description ?? ''))
-  const [rows, setRows] = useState<FieldRow[]>(
+  const [rows, setRows] = useState<FieldRow[]>(() =>
     ((existing?.fields as Record<string, unknown>[] | undefined) ?? []).map((field) => ({
+      id: nextRowKey('field'),
       label: words(String(field.name)),
       kind: String(field.field_type),
       values: ((field.values as string[] | undefined) ?? []).join(', '),
@@ -276,7 +279,7 @@ function TypeDialog({
             harder once entries use it.
           </p>
           {rows.map((row, index) => (
-            <div key={index} className="card quiet stack tight" style={{ padding: '0.8rem' }}>
+            <div key={row.id} className="card quiet stack tight panel-compact">
               <div className="grid-2">
                 <label className="mini">
                   <span>Name</span>
@@ -313,7 +316,7 @@ function TypeDialog({
                   />
                 </label>
               )}
-              <div className="actions" style={{ justifyContent: 'space-between' }}>
+              <div className="actions row-between">
                 <label className="check">
                   <input
                     type="checkbox"
@@ -337,7 +340,7 @@ function TypeDialog({
             <Button
               size="sm"
               icon="plus"
-              onClick={() => setRows((current) => [...current, { label: '', kind: 'string', values: '', required: false }])}
+              onClick={() => setRows((current) => [...current, { id: nextRowKey('field'), label: '', kind: 'string', values: '', required: false }])}
             >
               Add a field
             </Button>
@@ -711,7 +714,7 @@ export function CustomizePage() {
         )}
 
         <section aria-labelledby="types-heading" className="stack">
-          <div className="actions" style={{ justifyContent: 'space-between' }}>
+          <div className="actions row-between">
             <h2 id="types-heading">Types of entry</h2>
             {canWrite && ready && (
               <Button icon="plus" onClick={() => setTypeDialog({})}>
@@ -727,7 +730,7 @@ export function CustomizePage() {
                 <li key={type.name} className="card stack tight">
                   <div className="actions">
                     <TypeAvatar type={type.name} />
-                    <strong style={{ flex: 1 }}>{typeLabel(type.name)}</strong>
+                    <strong className="flex-grow">{typeLabel(type.name)}</strong>
                     <Badge tone={type.core ? 'neutral' : 'accent'}>{type.core ? 'Built in' : 'Yours'}</Badge>
                   </div>
                   <p className="muted small">
@@ -758,7 +761,7 @@ export function CustomizePage() {
         </section>
 
         <section aria-labelledby="facts-heading" className="stack">
-          <div className="actions" style={{ justifyContent: 'space-between' }}>
+          <div className="actions row-between">
             <h2 id="facts-heading">Kinds of fact</h2>
             {canWrite && ready && (
               <Button icon="plus" onClick={() => setFactDialog(true)}>
@@ -768,7 +771,7 @@ export function CustomizePage() {
           </div>
           <ul className="card flush">
             {predicates.map((predicate) => (
-              <li className="row" key={predicate.predicate} style={{ padding: '0.7rem 1.25rem' }}>
+              <li className="row row-padded" key={predicate.predicate}>
                 <span className="grow sentence">
                   {predicate.subject_types.map((type) => typeLabel(type)).join(' / ')}{' '}
                   <span className="verb">{predicateLabel(predicate.predicate)}</span>{' '}

@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, isApiError, type ComputerCode, type ConnectedComputer } from '../api/client'
+import { pollWhile } from '../lib/polling'
 import { timeAgo } from '../lib/time'
+import { plural } from '../lib/words'
 import { Badge, Button, ConfirmDialog, ErrorNotice, Field, Loading } from './ui'
 
 /** Why a computer stopped working, in plain words. */
@@ -13,7 +15,7 @@ const STOPPED_BECAUSE: Record<string, string> = {
 }
 
 function models(count: number): string {
-  return `${count} model${count === 1 ? '' : 's'}`
+  return plural(count, 'model')
 }
 
 function ComputerRow({
@@ -183,7 +185,11 @@ export function MyComputerCard({ workspaceId }: { workspaceId: string | null }) 
     queryFn: () => api.computers(workspaceId),
     // Whether each one's connector is running changes on its own.
     refetchInterval: (query) =>
-      connected && !(query.state.data ?? []).some((item) => item.models.length > 0) ? 2_000 : 15_000,
+      pollWhile(
+        query,
+        connected && !(query.state.data ?? []).some((item) => item.models.length > 0) ? 2_000 : 15_000,
+        () => true,
+      ),
   })
   const choice = useQuery({
     queryKey: ['ai-settings', workspaceId],
@@ -249,6 +255,7 @@ export function MyComputerCard({ workspaceId }: { workspaceId: string | null }) 
         </div>
       </div>
 
+      <ErrorNotice error={release.error} prefix="Could not disconnect computer" />
       {choice.data?.provider === 'my_computer' && (
         <p className="notice ok" role="status">
           {inUse ? (

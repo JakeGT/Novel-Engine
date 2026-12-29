@@ -446,7 +446,7 @@ def test_archive_v6_validation_rejects_malformed_sections_and_over_limit_entries
         },
         {},
     )
-    assert err1 is not None
+    assert err1 is not None and "invalid enum" in err1
 
     # Invalid coordinates on parallel mapping
     err2 = validate_v5_sections(
@@ -465,7 +465,7 @@ def test_archive_v6_validation_rejects_malformed_sections_and_over_limit_entries
         },
         {},
     )
-    assert err2 is not None
+    assert err2 is not None and "out-of-range coordinates" in err2
 
     # Entry count cap enforced
     err3 = validate_v5_sections(
@@ -473,7 +473,7 @@ def test_archive_v6_validation_rejects_malformed_sections_and_over_limit_entries
         {},
         max_entries=5,
     )
-    assert err3 is not None
+    assert err3 is not None and "research_notes exceeds maximum entry count" in err3
 
     # Unknown branch reference rejected when not in archive what_ifs
     err4 = validate_v5_sections(
@@ -501,4 +501,4 @@ def test_archive_v6_validation_rejects_malformed_sections_and_over_limit_entries
         },
         {},
     )
-    assert err4 is not None
+    assert err4 is not None and "unknown branch" in err4

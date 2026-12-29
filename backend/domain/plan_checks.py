@@ -23,6 +23,7 @@ from typing import Literal
 from backend.domain.canon.assertions import Fact
 from backend.domain.canon.phrasing import phrase
 from backend.domain.canon.plans import PlanItem, PlanKind
+from backend.domain.canon.propositions import entity_ref_id, object_value
 from backend.domain.knowledge import scene_reveals
 from backend.domain.threads import outline_order, thread_advances
 
@@ -68,9 +69,9 @@ def fact_sentence(fact: Fact, names: dict[str, str]) -> str:
     proposition = fact.proposition
     subject = names.get(proposition.subject_id, "Someone")
     obj = proposition.object
-    target = names.get(getattr(obj, "entity_id", "") or "")
+    target = names.get((entity_ref_id(obj) or "") or "")
     if target is None:
-        value = getattr(obj, "value", None)
+        value = object_value(obj)
         target = str(value) if value is not None else ""
     return f"{subject} {phrase(proposition.predicate)} {target}".strip()
 

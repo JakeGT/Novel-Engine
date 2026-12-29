@@ -98,7 +98,7 @@ export function RulesPage() {
           <ul className="rule-list">
             {items.map((rule) => (
               <li key={rule.id} className="card stack tight">
-                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                <div className="actions row-between">
                   <h2>{rule.title}</h2>
                   <Standing rule={rule} />
                 </div>
@@ -133,8 +133,8 @@ export function RulesPage() {
                   <details className="small">
                     <summary>Examples</summary>
                     <ul className="rule-examples">
-                      {rule.example_results.map((item, index) => (
-                        <li key={index} className={item.agrees ? '' : 'disagrees'}>
+                      {rule.example_results.map((item) => (
+                        <li key={`${item.outcome}:${item.description}`} className={item.agrees ? '' : 'disagrees'}>
                           {item.outcome === 'caught' ? 'Would warn about: ' : 'Would allow: '}
                           {item.description}
                         </li>

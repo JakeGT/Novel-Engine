@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -198,6 +198,10 @@ class ScopedDismissalService:
     def __init__(self, *, store: Any, studio: Any) -> None:
         self._store = store
         self._studio = studio
+
+    @property
+    def store(self) -> Any:
+        return self._store
 
     async def _line(self, workspace_id: str, project_id: str) -> str:
         return str(await self._studio._branch_id(workspace_id, project_id))
@@ -418,11 +422,8 @@ def finding_words(subject: str) -> str:
     return subject.replace(chr(0x1E), " ")
 
 
-Covering = Callable[[str, FindingKind, str, str], FindingDismissal | None]
-
 __all__ = [
     "SCOPED_TYPES",
-    "Covering",
     "ScopedDismissalService",
     "ScopedView",
     "Scoping",

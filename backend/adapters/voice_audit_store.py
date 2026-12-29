@@ -9,14 +9,12 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import decode_json, session_scope
 from backend.domain.audit_plans import AuditSchedule, CorrectionItem, CorrectionPlan
 
 
 def _load(value: Any) -> Any:
-    if value is None:
-        return []
-    return json.loads(value) if isinstance(value, str) else value
+    return decode_json(value, [])
 
 
 class PostgresVoiceBaselineStore:

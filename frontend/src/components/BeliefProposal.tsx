@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { Telling } from '../api/client'
 import { firmness } from '../lib/knowledge'
-import { plural } from '../lib/words'
+import { plural, words } from '../lib/words'
 import { useEntries, useProject } from '../project'
 import { Badge } from './ui'
 
@@ -27,11 +27,11 @@ export function BeliefProposal({ telling }: { telling: Telling }) {
           <li className="row" key={item.holder_id}>
             <span className="grow">
               <strong>{names.get(item.holder_id) ?? 'Someone'}</strong>
-              <span className="muted small" style={{ display: 'block' }}>
+              <span className="muted small block">
                 {item.why}
               </span>
             </span>
-            <span className="knowledge-tag">{HOW[item.how] ?? item.how}</span>
+            <span className="knowledge-tag">{HOW[item.how] ?? words(item.how)}</span>
             {item.confidence === null ? (
               <Badge tone="neutral">{item.already ? 'Already believes it' : 'No belief'}</Badge>
             ) : (

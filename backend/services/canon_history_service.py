@@ -6,6 +6,12 @@ committed history; they never mutate canon and never expose secret payloads.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.services.tenancy_service import TenancyService
+
+
 import json
 from typing import Any
 
@@ -64,7 +70,7 @@ class CanonHistoryService:
         *,
         canon: CanonRepositoryPort,
         journal: CanonJournalPort,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
         mutation: MutationService | None = None,
     ) -> None:
@@ -80,7 +86,7 @@ class CanonHistoryService:
     async def _authorize(self, scope: AccessScope, workspace_id: str, project_id: str) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(  # type: ignore[attr-defined]
+        await self._tenancy.require_project(
             scope, workspace_id, project_id, Permission.PROJECT_READ
         )
 
@@ -89,7 +95,7 @@ class CanonHistoryService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(  # type: ignore[attr-defined]
+        await self._tenancy.require_project(
             scope, workspace_id, project_id, Permission.PROJECT_WRITE
         )
 
@@ -99,9 +105,7 @@ class CanonHistoryService:
         if self._local_mode or self._tenancy is None:
             return True
         try:
-            await self._tenancy.require_project(  # type: ignore[attr-defined]
-                scope, workspace_id, project_id, permission
-            )
+            await self._tenancy.require_project(scope, workspace_id, project_id, permission)
         except ForbiddenError:
             return False
         return True
@@ -589,6 +593,115 @@ class CanonHistoryService:
                 )
             )
 
+        async def _revert_pair(version: RecordVersion, fetch: Any, invert: Any) -> None:
+            previous = await fetch(
+                scope, workspace_id, project_id, version.record_id, version.revision - 1
+            )
+            inverse, blocker = invert(version, previous)
+            if blocker is not None:
+                manual(version, blocker)
+            else:
+                compensate(version, inverse)
+
+        async def _revert_close_fact(version: RecordVersion) -> None:
+            nonlocal reasserted
+            fact = await self.fact_at_revision(
+                scope, workspace_id, project_id, version.record_id, version.revision - 1
+            )
+            reasserted += 1
+            compensate(
+                version,
+                {
+                    "op": "assert_fact",
+                    "id": f"tmp:reassert-{reasserted}",
+                    "proposition": fact.proposition.model_dump(mode="json"),
+                    "confidence": fact.confidence,
+                    "valid_from": fact.valid_from.isoformat() if fact.valid_from else None,
+                    "valid_until": fact.valid_until.isoformat() if fact.valid_until else None,
+                    # Its story time and secrecy come back with it.
+                    **(
+                        {"starts": fact.starts.model_dump(mode="json")}
+                        if fact.starts is not None
+                        else {}
+                    ),
+                    **(
+                        {"ends": fact.ends.model_dump(mode="json")} if fact.ends is not None else {}
+                    ),
+                    **(
+                        {"visibility": fact.visibility.value}
+                        if fact.visibility is not FactVisibility.ORDINARY
+                        else {}
+                    ),
+                },
+            )
+
+        async def _revert_close_belief(version: RecordVersion) -> None:
+            nonlocal reasserted
+            belief = await self.belief_at_revision(
+                scope, workspace_id, project_id, version.record_id, version.revision - 1
+            )
+            reasserted += 1
+            compensate(
+                version,
+                {
+                    "op": "assert_belief",
+                    "id": f"tmp:reassert-{reasserted}",
+                    "holder_entity_id": belief.holder_entity_id,
+                    "proposition": belief.proposition.model_dump(mode="json"),
+                    "confidence": belief.confidence,
+                    "source_ref": belief.source_ref,
+                },
+            )
+
+        async def _revert_retire_link(version: RecordVersion) -> None:
+            nonlocal reasserted
+            link = await self._canon.get_link(
+                workspace_id=workspace_id, project_id=project_id, link_id=version.record_id
+            )
+            if link is None:
+                manual(version, "the retired link can no longer be read")
+                return
+            reasserted += 1
+            compensate(
+                version,
+                {
+                    "op": "link_asset",
+                    "id": f"tmp:reassert-{reasserted}",
+                    "asset_id": link.asset_id,
+                    "asset_version_id": link.asset_version_id,
+                    "target_record_type": link.target_record_type,
+                    "target_id": link.target_record_id,
+                    "role": link.role.value,
+                    # Its secrecy and story time come back with it (AST-004).
+                    **(
+                        {"visibility": link.visibility, "known_by": link.known_by}
+                        if link.is_secret
+                        else {}
+                    ),
+                    **(
+                        {"applies_from": link.applies_from} if link.applies_from is not None else {}
+                    ),
+                    **(
+                        {"applies_until": link.applies_until}
+                        if link.applies_until is not None
+                        else {}
+                    ),
+                    **({"shows_version": True} if link.shows_version else {}),
+                },
+            )
+
+        pair_handlers: dict[str, tuple[Any, Any]] = {
+            "update_entity": (self.entity_at_revision, _inverse_update),
+            "amend_event": (self.event_at_revision, _inverse_amend),
+            "amend_fact": (self.fact_at_revision, _inverse_amend_fact),
+            "update_plan_item": (self.plan_item_at_revision, _inverse_plan_update),
+        }
+        reassert_handlers: dict[str, Any] = {
+            "close_fact": _revert_close_fact,
+            "close_belief": _revert_close_belief,
+            "retire_asset_link": _revert_retire_link,
+        }
+
         for version in ordered:
             key = (version.record_type, version.record_id)
             if key in later_keys:
@@ -619,129 +732,15 @@ class CanonHistoryService:
             if version.operation_type in _NO_INVERSE_REASON:
                 manual(version, _NO_INVERSE_REASON[version.operation_type])
                 continue
-            if version.operation_type == "update_entity":
-                before = await self.entity_at_revision(
-                    scope, workspace_id, project_id, version.record_id, version.revision - 1
-                )
-                inverse, blocker = _inverse_update(version, before)
-                if blocker is not None:
-                    manual(version, blocker)
-                else:
-                    compensate(version, inverse)
-            elif version.operation_type == "amend_event":
-                previous = await self.event_at_revision(
-                    scope, workspace_id, project_id, version.record_id, version.revision - 1
-                )
-                inverse, blocker = _inverse_amend(version, previous)
-                if blocker is not None:
-                    manual(version, blocker)
-                else:
-                    compensate(version, inverse)
-            elif version.operation_type == "amend_fact":
-                earlier_fact = await self.fact_at_revision(
-                    scope, workspace_id, project_id, version.record_id, version.revision - 1
-                )
-                inverse, blocker = _inverse_amend_fact(version, earlier_fact)
-                if blocker is not None:
-                    manual(version, blocker)
-                else:
-                    compensate(version, inverse)
-            elif version.operation_type == "update_plan_item":
-                earlier = await self.plan_item_at_revision(
-                    scope, workspace_id, project_id, version.record_id, version.revision - 1
-                )
-                inverse, blocker = _inverse_plan_update(version, earlier)
-                if blocker is not None:
-                    manual(version, blocker)
-                else:
-                    compensate(version, inverse)
-            elif version.operation_type == "close_fact":
-                fact = await self.fact_at_revision(
-                    scope, workspace_id, project_id, version.record_id, version.revision - 1
-                )
-                reasserted += 1
-                compensate(
-                    version,
-                    {
-                        "op": "assert_fact",
-                        "id": f"tmp:reassert-{reasserted}",
-                        "proposition": fact.proposition.model_dump(mode="json"),
-                        "confidence": fact.confidence,
-                        "valid_from": fact.valid_from.isoformat() if fact.valid_from else None,
-                        "valid_until": fact.valid_until.isoformat() if fact.valid_until else None,
-                        # Its story time and secrecy come back with it.
-                        **(
-                            {"starts": fact.starts.model_dump(mode="json")}
-                            if fact.starts is not None
-                            else {}
-                        ),
-                        **(
-                            {"ends": fact.ends.model_dump(mode="json")}
-                            if fact.ends is not None
-                            else {}
-                        ),
-                        **(
-                            {"visibility": fact.visibility.value}
-                            if fact.visibility is not FactVisibility.ORDINARY
-                            else {}
-                        ),
-                    },
-                )
-            elif version.operation_type == "close_belief":
-                belief = await self.belief_at_revision(
-                    scope, workspace_id, project_id, version.record_id, version.revision - 1
-                )
-                reasserted += 1
-                compensate(
-                    version,
-                    {
-                        "op": "assert_belief",
-                        "id": f"tmp:reassert-{reasserted}",
-                        "holder_entity_id": belief.holder_entity_id,
-                        "proposition": belief.proposition.model_dump(mode="json"),
-                        "confidence": belief.confidence,
-                        "source_ref": belief.source_ref,
-                    },
-                )
-            elif version.operation_type == "retire_asset_link":
-                link = await self._canon.get_link(
-                    workspace_id=workspace_id, project_id=project_id, link_id=version.record_id
-                )
-                if link is None:
-                    manual(version, "the retired link can no longer be read")
-                else:
-                    reasserted += 1
-                    compensate(
-                        version,
-                        {
-                            "op": "link_asset",
-                            "id": f"tmp:reassert-{reasserted}",
-                            "asset_id": link.asset_id,
-                            "asset_version_id": link.asset_version_id,
-                            "target_record_type": link.target_record_type,
-                            "target_id": link.target_record_id,
-                            "role": link.role.value,
-                            # Its secrecy and story time come back with it (AST-004).
-                            **(
-                                {"visibility": link.visibility, "known_by": link.known_by}
-                                if link.is_secret
-                                else {}
-                            ),
-                            **(
-                                {"applies_from": link.applies_from}
-                                if link.applies_from is not None
-                                else {}
-                            ),
-                            **(
-                                {"applies_until": link.applies_until}
-                                if link.applies_until is not None
-                                else {}
-                            ),
-                            **({"shows_version": True} if link.shows_version else {}),
-                        },
-                    )
-            else:
-                manual(version, "no automatic inverse")
+            pair = pair_handlers.get(version.operation_type)
+            if pair is not None:
+                await _revert_pair(version, pair[0], pair[1])
+                continue
+            reassert = reassert_handlers.get(version.operation_type)
+            if reassert is not None:
+                await reassert(version)
+                continue
+            manual(version, "no automatic inverse")
 
         # Dependency conflicts: removing an entity that live canon outside this
         # revert still references would leave those records pointing at a retired

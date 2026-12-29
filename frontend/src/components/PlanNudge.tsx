@@ -49,8 +49,8 @@ export function PlanNudge({ entryCount }: { entryCount: number }) {
           <span className="badge accent">{open.length}</span>
         </div>
         <ul className="rows">
-          {open.slice(0, 4).map((entry, index) => (
-            <li className="row" key={index}>
+          {open.slice(0, 4).map((entry) => (
+            <li className="row" key={`${entry.plan_id}:${entry.code}:${entry.message}`}>
               <span className="grow">{items.find((item) => item.id === entry.plan_id)?.title}</span>
               <span className="muted small">{entry.message}</span>
             </li>

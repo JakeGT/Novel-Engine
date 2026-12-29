@@ -289,7 +289,7 @@ class PostgresDelegationStore:
                     {"w": workspace_id, "p": project_id, "u": user_id},
                 )
             ).scalar_one_or_none()
-        return value  # type: ignore[no-any-return]
+        return value
 
     async def set_seen(self, *, workspace_id: str, project_id: str, user_id: str) -> None:
         async with session_scope(self._session_factory) as db:

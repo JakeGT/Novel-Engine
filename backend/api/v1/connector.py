@@ -50,7 +50,7 @@ def get_connector_service(container: Container = Depends(get_container)) -> Conn
     service = getattr(container, "connector_service", None)
     if service is None:
         raise CapabilityUnavailableError("Computers cannot be connected on this site.")
-    return service  # type: ignore[no-any-return]
+    return service
 
 
 def _address(request: Request) -> str:

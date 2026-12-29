@@ -71,7 +71,13 @@ class EntryMeaning:
     def usable(self) -> bool:
         try:
             return self._embedder is not None and bool(self._embedder.available())
-        except Exception:  # noqa: BLE001 - an unusable model means the listing is used
+        except Exception as error:  # noqa: BLE001 - an unusable model means the listing is used
+            log_event(
+                logger,
+                "meaning.embedder_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
     async def _embed(self, texts: list[str], task: EmbeddingTask) -> list[tuple[float, ...]]:
@@ -83,7 +89,7 @@ class EntryMeaning:
         return found
 
     async def vectors(self, entities: Sequence[CanonEntity]) -> dict[str, tuple[float, ...]]:
-        space = self._embedder.space.key
+        space = str(await asyncio.to_thread(lambda: self._embedder.space.key))
         keyed = {entity.id: TextInput(text=entry_text(entity)) for entity in entities}
         missing = [
             (entity_id, item)

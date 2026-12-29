@@ -116,7 +116,7 @@ def png(*, exif: bytes | None = None) -> bytes:
     return b"".join(parts)
 
 
-def webp_chunk(kind: bytes, payload: bytes) -> bytes:
+def _webp_chunk(kind: bytes, payload: bytes) -> bytes:
     return kind + struct.pack("<I", len(payload)) + payload + (b"\x00" if len(payload) & 1 else b"")
 
 
@@ -124,17 +124,17 @@ def _riff(body: bytes) -> bytes:
     return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
 
 
-WEBP_IMAGE = webp_chunk(b"VP8 ", b"\x30\x01\x00\x9d\x01\x2a\x01\x00\x01\x00")
+WEBP_IMAGE = _webp_chunk(b"VP8 ", b"\x30\x01\x00\x9d\x01\x2a\x01\x00\x01\x00")
 
 
 def webp(*, exif: bytes | None = None) -> bytes:
     """An extended WebP with a colour profile, EXIF and XMP."""
     flags = 0x20 | (0x08 if exif is not None else 0) | 0x04
-    vp8x = webp_chunk(b"VP8X", bytes((flags, 0, 0, 0)) + b"\x00\x00\x00\x00\x00\x00")
-    body = vp8x + webp_chunk(b"ICCP", b"icc") + WEBP_IMAGE
+    vp8x = _webp_chunk(b"VP8X", bytes((flags, 0, 0, 0)) + b"\x00\x00\x00\x00\x00\x00")
+    body = vp8x + _webp_chunk(b"ICCP", b"icc") + WEBP_IMAGE
     if exif is not None:
-        body += webp_chunk(b"EXIF", exif)
-    body += webp_chunk(b"XMP ", b"<x:xmpmeta>Lantern Harbor</x:xmpmeta>")
+        body += _webp_chunk(b"EXIF", exif)
+    body += _webp_chunk(b"XMP ", b"<x:xmpmeta>Lantern Harbor</x:xmpmeta>")
     return _riff(body)
 
 

@@ -8,19 +8,23 @@ tenancy rows. This adapter coordinates those stores behind a single port.
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from backend.ports import ArtifactStore, GraphRepository, VectorStorePort
 
 
 class StoreWorkspacePurge:
     def __init__(
         self,
         *,
-        graph: Any,
-        vectors: Any,
+        graph: GraphRepository,
+        vectors: VectorStorePort,
         credentials: Any,
         usage: Any,
         objects: Any,
-        artifacts: Any,
+        artifacts: ArtifactStore,
         canon: Any = None,
         canon_writer: Any = None,
         assist: Any = None,
@@ -75,7 +79,7 @@ class StoreWorkspacePurge:
 
     async def purge_workspace(self, workspace_id: str) -> dict[str, int]:
         # Delete objects before canon rows so object_envelopes still exist for R2 cleanup.
-        objects = self._objects.delete_workspace(workspace_id=workspace_id)
+        objects = await asyncio.to_thread(self._objects.delete_workspace, workspace_id=workspace_id)
         canon: dict[str, int] = {}
         if self._canon is not None:
             canon["canon_rows"] = await self._canon.purge_workspace(workspace_id=workspace_id)
@@ -103,19 +107,28 @@ class StoreWorkspacePurge:
             canon["research_settings"] = await self._research.delete_workspace(workspace_id)
         if self._gpu is not None:
             canon["gpu_endpoints"] = await self._gpu.delete_workspace(workspace_id)
+        graph_nodes = await asyncio.to_thread(self._graph.delete_workspace_nodes, workspace_id)
+        embedding_vectors = await asyncio.to_thread(
+            self._vectors.delete_workspace, workspace_id=workspace_id
+        )
+        artifacts = await asyncio.to_thread(
+            self._artifacts.delete_workspace, workspace_id=workspace_id
+        )
         return {
             **canon,
-            "graph_nodes": self._graph.delete_workspace_nodes(workspace_id),
-            "embedding_vectors": self._vectors.delete_workspace(workspace_id=workspace_id),
+            "graph_nodes": graph_nodes,
+            "embedding_vectors": embedding_vectors,
             "credentials": await self._credentials.delete_workspace(workspace_id),
             "usage_records": await self._usage.delete_workspace(workspace_id),
             "objects": objects,
-            "artifacts": self._artifacts.delete_workspace(workspace_id=workspace_id),
+            "artifacts": artifacts,
         }
 
     async def purge_project(self, workspace_id: str, project_id: str) -> dict[str, int]:
         # Delete objects before canon rows so object_envelopes still exist for R2 cleanup.
-        objects = self._objects.delete_project(workspace_id=workspace_id, project_id=project_id)
+        objects = await asyncio.to_thread(
+            self._objects.delete_project, workspace_id=workspace_id, project_id=project_id
+        )
         canon: dict[str, int] = {}
         if self._canon is not None:
             canon["canon_rows"] = await self._canon.purge_project(
@@ -141,14 +154,19 @@ class StoreWorkspacePurge:
             canon["connector_requests"] = await self._connector.delete_project(
                 workspace_id, project_id
             )
+        graph_nodes = await asyncio.to_thread(
+            self._graph.delete_project_nodes, workspace_id, project_id
+        )
+        embedding_vectors = await asyncio.to_thread(
+            self._vectors.delete_project, workspace_id=workspace_id, project_id=project_id
+        )
+        artifacts = await asyncio.to_thread(
+            self._artifacts.delete_project, workspace_id=workspace_id, project_id=project_id
+        )
         return {
             **canon,
-            "graph_nodes": self._graph.delete_project_nodes(workspace_id, project_id),
-            "embedding_vectors": self._vectors.delete_project(
-                workspace_id=workspace_id, project_id=project_id
-            ),
+            "graph_nodes": graph_nodes,
+            "embedding_vectors": embedding_vectors,
             "objects": objects,
-            "artifacts": self._artifacts.delete_project(
-                workspace_id=workspace_id, project_id=project_id
-            ),
+            "artifacts": artifacts,
         }

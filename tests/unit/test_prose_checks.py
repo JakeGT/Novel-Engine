@@ -285,6 +285,7 @@ def test_accepted_picture_details_are_gathered_naming_the_picture() -> None:
             target_record_id=target,
             asset_id=asset,
             applies_from=applies_from,
+            applies_until=None,
             shows_version=False,
             asset_version_id=None,
         )
@@ -390,6 +391,7 @@ def test_a_picture_pinned_to_one_version_gives_that_versions_details() -> None:
                     target_record_id="wren",
                     asset_id="a1",
                     applies_from=None,
+                    applies_until=None,
                     shows_version=True,
                     asset_version_id="v_child",
                 )
@@ -622,6 +624,7 @@ def test_hedged_spoken_and_unnamed_counts_are_not_read() -> None:
 def test_supplies_are_gathered_from_a_fact_with_a_number() -> None:
     from types import SimpleNamespace
 
+    from backend.domain.canon.propositions import IntegerObject
     from backend.domain.worldtime import At, Interval
     from backend.services.prose_signals import _supplies
 
@@ -632,7 +635,7 @@ def test_supplies_are_gathered_from_a_fact_with_a_number() -> None:
             starts=starts,
             ends=None,
             proposition=SimpleNamespace(
-                subject_id=subject, predicate=predicate, object=SimpleNamespace(value=value)
+                subject_id=subject, predicate=predicate, object=IntegerObject(value=value)
             ),
         )
 

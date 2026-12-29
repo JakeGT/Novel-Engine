@@ -45,6 +45,7 @@ from backend.domain.worldtime import (
     Interval,
     Relative,
     Unknown,
+    WorldTime,
     parse_world_time,
 )
 
@@ -114,10 +115,10 @@ def scene_time(details: dict[str, str]) -> Unknown | At | Between | Relative | N
         return None
 
 
-def with_scene_time(details: dict[str, str], when: object | None) -> dict[str, str]:
+def with_scene_time(details: dict[str, str], when: WorldTime | None) -> dict[str, str]:
     kept = {key: value for key, value in details.items() if key != SCENE_TIME_KEY}
     if when is not None and not (isinstance(when, Unknown) and not when.label):
-        kept[SCENE_TIME_KEY] = WORLD_TIME.dump_json(when).decode()  # type: ignore[arg-type]
+        kept[SCENE_TIME_KEY] = WORLD_TIME.dump_json(when).decode()
     return kept
 
 

@@ -21,17 +21,43 @@ from backend.core.logging import log_event
 from backend.domain.branching import working_in
 from backend.domain.identity import AccessScope, utcnow
 from backend.domain.jobs import Job, JobStatus
-from backend.domain.notices import MAX_LISTED, Notice, notice_sentence
+from backend.domain.notices import MAX_LISTED, Notice, NoticeStatus, notice_sentence
 from backend.domain.studio import AUDIT_JOB
 from backend.domain.tenancy import Permission
 
 logger = logging.getLogger(__name__)
 
-_ENDED = {
+_ENDED: dict[JobStatus, NoticeStatus] = {
     JobStatus.SUCCEEDED: "succeeded",
     JobStatus.FAILED: "failed",
     JobStatus.CANCELLED: "cancelled",
 }
+
+
+class _CancelWithNotice:
+    """Callable wrapper around studio.cancel that records notices for cancelled queued audits."""
+
+    tells_notices = True
+
+    def __init__(self, cancel: Any, service: AuditNoticeService) -> None:
+        self._cancel = cancel
+        self._service = service
+
+    async def __call__(
+        self, scope: AccessScope, workspace_id: str, project_id: str, job_id: str
+    ) -> Job:
+        job: Job = await self._cancel(scope, workspace_id, project_id, job_id)
+        if job.status is JobStatus.CANCELLED:
+            try:
+                await self._service.job_finished(job)
+            except Exception as error:  # noqa: BLE001 - the stop itself has happened
+                log_event(
+                    logger,
+                    "audit.notice_failed",
+                    level=logging.WARNING,
+                    error_type=type(error).__name__,
+                )
+        return job
 
 
 @dataclass(frozen=True)
@@ -68,25 +94,7 @@ class AuditNoticeService:
         cancel = getattr(studio, "cancel", None)
         if cancel is None or getattr(cancel, "tells_notices", False):
             return
-
-        async def cancel_then_tell(
-            scope: AccessScope, workspace_id: str, project_id: str, job_id: str
-        ) -> Job:
-            job: Job = await cancel(scope, workspace_id, project_id, job_id)
-            if job.status is JobStatus.CANCELLED:
-                try:
-                    await self.job_finished(job)
-                except Exception as error:  # noqa: BLE001 - the stop itself has happened
-                    log_event(
-                        logger,
-                        "audit.notice_failed",
-                        level=logging.WARNING,
-                        error_type=type(error).__name__,
-                    )
-            return job
-
-        cancel_then_tell.tells_notices = True  # type: ignore[attr-defined]
-        studio.cancel = cancel_then_tell
+        studio.cancel = _CancelWithNotice(cancel, self)
 
     # ------------------------------------------------------------------- recording
 
@@ -112,7 +120,7 @@ class AuditNoticeService:
                 user_id=job.actor_user_id,
                 kind="audit_finished",
                 job_id=job.id,
-                status=status,  # type: ignore[arg-type]
+                status=status,
                 branch_id=job.payload.get("branch_id"),
                 schedule_id=str(job.payload.get("schedule_id")),
                 plan_id=str(job.payload.get("plan_id") or ""),

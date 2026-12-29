@@ -107,7 +107,7 @@ export function NameQuestions({
 
   return (
     <section className="card stack tight name-question" aria-labelledby="who-heading">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="actions row-between">
         <h2 id="who-heading">Who is this?</h2>
         {detail.questions.length > 1 && (
           <span className="muted small">{detail.questions.length} to answer</span>

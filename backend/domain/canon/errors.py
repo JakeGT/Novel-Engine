@@ -25,7 +25,3 @@ class RetiredReferenceError(CanonError):
 
 class CrossProjectReferenceError(CanonError):
     """A reference crosses a project boundary."""
-
-
-class CardinalityError(CanonError):
-    """A predicate cardinality (one/many) constraint is violated."""

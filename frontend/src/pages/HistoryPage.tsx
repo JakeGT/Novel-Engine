@@ -78,7 +78,7 @@ export function HistoryPage() {
                           <Badge tone="accent">{item.name}</Badge>
                         </span>
                       ))}
-                      <span className="muted small" style={{ display: 'block' }}>
+                      <span className="muted small block">
                         {plural(revision.operation_count, 'change')} by {who}
                         {revision.mutation_id && keptNote.has(revision.mutation_id)
                           ? ` · ${keptNote.get(revision.mutation_id)?.replace(/\.$/, '').replace(/^K/, 'k')}`
@@ -253,8 +253,8 @@ function ChangesSince({ revision, head, onClose }: { revision: number; head: num
               {plural(items.length, 'change')} between version {revision} and version {head}, oldest first.
             </p>
             <ol className="rows">
-              {items.map((item, index) => (
-                <li className="row" key={index}>
+              {items.map((item) => (
+                <li className="row" key={`${item.revision}:${item.record_id}:${item.operation_type}`}>
                   <span className="grow">
                     {describeOperation(
                       { operation_type: item.operation_type, payload: { ...item.change, id: item.record_id } },

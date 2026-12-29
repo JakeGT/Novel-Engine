@@ -251,7 +251,7 @@ class JobRunner:
             actor_user_id=scope.actor_user_id,
             idempotency_key=idempotency_key,
         )
-        return existing  # type: ignore[no-any-return]
+        return existing
 
     async def submit(
         self, scope: AccessScope, workspace_id: str, project_id: str, submission: JobSubmission
@@ -297,7 +297,7 @@ class JobRunner:
             )
         )
         self._wake.set()
-        return job  # type: ignore[no-any-return]
+        return job
 
     async def _authorize(self, job: Job) -> None:
         job.envelope().revalidate()
@@ -350,7 +350,7 @@ class JobRunner:
             current = await self._store.get(
                 workspace_id=job.workspace_id, project_id=job.project_id, job_id=job.id
             )
-            return current or job  # type: ignore[no-any-return]
+            return current or job
         except asyncio.CancelledError:
             # The app is stopping: put the job back so the next start picks it up rather
             # than leaving it held until its lease runs out.
@@ -411,7 +411,7 @@ class JobRunner:
             error_code=finished.error_code,
         )
         await self._tell_finished(finished)
-        return finished  # type: ignore[no-any-return]
+        return finished
 
     async def run_pending(self, limit: int = 20) -> list[Job]:
         """Run waiting jobs now, one after another. Used by tests and the command line."""

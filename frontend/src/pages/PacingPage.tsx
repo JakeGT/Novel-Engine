@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type PlanDriftReport } from '../api/client'
 import { Badge, Button, EmptyState, ErrorNotice, Loading } from '../components/ui'
-import { plural } from '../lib/words'
+import { plural, words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 const OUTCOME_LABEL: Record<string, string> = {
@@ -129,40 +129,34 @@ export function PacingPage() {
       ) : (
         <>
           <section className="card" aria-label="Manuscript totals">
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                gap: '1rem',
-              }}
-            >
+            <div className="grid-auto-fit-sm gap-lg">
               <div>
                 <span className="eyebrow">Total words</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {data.total_words.toLocaleString()}
                 </p>
               </div>
               <div>
                 <span className="eyebrow">Scenes written</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {data.written_scenes} / {data.total_scenes}
                 </p>
               </div>
               <div>
                 <span className="eyebrow">Average scene</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
-                  {data.avg_scene_words.toLocaleString()} words
+                <p className="stat-value">
+                  {data.avg_scene_words.toLocaleString()} {data.avg_scene_words === 1 ? 'word' : 'words'}
                 </p>
               </div>
               <div>
                 <span className="eyebrow">Dialogue share</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {Math.round(data.overall_dialogue_share * 100)}%
                 </p>
               </div>
               <div>
                 <span className="eyebrow">[TK] placeholders</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {data.total_tk_markers}
                 </p>
               </div>
@@ -196,7 +190,7 @@ export function PacingPage() {
                           <strong>{pov.name}</strong>{' '}
                           <span className="muted small">
                             ({plural(pov.scene_count, 'scene')} · {pov.word_count.toLocaleString()}{' '}
-                            words · {pct}%)
+                            {pov.word_count === 1 ? 'word' : 'words'} · {pct}%)
                           </span>
                         </span>
                         {pov.gap_warning && (
@@ -209,19 +203,11 @@ export function PacingPage() {
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-label={`${pov.name} share of words: ${pct}%`}
-                        style={{
-                          height: '8px',
-                          background: 'var(--line)',
-                          borderRadius: '4px',
-                          overflow: 'hidden',
-                        }}
+                        className="progress-track"
                       >
                         <div
-                          style={{
-                            width: `${Math.max(2, pct)}%`,
-                            height: '100%',
-                            background: pov.gap_warning ? 'var(--warn)' : 'var(--accent)',
-                          }}
+                          className={`progress-fill${pov.gap_warning ? ' warn' : ''}`}
+                          style={{ width: `${Math.max(2, pct)}%` }}
                         />
                       </div>
                     </div>
@@ -233,14 +219,14 @@ export function PacingPage() {
 
           <section className="card stack tight" aria-labelledby="reverse-outline-heading">
             <h2 id="reverse-outline-heading">Reverse outline</h2>
-            <div style={{ overflowX: 'auto' }}>
+            <div className="scroll-x">
               <table className="diff-table">
                 <caption className="sr-only">Reverse outline by scene</caption>
                 <thead>
                   <tr>
                     <th scope="col">Scene</th>
                     <th scope="col">Viewpoint</th>
-                    <th scope="col" style={{ textAlign: 'right' }}>
+                    <th scope="col" className="num-col">
                       Words
                     </th>
                     <th scope="col">Rhythm</th>
@@ -264,12 +250,12 @@ export function PacingPage() {
                         )}
                       </td>
                       <td>{scene.pov_name ?? <span className="muted">—</span>}</td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="num-col">
                         {scene.written ? scene.words.toLocaleString() : '—'}
                       </td>
                       <td>
                         <Badge tone="neutral">
-                          {PACE_LABEL[scene.pace_tag] ?? scene.pace_tag}
+                          {PACE_LABEL[scene.pace_tag] ?? words(scene.pace_tag)}
                         </Badge>
                         {scene.written && (
                           <div className="muted small">
@@ -279,17 +265,17 @@ export function PacingPage() {
                       </td>
                       <td>
                         {scene.outcome ? (
-                          OUTCOME_LABEL[scene.outcome] ?? scene.outcome
+                          OUTCOME_LABEL[scene.outcome] ?? words(scene.outcome)
                         ) : (
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td style={{ maxWidth: '240px' }}>
+                      <td className="col-note">
                         {scene.planned_summary || scene.planned_goal || (
                           <span className="muted">No plan note</span>
                         )}
                       </td>
-                      <td style={{ maxWidth: '260px' }}>
+                      <td className="col-note">
                         {scene.written ? (
                           scene.written_summary
                         ) : (

@@ -88,15 +88,48 @@ async def list_assets(
     return {"items": [_asset(a) for a in assets]}
 
 
+class RegisterAssetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = ""
+
+
+class RegisterVersionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    object_key: str = ""
+    source: str | None = None
+    licence: str | None = None
+    attribution: str | None = None
+    authority: str | None = None
+    visibility: str | None = None
+
+
+class CreateLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_id: str = ""
+    role: str = "EVIDENCE_FOR"
+    asset_version_id: str | None = None
+    target_record_type: str = "entity"
+    expected_revision: int = 0
+
+
+class RetireLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: int = 0
+
+
 @router.post("/assets", status_code=201)
 async def register_asset(
     project_id: str,
-    payload: dict[str, Any],
+    payload: RegisterAssetRequest,
     scope: AccessScope = Depends(require_project_scope),
     media: MediaService = Depends(get_media_service),
 ) -> dict[str, Any]:
     asset = await media.register_asset(
-        scope, scope.workspace_id or "", project_id, name=str(payload.get("name", ""))
+        scope, scope.workspace_id or "", project_id, name=payload.name
     )
     return _asset(asset)
 
@@ -152,7 +185,7 @@ async def list_versions(
 async def register_version(
     project_id: str,
     asset_id: str,
-    payload: dict[str, Any],
+    payload: RegisterVersionRequest,
     scope: AccessScope = Depends(require_project_scope),
     media: MediaService = Depends(get_media_service),
 ) -> dict[str, Any]:
@@ -161,12 +194,12 @@ async def register_version(
         scope.workspace_id or "",
         project_id,
         asset_id,
-        object_key=str(payload.get("object_key", "")),
-        source=payload.get("source"),
-        licence=payload.get("licence"),
-        attribution=payload.get("attribution"),
-        authority=payload.get("authority"),
-        visibility=payload.get("visibility"),
+        object_key=payload.object_key,
+        source=payload.source,
+        licence=payload.licence,
+        attribution=payload.attribution,
+        authority=payload.authority,
+        visibility=payload.visibility,
     )
     return _version(version)
 
@@ -216,7 +249,7 @@ async def list_links(
 async def create_link(
     project_id: str,
     asset_id: str,
-    payload: dict[str, Any],
+    payload: CreateLinkRequest,
     response: Response,
     scope: AccessScope = Depends(require_project_scope),
     media: MediaService = Depends(get_media_service),
@@ -226,11 +259,11 @@ async def create_link(
         scope.workspace_id or "",
         project_id,
         asset_id=asset_id,
-        target_id=str(payload.get("target_id", "")),
-        role=str(payload.get("role", "EVIDENCE_FOR")),
-        asset_version_id=payload.get("asset_version_id"),
-        target_record_type=str(payload.get("target_record_type", "entity")),
-        expected_revision=int(payload.get("expected_revision", 0)),
+        target_id=payload.target_id,
+        role=payload.role,
+        asset_version_id=payload.asset_version_id,
+        target_record_type=payload.target_record_type,
+        expected_revision=payload.expected_revision,
     )
     response.headers["ETag"] = f'"{result.revision}"'
     return _link(link)
@@ -259,7 +292,7 @@ async def list_project_links(
 async def retire_link(
     project_id: str,
     link_id: str,
-    payload: dict[str, Any],
+    payload: RetireLinkRequest,
     scope: AccessScope = Depends(require_project_scope),
     media: MediaService = Depends(get_media_service),
 ) -> dict[str, Any]:
@@ -268,7 +301,7 @@ async def retire_link(
         scope.workspace_id or "",
         project_id,
         link_id,
-        expected_revision=int(payload.get("expected_revision", 0)),
+        expected_revision=payload.expected_revision,
     )
     return {"link_id": link_id, "revision": result.revision}
 
@@ -332,12 +365,14 @@ def _received(received: ReceivedUpload) -> dict[str, Any]:
 
 
 UploadFor = Literal["entity", "scene", "picture"]
-_UPLOAD_TARGETS = {
+_UPLOAD_TARGETS: dict[UploadFor, UploadTarget] = {
     "entity": UploadTarget.ENTITY,
     "scene": UploadTarget.SCENE,
     "picture": UploadTarget.ASSET,
 }
-_UPLOAD_FOR = {target: name for name, target in _UPLOAD_TARGETS.items()}
+_UPLOAD_FOR: dict[UploadTarget, UploadFor] = {
+    target: name for name, target in _UPLOAD_TARGETS.items()
+}
 
 
 class UploadStartRequest(BaseModel):
@@ -377,7 +412,7 @@ def _upload_model(upload: PictureUpload, project_id: str) -> UploadModel:
     base = f"/api/v1/projects/{project_id}/uploads/{upload.id}"
     return UploadModel(
         id=upload.id,
-        upload_for=_UPLOAD_FOR[upload.target_type],  # type: ignore[arg-type]
+        upload_for=_UPLOAD_FOR[upload.target_type],
         target_id=upload.target_id,
         state=upload.state.value,
         byte_length=upload.expected_bytes,
@@ -423,9 +458,7 @@ async def get_upload(
     media: MediaService = Depends(get_media_service),
 ) -> UploadModel:
     """Where a two-step upload is. Only the person who started it can see it."""
-    upload = await media._own_upload(  # noqa: SLF001 - the same check as every step
-        scope, scope.workspace_id or "", project_id, upload_id
-    )
+    upload = await media.get_upload(scope, scope.workspace_id or "", project_id, upload_id)
     return _upload_model(upload, project_id)
 
 
@@ -665,7 +698,7 @@ async def search_pictures(
         items=[
             FoundPictureModel(
                 **_library_picture(item.picture).model_dump(),
-                reason=item.reason,  # type: ignore[arg-type]
+                reason=item.reason,
                 matched=item.matched,
                 score=item.score,
                 part=item.part,

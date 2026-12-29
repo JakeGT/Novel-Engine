@@ -131,9 +131,12 @@ def test_a_paused_blocking_rule_blocks_nothing(auth_client, fake_container):
     w = _world(auth_client, fake_container)
     head = int(w["head"])
     rule = _add(auth_client, w).json()
-    auth_client.patch(
+    paused = auth_client.patch(
         f"{w['base']}/rules/{rule['id']}", json={"enforcement": "blocking", "status": "paused"}
     )
+    assert paused.status_code == 200, paused.text
+    assert paused.json()["enforcement"] == "blocking"
+    assert paused.json()["status"] == "paused"
     made = auth_client.post(
         f"{w['base']}/entities",
         json={"type": "Faction", "name": "The Empty Guild", "expected_revision": head},

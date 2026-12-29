@@ -70,3 +70,25 @@ def test_secret_facts_excluded_by_default_and_story_time_respected() -> None:
     assert "left cheek scar" in older_with_secrets.prompt
     assert "secret royal brand" in older_with_secrets.prompt
     assert older_with_secrets.secrets_included is True
+
+
+def test_fact_active_at_honors_ends_and_valid_until_windows() -> None:
+    from backend.services.visual_context import fact_active_at
+
+    canonical = SimpleNamespace(
+        starts=SimpleNamespace(at=10),
+        ends=SimpleNamespace(at=20),
+    )
+    assert fact_active_at(canonical, 9) is False
+    assert fact_active_at(canonical, 10) is True
+    assert fact_active_at(canonical, 19) is True
+    assert fact_active_at(canonical, 20) is False
+
+    dated = SimpleNamespace(
+        valid_from=SimpleNamespace(earliest=5, latest=7),
+        valid_until=SimpleNamespace(earliest=12, latest=15),
+    )
+    assert fact_active_at(dated, 4) is False
+    assert fact_active_at(dated, 5) is True
+    assert fact_active_at(dated, 14) is True
+    assert fact_active_at(dated, 15) is False

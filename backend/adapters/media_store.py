@@ -6,13 +6,15 @@ object store under opaque keys. PostgreSQL is the lifecycle authority.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import text
 
 from backend.adapters.system import uuid7
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
+from backend.core.logging import log_event
 from backend.domain.canon.ids import format_canon_id
 from backend.domain.media import (
     AssetLifecycle,
@@ -30,6 +32,8 @@ from backend.domain.media import (
     UploadTarget,
     VariantKind,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _asset(row: Any) -> MediaAsset:
@@ -390,7 +394,7 @@ class PostgresMediaStore:
                 ),
                 {"w": workspace_id, "p": project_id, "id": asset_id, "rev": retired_revision},
             )
-            if result.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(result):
                 await _record_event(
                     session,
                     workspace_id=workspace_id,
@@ -502,7 +506,7 @@ class PostgresMediaStore:
                 ),
                 {"w": workspace_id, "p": project_id, "id": asset_id, "lifecycle": lifecycle.value},
             )
-        return bool(result.rowcount)  # type: ignore[attr-defined]
+        return bool(affected_rows(result))
 
     async def release_hold(
         self, *, workspace_id: str, project_id: str, asset_id: str, lifecycle: AssetLifecycle
@@ -582,7 +586,7 @@ class PostgresMediaStore:
                     "rev": retired_revision if retired_revision is not None else 0,
                 },
             )
-            if result.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(result):
                 await _record_event(
                     session,
                     workspace_id=workspace_id,
@@ -616,7 +620,7 @@ class PostgresMediaStore:
                     "created_at": asset.created_at,
                 },
             )
-            if inserted.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(inserted):
                 await _record_event(
                     session,
                     workspace_id=asset.workspace_id,
@@ -663,7 +667,7 @@ class PostgresMediaStore:
                     "deleted_at": version.deleted_at,
                 },
             )
-            if inserted.rowcount:  # type: ignore[attr-defined]
+            if affected_rows(inserted):
                 await _record_event(
                     session,
                     workspace_id=version.workspace_id,
@@ -846,7 +850,13 @@ class PostgresMediaStore:
             async with session_scope(self._session_factory) as session:
                 await session.execute(text("SELECT 1 FROM media_assets LIMIT 1"))
             return True
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - health probe reports readiness as bool
+            log_event(
+                logger,
+                "media_store.health_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
 
@@ -1507,5 +1517,11 @@ class PostgresMediaProcessingStore:
             async with session_scope(self._session_factory) as session:
                 await session.execute(text("SELECT 1 FROM media_processing LIMIT 1"))
             return True
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - health probe reports readiness as bool
+            log_event(
+                logger,
+                "media_processing_store.health_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False

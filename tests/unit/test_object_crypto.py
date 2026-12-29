@@ -53,7 +53,7 @@ def test_chunked_encryption_round_trips_across_sizes(payload_len: int) -> None:
         chunk_size=1024,
     )
     assert ciphertext.startswith(CHUNK_MAGIC)
-    if data:
+    if len(data) >= 16:
         assert data not in ciphertext
     recovered = decrypt_object_bytes(
         ciphertext,

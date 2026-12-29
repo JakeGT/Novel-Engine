@@ -14,9 +14,15 @@ import logging
 import math
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from backend.ports import CanonJournalPort, CanonRepositoryPort
+    from backend.services.plan_service import PlanService
+    from backend.services.source_service import SourceService
 
 from pydantic import BaseModel, Field
 
@@ -208,20 +214,6 @@ def note_keys(content: str, notes: list[AssistantFinding]) -> list[str]:
     ]
 
 
-# What an automatic check came to after a save or a kept draft, for the author to see.
-AUTOMATIC = (
-    "started",
-    "busy",
-    "too_soon",
-    "scene_allowance",
-    "needs_confirmation",
-    "allowance",
-    "no_provider",
-    "job_cap",
-    "not_started",
-)
-
-
 @dataclass(frozen=True)
 class Checking:
     """The story's checking profile and what automatic checks have used in this scene."""
@@ -344,31 +336,83 @@ class StudioService:
         self._runner.register(REVIEW_JOB, self.run_review)
         self.audits.register_jobs(self._runner)
 
-    async def _authorize(
+    @property
+    def reader(self) -> CanonRepositoryPort:
+        return self._reader
+
+    @property
+    def plan(self) -> PlanService:
+        return self._plan
+
+    @property
+    def sources(self) -> SourceService:
+        return self._sources
+
+    @property
+    def jobs(self) -> Any:
+        return self._jobs
+
+    @property
+    def store(self) -> Any:
+        return self._store
+
+    @property
+    def journal(self) -> CanonJournalPort:
+        return self._journal
+
+    async def authorize(
         self, scope: AccessScope, workspace_id: str, project_id: str, permission: Permission
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
         await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
-    async def _scene(
+    async def _authorize(
+        self, scope: AccessScope, workspace_id: str, project_id: str, permission: Permission
+    ) -> None:
+        await self.authorize(scope, workspace_id, project_id, permission)
+
+    async def require_scene(
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str
     ) -> PlanItem:
         scene = await self._plan.get(scope, workspace_id, project_id, plan_id)
         if scene.kind is not PlanKind.SCENE:
             raise ValidationError("Only a scene is written in the studio.")
-        return scene  # type: ignore[no-any-return]
+        return scene
 
-    async def _branch_id(self, workspace_id: str, project_id: str) -> str:
+    async def _scene(
+        self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str
+    ) -> PlanItem:
+        return await self.require_scene(scope, workspace_id, project_id, plan_id)
+
+    async def working_branch_id(self, workspace_id: str, project_id: str) -> str:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
         return str(branch.id)
 
+    async def working_branch_head(self, workspace_id: str, project_id: str) -> tuple[str, int]:
+        branch = await self._journal.working_branch(
+            workspace_id=workspace_id, project_id=project_id
+        )
+        head = await self._reader.get_head(
+            workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
+        )
+        return str(branch.id), int(head)
+
+    async def _branch_id(self, workspace_id: str, project_id: str) -> str:
+        return await self.working_branch_id(workspace_id, project_id)
+
+    async def draft_branch_id(self, workspace_id: str, project_id: str) -> str | None:
+        branch = await self._journal.working_branch(
+            workspace_id=workspace_id, project_id=project_id
+        )
+        return None if branch.is_root else str(branch.id)
+
     async def _text_with_versions(
         self, workspace_id: str, project_id: str, plan_id: str
     ) -> tuple[SourceText, Any, list[Any]] | None:
-        branch_id = await self._branch_id(workspace_id, project_id)
+        branch_id = await self.working_branch_id(workspace_id, project_id)
         source_id = await self._store.manuscript(
             workspace_id=workspace_id, project_id=project_id, branch_id=branch_id, plan_id=plan_id
         )
@@ -382,9 +426,14 @@ class StudioService:
             return None
         return source, current, versions
 
-    async def _text(self, workspace_id: str, project_id: str, plan_id: str) -> SourceText | None:
+    async def scene_text(
+        self, workspace_id: str, project_id: str, plan_id: str
+    ) -> SourceText | None:
         loaded = await self._text_with_versions(workspace_id, project_id, plan_id)
         return loaded[0] if loaded is not None else None
+
+    async def _text(self, workspace_id: str, project_id: str, plan_id: str) -> SourceText | None:
+        return await self.scene_text(workspace_id, project_id, plan_id)
 
     # ------------------------------------------------------------------ reading
 
@@ -713,11 +762,47 @@ class StudioService:
         )
         return {source_id: plan_id for plan_id, source_id in links}
 
-    async def _draft_branch(self, workspace_id: str, project_id: str) -> str | None:
-        branch = await self._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
+    async def linked_elsewhere(self, workspace_id: str, project_id: str, source_id: str) -> bool:
+        """Return True when ``source_id`` is linked to a scene in another branch."""
+        branch_id = await self._branch_id(workspace_id, project_id)
+        return bool(
+            await self._store.linked_elsewhere(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                branch_id=branch_id,
+                source_id=source_id,
+            )
         )
-        return None if branch.is_root else str(branch.id)
+
+    async def current_prose_by_scene(
+        self, workspace_id: str, project_id: str, scene_ids: Sequence[str] | None = None
+    ) -> dict[str, str]:
+        """Batch-load latest scene prose text by plan_id for the working branch."""
+        branch_id = await self._branch_id(workspace_id, project_id)
+        links = dict(
+            await self._store.manuscripts_for(
+                workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
+            )
+        )
+        wanted = set(scene_ids) if scene_ids is not None else None
+        selected = {
+            plan_id: source_id
+            for plan_id, source_id in links.items()
+            if wanted is None or plan_id in wanted
+        }
+        if not selected:
+            return {}
+        latest = await self._sources.latest_versions_for(
+            workspace_id, project_id, list(dict.fromkeys(selected.values()))
+        )
+        return {
+            plan_id: (latest[source_id].content or "")
+            for plan_id, source_id in selected.items()
+            if source_id in latest
+        }
+
+    async def _draft_branch(self, workspace_id: str, project_id: str) -> str | None:
+        return await self.draft_branch_id(workspace_id, project_id)
 
     async def brief(
         self,
@@ -958,7 +1043,7 @@ class StudioService:
                 source_id=text.id,
             )
             _, version, _ = await self._sources.version(workspace_id, project_id, text.id)
-            return version  # type: ignore[no-any-return]
+            return version
         _, current, _ = await self._sources.version(workspace_id, project_id, source_id)
         # Words written from nothing, when there is now something, are as stale as words
         # written from an older version: neither may replace what is there unseen.
@@ -999,7 +1084,7 @@ class StudioService:
                 )
                 source_id = copy.id
                 current = (await self._sources.version(workspace_id, project_id, copy.id))[1]
-        return await self._sources.write_version(  # type: ignore[no-any-return]
+        return await self._sources.write_version(
             workspace_id,
             project_id,
             source_id,
@@ -1087,13 +1172,13 @@ class StudioService:
         # written in the main story only there.
         if draft.branch_id != await self._draft_branch(workspace_id, project_id):
             raise NotFoundError("That draft is no longer there.")
-        return draft  # type: ignore[no-any-return]
+        return draft
 
     # -------------------------------------------------------------------- voice
 
     async def voice(self, scope: AccessScope, workspace_id: str, project_id: str) -> str:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.voice(workspace_id=workspace_id, project_id=project_id)  # type: ignore[no-any-return]
+        return await self._store.voice(workspace_id=workspace_id, project_id=project_id)
 
     async def set_voice(
         self, scope: AccessScope, workspace_id: str, project_id: str, notes: str
@@ -1229,7 +1314,7 @@ class StudioService:
             idempotency_key=idempotency_key,
         )
         if existing is not None:
-            return existing  # type: ignore[no-any-return]
+            return existing
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
@@ -1301,7 +1386,7 @@ class StudioService:
                 estimated_tokens=estimate.total,
             )
         cleaned_targets = [str(b).strip() for b in (target_beat_ids or []) if str(b).strip()][:20]
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -1386,7 +1471,7 @@ class StudioService:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -1743,7 +1828,7 @@ class StudioService:
         job = await self._jobs.get(workspace_id=workspace_id, project_id=project_id, job_id=job_id)
         if job is None:
             raise NotFoundError("That piece of work was not found.")
-        return job  # type: ignore[no-any-return]
+        return job
 
     async def cancel(
         self, scope: AccessScope, workspace_id: str, project_id: str, job_id: str
@@ -1754,7 +1839,7 @@ class StudioService:
         )
         if job is None:
             raise NotFoundError("That piece of work was not found.")
-        return job  # type: ignore[no-any-return]
+        return job
 
     async def _provider(
         self,
@@ -2006,28 +2091,32 @@ class StudioService:
                             candidate = getattr(self._context, "_rules", None)
                             if hasattr(candidate, "rules") and hasattr(candidate, "world"):
                                 rules_svc = candidate
-                        if rules_svc is not None:
-                            try:
-                                readings = await rules_svc.rules(scope, workspace_id, project_id)
-                                active_rules = [
-                                    r for r in readings if r.rule.status is RuleStatus.ON
-                                ]
-                                if active_rules:
-                                    world = await rules_svc.world(
-                                        workspace_id,
-                                        project_id,
-                                        [r.rule.body for r in active_rules],
-                                    )
-                                    for reading in active_rules:
-                                        for v in violations(
-                                            reading.rule.id, reading.rule.body, world
-                                        ):
-                                            if v.entity_name and v.entity_name in cleaned:
-                                                found_issues.append(
-                                                    f"Double-check story rule “{reading.rule.title}” for {v.entity_name}."
-                                                )
-                            except Exception:  # noqa: BLE001 - deterministic hint best-effort
-                                pass
+                        if rules_svc is None:
+                            return found_issues
+                        try:
+                            readings = await rules_svc.rules(scope, workspace_id, project_id)
+                            active_rules = [r for r in readings if r.rule.status is RuleStatus.ON]
+                            if not active_rules:
+                                return found_issues
+                            world = await rules_svc.world(
+                                workspace_id,
+                                project_id,
+                                [r.rule.body for r in active_rules],
+                            )
+                            for reading in active_rules:
+                                for v in violations(reading.rule.id, reading.rule.body, world):
+                                    if v.entity_name and v.entity_name in cleaned:
+                                        found_issues.append(
+                                            f"Double-check story rule “{reading.rule.title}” for {v.entity_name}."
+                                        )
+                        except Exception as error:  # noqa: BLE001 - deterministic hint best-effort
+                            log_event(
+                                logger,
+                                "studio.verify_rule_hints_failed",
+                                level=logging.WARNING,
+                                exc_info=True,
+                                error_type=type(error).__name__,
+                            )
                         return found_issues
 
                     async with ctx.holding():
@@ -2735,7 +2824,6 @@ def _phrases_meaning(index: Any, entity_id: str) -> tuple[str, ...]:
 
 
 __all__ = [
-    "AUTOMATIC",
     "BeatPlan",
     "CheckPlan",
     "Checking",

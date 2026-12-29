@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from backend.graph.manager import get_graph_manager
+from backend.graph.manager import GraphManager, get_graph_manager, validate_cypher_identifier
 from backend.graph.policies import TraversalPolicy
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,10 @@ def build_traversal_query(
     """
     allowed_rels = ""
     if policy.allowed_edge_types:
-        allowed_rels = ":" + "|".join(sorted(policy.allowed_edge_types))
+        validated_edges = [
+            validate_cypher_identifier(edge_type) for edge_type in sorted(policy.allowed_edge_types)
+        ]
+        allowed_rels = ":" + "|".join(validated_edges)
 
     where_conditions = ["anchor.id IN $anchor_ids"]
     if workspace_id is not None:
@@ -34,7 +37,8 @@ def build_traversal_query(
         where_conditions.append("anchor.project_id = $project_id")
         where_conditions.append("n.project_id = $project_id")
     for node_type in sorted(policy.excluded_node_types):
-        where_conditions.append(f"NOT '{node_type}' IN labels(n)")
+        safe_node_type = validate_cypher_identifier(node_type)
+        where_conditions.append(f"NOT '{safe_node_type}' IN labels(n)")
     where_clause = " AND ".join(where_conditions)
 
     if policy.use_pagerank:
@@ -85,7 +89,7 @@ def build_traversal_query(
 
 
 class ContextTraversal:
-    def __init__(self, manager: Any = None) -> None:
+    def __init__(self, manager: GraphManager | None = None) -> None:
         self.manager = manager
 
     def traverse(
@@ -141,6 +145,7 @@ class ContextTraversal:
                 logger,
                 "graph.traversal_failed",
                 level=logging.ERROR,
+                exc_info=True,
                 anchor_count=len(anchor_ids),
                 error_type=type(e).__name__,
             )

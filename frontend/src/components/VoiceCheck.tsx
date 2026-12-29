@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
+import { pollWhile } from '../lib/polling'
 import { isFinished, tokenCount, type Span } from '../lib/studio'
 import { plural } from '../lib/words'
 import { scopedKey, useInvalidateProject, useProject } from '../project'
@@ -54,7 +55,7 @@ export function AskAboutVoice({
     queryKey: scopedKey(scope, 'voice-escalation-job', jobId),
     queryFn: () => api.job(scope, jobId as string),
     enabled: Boolean(jobId),
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data) ? false : JOB_EVERY),
+    refetchInterval: (query) => pollWhile(query, JOB_EVERY, (data) => !(data && isFinished(data))),
   })
   const done = isFinished(job.data)
   const refreshed = useRef<string | null>(null)
@@ -125,7 +126,8 @@ export function AskAboutVoice({
           </div>
         </>
       )}
-      {jobId && !job.data && <Loading>Starting…</Loading>}
+      {jobId && !job.data && !job.error && <Loading>Starting…</Loading>}
+      <ErrorNotice error={job.error} prefix="Could not check voice check progress" />
       {job.data && running && (
         <JobProgress job={job.data} stopping={stop.isPending} error={stop.error} onStop={() => stop.mutate()} />
       )}

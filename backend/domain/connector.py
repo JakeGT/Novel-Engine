@@ -28,11 +28,12 @@ from __future__ import annotations
 import re
 import secrets
 import unicodedata
-import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
+
+from backend.domain.token_encoding import crc32_checksum, encode_base62
 
 # --- versions -------------------------------------------------------------------------
 
@@ -157,15 +158,11 @@ def clean_device_name(value: str) -> str:
 
 
 def _base62(number: int, width: int) -> str:
-    digits: list[str] = []
-    while number:
-        number, digit = divmod(number, 62)
-        digits.append(_ALPHABET[digit])
-    return "".join(reversed(digits)).rjust(width, "0")
+    return encode_base62(number, width)
 
 
 def _checksum(random_part: str) -> str:
-    return _base62(zlib.crc32(random_part.encode("ascii")), _CHECKSUM_LENGTH)
+    return crc32_checksum(random_part, _CHECKSUM_LENGTH)
 
 
 def generate_credential() -> str:

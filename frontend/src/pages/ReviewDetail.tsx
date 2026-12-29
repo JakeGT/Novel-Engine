@@ -4,6 +4,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   api,
   errorMessage,
+  isApiError,
   isStaleHead,
   type MutationDetail as Detail,
   type MutationOperation,
@@ -58,13 +59,11 @@ import {
 } from '../lib/words'
 import { actorLabel, scopedKey, useEntries, useInvalidateProject, useProject } from '../project'
 import { ChangeIssues } from '../components/ReviewFindings'
-import { useReviewFindings, type ReviewFindings } from '../lib/reviewFindings'
+import { useReviewFindings, type Issue, type ReviewFindings } from '../lib/reviewFindings'
 
 const OPEN = new Set(['draft', 'validating', 'needs_review', 'approved'])
 // ``why`` is shown as its own line under the change, not as a field.
 const HIDDEN_KEYS = new Set(['op', 'id', 'evidence', 'proposition', 'project_id', 'only_fills', 'base', 'why'])
-
-type Issue = MutationValidation['issues'][number]
 
 /** Changes of one kind are reviewed together, in the order they will be applied. */
 const GROUPS: { label: string; one: string; types: string[] }[] = [
@@ -532,6 +531,7 @@ function ChangeCard({
       {!form && rows.length > 0 && (
         <div className="table-wrap">
           <table className="diff-table">
+            <caption className="sr-only">Fields changed in change {number}</caption>
             <thead>
               <tr>
                 <th scope="col">
@@ -943,6 +943,13 @@ export function ReviewDetail() {
           </p>
         ) : null}
 
+        {checked.isError && !(isApiError(checked.error) && checked.error.status === 404) && (
+          <p className="notice warn small">
+            Could not preview checks against your story just now. You can still check them when
+            adding.
+          </p>
+        )}
+
         {change.is_stale && (
           <div className="notice warn" role="alert">
             <p>
@@ -975,7 +982,7 @@ export function ReviewDetail() {
         {session.data && session.data.suggestions.length > 0 && <SetupSuggestions session={session.data} />}
 
         <section aria-labelledby="changes-heading" className="stack">
-          <div className="actions" style={{ justifyContent: 'space-between' }}>
+          <div className="actions row-between">
             <h2 id="changes-heading">The changes</h2>
             {editable && (
               <Button size="sm" icon="shield" disabled={validate.isPending} onClick={() => validate.mutate()}>
@@ -1004,8 +1011,8 @@ export function ReviewDetail() {
                 </strong>{' '}
                 This is a preview; everything is checked again when you add it.
               </p>
-              {general.map((issue, index) => (
-                <p key={index}>{issue.message}</p>
+              {general.map((issue) => (
+                <p key={`${issue.code}:${issue.message}`}>{issue.message}</p>
               ))}
             </div>
           )}
@@ -1023,7 +1030,7 @@ export function ReviewDetail() {
             return (
               <section key={group.label} aria-label={group.label} className="stack tight">
                 {groups.length > 1 && (
-                  <div className="actions" style={{ justifyContent: 'space-between', marginTop: '0.75rem' }}>
+                  <div className="actions row-between mt-md">
                     <h3 className="eyebrow">
                       {group.label} · {kept} of {group.items.length} kept
                     </h3>
@@ -1106,7 +1113,7 @@ export function ReviewDetail() {
 
         {editable && (
           <section className="sticky-bar" aria-label="Decision">
-            <div style={{ flex: '1 1 14rem' }}>
+            <div className="field-grow-lg">
               <strong>
                 {ruleBlocked
                   ? 'Nothing can be added until the problem above is fixed'

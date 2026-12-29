@@ -156,10 +156,5 @@ class VramJobQueue:
             job._task.cancel()
         return True
 
-    async def wait_all(self) -> None:
-        tasks = [j._task for j in self._jobs.values() if j._task is not None and not j._task.done()]
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-
 
 __all__ = ["GpuQueuedJob", "VramJobQueue"]

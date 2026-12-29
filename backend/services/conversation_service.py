@@ -203,7 +203,7 @@ class ConversationService:
         details: dict[str, int] | None = None,
     ) -> SuggestionRun:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        return await self._store.add_run(  # type: ignore[no-any-return]
+        return await self._store.add_run(
             SuggestionRun(
                 id=f"run_{uuid7()}",
                 workspace_id=workspace_id,

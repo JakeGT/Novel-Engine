@@ -137,7 +137,7 @@ export function WorldBuilderForm({
 
   return (
     <section className="panel stack" aria-label="Start world research">
-      <h2 style={{ marginTop: 0 }}>Guided world builder</h2>
+      <h2 className="mt-0">Guided world builder</h2>
       <div className="grid-2">
         <Field
           label="Real-world anchor place"

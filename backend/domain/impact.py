@@ -33,12 +33,13 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from backend.domain.canon.assertions import Belief
 from backend.domain.canon.events import Event
 from backend.domain.canon.phrasing import phrase
 from backend.domain.canon.plans import PlanItem, PlanKind
+from backend.domain.canon.propositions import entity_ref_id, object_value
 from backend.domain.knowledge import scene_reveals
 from backend.domain.operations import (
     AmendEventOp,
@@ -253,87 +254,119 @@ def touched_by(operations: Sequence[CanonOperation], story: StoryFacts) -> Touch
         if entry_id in story.names:
             touched.entry(entry_id, story.name(entry_id))
 
+    def _on_update_entity(op: UpdateEntityOp) -> None:
+        existing(op.id)
+        touched.say(f"{name(op.id)} is changed")
+
+    def _on_retire_entity(op: RetireEntityOp) -> None:
+        existing(op.id)
+        touched.say(f"{name(op.id)} is archived")
+
+    def _on_restore_entity(op: RestoreEntityOp) -> None:
+        existing(op.id)
+        touched.say(f"{name(op.id)} is brought back")
+
+    def _on_merge_entities(op: MergeEntitiesOp) -> None:
+        # Everything that names either entry depends on a merge.
+        existing(op.id)
+        existing(op.into)
+        touched.say(f"{name(op.id)} is merged into {name(op.into)}")
+
+    def _on_assert_fact(op: AssertFactOp) -> None:
+        proposition = op.proposition
+        other_id = entity_ref_id(proposition.object)
+        for entry_id in (proposition.subject_id, other_id):
+            if entry_id:
+                existing(entry_id)
+        value = object_value(proposition.object)
+        other = name(other_id) if other_id else (str(value) if value is not None else "")
+        words = f"{name(proposition.subject_id)} {phrase(proposition.predicate)} {other}"
+        touched.say(f"New fact: {words.strip()}")
+
+    def _on_change_fact(op: CloseFactOp | AmendFactOp) -> None:
+        fact = story.facts.get(op.id)
+        if fact is None:
+            return
+        reading = story.reading(fact)
+        touched.facts[fact.id] = reading
+        for entry_id in story.ends(fact.id):
+            existing(entry_id)
+        ended = isinstance(op, CloseFactOp)
+        touched.say(
+            f"No longer true: {reading}" if ended else f"When or who knows changes: {reading}"
+        )
+
+    def _on_assert_belief(op: AssertBeliefOp) -> None:
+        for entry_id in (op.holder_entity_id, op.proposition.subject_id):
+            existing(entry_id)
+        touched.say(f"{name(op.holder_entity_id)} comes to believe something")
+
+    def _on_close_belief(op: CloseBeliefOp) -> None:
+        belief = story.beliefs.get(op.id)
+        if belief is not None:
+            for entry_id in belief:
+                existing(entry_id)
+            touched.say(f"{name(belief[0])} stops believing something")
+
+    def _on_create_event(op: CreateEventOp) -> None:
+        involved = [item.entity_id for item in op.participants]
+        for entry_id in [*involved, *op.location_ids]:
+            existing(entry_id)
+        touched.say(f"New event: {op.name}")
+
+    def _on_change_event(op: AmendEventOp | RetireEventOp) -> None:
+        for entry_id in story.events.get(op.id, ()):
+            existing(entry_id)
+        amended = isinstance(op, AmendEventOp)
+        touched.events[op.id] = (
+            "The change moves or changes it" if amended else "The change removes it"
+        )
+        touched.say("An event changes" if amended else "An event is removed")
+
+    def _on_link_asset(op: LinkAssetOp) -> None:
+        if op.target_record_type == "entity":
+            existing(op.target_id)
+            touched.say(f"A picture is linked to {name(op.target_id)}")
+
+    def _on_change_plan(op: UpdatePlanItemOp | RetirePlanItemOp) -> None:
+        item = story.plans.get(op.id)
+        if item is None:
+            return
+        touched.plans[item.id] = item.title
+        touched.say(
+            f"“{item.title}” in the plan is "
+            + ("removed" if isinstance(op, RetirePlanItemOp) else "changed")
+        )
+        if isinstance(op, UpdatePlanItemOp):
+            _threads_named(op, item.title, "changes", story, touched)
+
+    def _on_create_plan(op: CreatePlanItemOp) -> None:
+        touched.say(f"“{op.title}” is added to the plan")
+        _threads_named(op, op.title, "is added", story, touched)
+
+    handlers: dict[type[Any], Callable[[Any], None]] = {
+        UpdateEntityOp: _on_update_entity,
+        RetireEntityOp: _on_retire_entity,
+        RestoreEntityOp: _on_restore_entity,
+        MergeEntitiesOp: _on_merge_entities,
+        AssertFactOp: _on_assert_fact,
+        CloseFactOp: _on_change_fact,
+        AmendFactOp: _on_change_fact,
+        AssertBeliefOp: _on_assert_belief,
+        CloseBeliefOp: _on_close_belief,
+        CreateEventOp: _on_create_event,
+        AmendEventOp: _on_change_event,
+        RetireEventOp: _on_change_event,
+        LinkAssetOp: _on_link_asset,
+        UpdatePlanItemOp: _on_change_plan,
+        RetirePlanItemOp: _on_change_plan,
+        CreatePlanItemOp: _on_create_plan,
+    }
+
     for operation in operations:
-        if isinstance(operation, UpdateEntityOp):
-            existing(operation.id)
-            touched.say(f"{name(operation.id)} is changed")
-        elif isinstance(operation, RetireEntityOp):
-            existing(operation.id)
-            touched.say(f"{name(operation.id)} is archived")
-        elif isinstance(operation, RestoreEntityOp):
-            existing(operation.id)
-            touched.say(f"{name(operation.id)} is brought back")
-        elif isinstance(operation, MergeEntitiesOp):
-            # Everything that names either entry depends on a merge.
-            existing(operation.id)
-            existing(operation.into)
-            touched.say(f"{name(operation.id)} is merged into {name(operation.into)}")
-        elif isinstance(operation, AssertFactOp):
-            proposition = operation.proposition
-            other_id = getattr(proposition.object, "entity_id", None)
-            for entry_id in (proposition.subject_id, other_id):
-                if entry_id:
-                    existing(entry_id)
-            value = getattr(proposition.object, "value", None)
-            other = name(other_id) if other_id else (str(value) if value is not None else "")
-            words = f"{name(proposition.subject_id)} {phrase(proposition.predicate)} {other}"
-            touched.say(f"New fact: {words.strip()}")
-        elif isinstance(operation, (CloseFactOp, AmendFactOp)):
-            fact = story.facts.get(operation.id)
-            if fact is None:
-                continue
-            reading = story.reading(fact)
-            touched.facts[fact.id] = reading
-            for entry_id in story.ends(fact.id):
-                existing(entry_id)
-            ended = isinstance(operation, CloseFactOp)
-            touched.say(
-                f"No longer true: {reading}" if ended else f"When or who knows changes: {reading}"
-            )
-        elif isinstance(operation, AssertBeliefOp):
-            for entry_id in (operation.holder_entity_id, operation.proposition.subject_id):
-                existing(entry_id)
-            touched.say(f"{name(operation.holder_entity_id)} comes to believe something")
-        elif isinstance(operation, CloseBeliefOp):
-            belief = story.beliefs.get(operation.id)
-            if belief is not None:
-                for entry_id in belief:
-                    existing(entry_id)
-                touched.say(f"{name(belief[0])} stops believing something")
-        elif isinstance(operation, CreateEventOp):
-            involved = [item.entity_id for item in operation.participants]
-            for entry_id in [*involved, *operation.location_ids]:
-                existing(entry_id)
-            touched.say(f"New event: {operation.name}")
-        elif isinstance(operation, (AmendEventOp, RetireEventOp)):
-            for entry_id in story.events.get(operation.id, ()):
-                existing(entry_id)
-            touched.events[operation.id] = (
-                "The change moves or changes it"
-                if isinstance(operation, AmendEventOp)
-                else "The change removes it"
-            )
-            touched.say(
-                "An event changes" if isinstance(operation, AmendEventOp) else "An event is removed"
-            )
-        elif isinstance(operation, LinkAssetOp):
-            if operation.target_record_type == "entity":
-                existing(operation.target_id)
-                touched.say(f"A picture is linked to {name(operation.target_id)}")
-        elif isinstance(operation, (UpdatePlanItemOp, RetirePlanItemOp)):
-            item = story.plans.get(operation.id)
-            if item is None:
-                continue
-            touched.plans[item.id] = item.title
-            touched.say(
-                f"“{item.title}” in the plan is "
-                + ("removed" if isinstance(operation, RetirePlanItemOp) else "changed")
-            )
-            if isinstance(operation, UpdatePlanItemOp):
-                _threads_named(operation, item.title, "changes", story, touched)
-        elif isinstance(operation, CreatePlanItemOp):
-            touched.say(f"“{operation.title}” is added to the plan")
-            _threads_named(operation, operation.title, "is added", story, touched)
+        handler = handlers.get(type(operation))
+        if handler is not None:
+            handler(operation)
     return touched
 
 

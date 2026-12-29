@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.notices import Notice
 
 _SELECT = (
@@ -74,7 +74,7 @@ class PostgresNoticeStore:
                     "cost": notice.cost_usd,
                 },
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def for_user(
         self,
@@ -120,7 +120,7 @@ class PostgresNoticeStore:
                 ),
                 {"w": workspace_id, "p": project_id, "u": user_id, "id": notice_id, "at": at},
             )
-            return bool(found.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(found))
 
 
 __all__ = ["PostgresNoticeStore"]

@@ -32,7 +32,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["story-time"])
 
 
 def get_story_time_service(container: Container = Depends(get_container)) -> StoryTimeService:
-    return container.story_time_service  # type: ignore[no-any-return]
+    return container.story_time_service
 
 
 class PlacedEventModel(BaseModel):

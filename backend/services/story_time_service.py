@@ -67,7 +67,7 @@ def event_times(events: list[Event]) -> dict[str, Resolved]:
 
 
 def _bound(value: float) -> float | None:
-    return None if math.isinf(value) else value
+    return value if math.isfinite(value) else None
 
 
 @dataclass(frozen=True)
@@ -170,7 +170,7 @@ class StoryTimeService:
         if self.views is not None:
             ready = await self.views.timeline(workspace_id, project_id, unit)
             if ready is not None:
-                return ready  # type: ignore[no-any-return]
+                return ready
         story = await read_story(self._reader, workspace_id, project_id)
         return build_timeline(story, unit)
 
@@ -246,13 +246,14 @@ def build_timeline(story: Story, unit: str) -> Timeline:
                     (event.id,),
                 )
             )
-    timeline.placed.sort(
-        key=lambda item: (
-            times[item.event.id].interval.lo,  # type: ignore[union-attr]
-            times[item.event.id].interval.hi,  # type: ignore[union-attr]
-            item.event.name.lower(),
-        )
-    )
+
+    def _placed_key(item: PlacedEvent) -> tuple[float, float, str]:
+        interval = times[item.event.id].interval
+        if interval is None:
+            return (0.0, 0.0, item.event.name.lower())
+        return (interval.lo, interval.hi, item.event.name.lower())
+
+    timeline.placed.sort(key=_placed_key)
     timeline.unplaced.sort(key=lambda item: item.event.name.lower())
     for fact in story.facts:
         if fact.starts is None and fact.ends is None:

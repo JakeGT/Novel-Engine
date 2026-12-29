@@ -11,6 +11,7 @@ import {
   type SceneContext as SceneContextData,
 } from '../api/client'
 import { fullDate } from '../lib/time'
+import { pollWhile } from '../lib/polling'
 import { plural } from '../lib/words'
 import { scopedKey, useCanonWrite, useEntries, useInvalidateProject, useProject } from '../project'
 import { partsAbove } from '../lib/plan'
@@ -275,7 +276,7 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
     queryFn: () => api.sceneContext(scope, scene.id),
     // While texts wait to be read in (CTX-005), look again shortly, so what they say
     // appears here by itself once it is in.
-    refetchInterval: (query) => (query.state.data?.index?.waiting ? WAITING_EVERY : false),
+    refetchInterval: (query) => pollWhile(query, WAITING_EVERY, (data) => Boolean(data?.index?.waiting)),
   })
   const [rebuilding, setRebuilding] = useState(false)
   const [rebuildError, setRebuildError] = useState<unknown>(null)
@@ -443,7 +444,7 @@ export function SceneContextDialog({ scene, onClose }: { scene: PlanItem; onClos
                   />
                   <span>
                     Also give the secrets {pov} does not know, marked as yours only
-                    <span className="hint small muted" style={{ display: 'block' }}>
+                    <span className="hint small muted block">
                       Useful for foreshadowing. The assistant is told never to let {pov} know them.
                     </span>
                   </span>

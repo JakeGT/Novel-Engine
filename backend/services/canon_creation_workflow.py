@@ -603,7 +603,15 @@ class CanonCreationWorkflow(CanonCharacterWorkflow):
         for mutation_id in list(dict.fromkeys(mutation_ids))[-10:]:
             try:
                 review = await self._mutation.review(review_scope, mutation_id)
-            except Exception:  # noqa: BLE001 - a proposal that is gone waits for nothing
+            except NotFoundError:
+                continue
+            except Exception as error:  # noqa: BLE001 - an unreadable proposal does not block drafting
+                log_event(
+                    logger,
+                    "assist.waiting_proposal_lookup_failed",
+                    level=logging.WARNING,
+                    error_type=type(error).__name__,
+                )
                 continue
             if review.mutation.status in {MutationStatus.COMMITTED, MutationStatus.REJECTED}:
                 continue

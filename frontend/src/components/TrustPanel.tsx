@@ -102,7 +102,7 @@ export function TrustPanel({ entity }: { entity: CanonEntity }) {
                       {editable ? (
                         <>
                           <select
-                            style={{ width: 'auto' }}
+                            className="select-auto"
                             aria-label={`What ${entity.name} makes of what ${who} says`}
                             value={stance}
                             onChange={(event) =>

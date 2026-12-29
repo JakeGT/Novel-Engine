@@ -2,8 +2,6 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
-# TODO: Dyanmic traversal policies based on user settings
-
 
 class ContextType(StrEnum):
     SCENE_GENERATION = "scene_generation"

@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_container
@@ -114,8 +114,9 @@ class VisualCheckResponse(BaseModel):
 
 
 class InpaintVisualDraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     region: tuple[float, float, float, float]
-    extra_prompt: str = ""
+    extra_prompt: str = Field(default="", max_length=1000)
     seed: int | None = None
 
 

@@ -12,7 +12,7 @@ import {
   ReadOnlyNotice,
 } from '../components/ui'
 import { newRequestKey } from '../lib/studio'
-import { plural } from '../lib/words'
+import { plural, words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 const LENS_OPTIONS: { value: BetaLens; label: string; help: string }[] = [
@@ -375,8 +375,8 @@ export function BetaReaderPage() {
                   aria-pressed={r.id === activeRunId}
                   onClick={() => setSelectedRunId(r.id)}
                 >
-                  {LENS_LABEL[r.lens] ?? r.lens} · {r.scenes_completed}/
-                  {plural(r.scene_count, 'scene')} ({STATUS_LABEL[r.status] ?? r.status})
+                  {LENS_LABEL[r.lens] ?? words(r.lens)} · {r.scenes_completed}/
+                  {plural(r.scene_count, 'scene')} ({STATUS_LABEL[r.status] ?? words(r.status)})
                 </Button>
               ))}
             </div>
@@ -397,7 +397,7 @@ export function BetaReaderPage() {
                             : 'neutral'
                       }
                     >
-                      {STATUS_LABEL[detail.run.status] ?? detail.run.status} (
+                      {STATUS_LABEL[detail.run.status] ?? words(detail.run.status)} (
                       {detail.run.scenes_completed}/{detail.run.scene_count})
                     </Badge>
                     {canWrite && activeIsRunning && detail.run.job_id && (
@@ -422,8 +422,8 @@ export function BetaReaderPage() {
                       <div className="card quiet stack tight">
                         <h3 className="small">Missed reveals</h3>
                         <ul className="stack tight">
-                          {takeaway.missed_reveals.map((item, i) => (
-                            <li key={i}>
+                          {takeaway.missed_reveals.map((item) => (
+                            <li key={`${item.fact_or_reveal}:${item.scene_number ?? ''}`}>
                               <strong>{item.fact_or_reveal}</strong>
                               {item.scene_number ? ` (Scene ${item.scene_number})` : ''}:{' '}
                               {item.explanation}
@@ -437,8 +437,8 @@ export function BetaReaderPage() {
                       <div className="card quiet stack tight">
                         <h3 className="small">Telegraphed twists (guessed early)</h3>
                         <ul className="stack tight">
-                          {takeaway.telegraphed_twists.map((item, i) => (
-                            <li key={i}>
+                          {takeaway.telegraphed_twists.map((item) => (
+                            <li key={`${item.fact_or_reveal}:${item.scene_number ?? ''}`}>
                               <strong>{item.fact_or_reveal}</strong>
                               {item.scene_number ? ` (Scene ${item.scene_number})` : ''}:{' '}
                               {item.explanation}
@@ -452,8 +452,8 @@ export function BetaReaderPage() {
                       <div className="card quiet stack tight">
                         <h3 className="small">Landed reveals</h3>
                         <ul className="stack tight">
-                          {takeaway.landed_reveals.map((item, i) => (
-                            <li key={i}>
+                          {takeaway.landed_reveals.map((item) => (
+                            <li key={item.fact_or_reveal}>
                               <strong>{item.fact_or_reveal}</strong>: {item.explanation}
                             </li>
                           ))}

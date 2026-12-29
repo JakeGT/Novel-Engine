@@ -1,19 +1,17 @@
-"""Media identity and explicit evidence-link application service (2I).
+"""Media identity and explicit evidence-link application service.
 
 Registration (asset/version metadata) is operator/administrator metadata and is not
 a canon mutation. Link acceptance and retirement ARE canon mutations: they build
 typed operations and commit through the atomic mutation path, so they are revisioned and
-audited. Bytes remain in the scoped object store; Phase 2 only records identity and
-explicit links (no processing/scanning).
+audited. Bytes remain in the scoped object store.
 
-Since batch 6 (AST-003, AST-006, AST-008, OPS-007; images only) every stored picture
-version is prepared once by a ``media_process`` job: decoded in a separate, limited
-process (``backend/adapters/image_processor.py``) into a 256px thumbnail and a 1024px
-web copy with no metadata, plus its whole-picture segment. The job is keyed by the
-version's checksum and the processor version, so running it again changes nothing.
-Uploads are refused in plain words when the workspace's storage is full. Retention
-removes stored files no record refers to (after a grace period) and the copies of
-retired versions.
+Every stored picture version is prepared once by a ``media_process`` job: decoded in a
+separate, limited process (``backend/adapters/image_processor.py``) into a 256px
+thumbnail and a 1024px web copy with no metadata, plus its whole-picture segment. The
+job is keyed by the version's checksum and the processor version, so running it again
+changes nothing. Uploads are refused in plain words when the workspace's storage is
+full. Retention removes stored files no record refers to (after a grace period) and the
+copies of retired versions.
 """
 
 from __future__ import annotations
@@ -29,7 +27,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 from backend.adapters.image_processor import (
     PROCESSOR_VERSION,
@@ -42,7 +40,13 @@ from backend.core.logging import log_event
 from backend.core.metrics import metrics
 from backend.domain.branching import working_in
 from backend.domain.canon.plans import PlanKind
-from backend.domain.errors import ConflictError, DomainError, NotFoundError, ValidationError
+from backend.domain.errors import (
+    CapabilityUnavailableError,
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    ValidationError,
+)
 from backend.domain.identity import AccessScope, AuthMode, utcnow
 from backend.domain.image_metadata import ImageMetadataError, strip_metadata
 from backend.domain.media import (
@@ -68,15 +72,24 @@ from backend.domain.media import (
     is_link_role,
     processing_failure_words,
 )
+from backend.domain.objects import ObjectNotFound, ObjectStoreError
 from backend.domain.operations import CanonOperation, LinkAssetOp, RetireAssetLinkOp
 from backend.domain.tenancy import Permission
 from backend.ports import (
+    CanonJournalPort,
     CanonRepositoryPort,
     MediaProcessingStorePort,
     MediaStorePort,
     ObjectStorePort,
 )
 from backend.services.mutation_service import CommitResult, MutationService
+from backend.services.object_io import (
+    object_delete,
+    object_list,
+    object_open,
+    object_put,
+    object_stat,
+)
 
 MAX_PICTURE_BYTES = 8 * 1024 * 1024
 # How long one upload may take to arrive whole. A sender trickling bytes would otherwise
@@ -288,7 +301,7 @@ class FoundPicture:
 
     picture: LibraryPicture
     # "words": the words are in its name or description; "meaning": search by meaning.
-    reason: str
+    reason: Literal["words", "meaning"]
     # What matched: "name", "description", "picture", "caption" or "part" (a part of it
     # the author marked: its name, the entry it shows, or the part found by meaning).
     matched: str
@@ -346,8 +359,8 @@ class MediaService:
         objects: ObjectStorePort,
         mutation: MutationService,
         reader: CanonRepositoryPort,
-        journal: object | None = None,
-        tenancy: object | None = None,
+        journal: CanonJournalPort | None = None,
+        tenancy: Any = None,
         local_mode: bool = False,
         processing: MediaProcessingStorePort | None = None,
         processor: Any = None,
@@ -382,6 +395,10 @@ class MediaService:
         # One lock per workspace around "is there room?" and the write that takes it.
         self._quota_locks: dict[str, asyncio.Lock] = {}
 
+    @property
+    def media_store(self) -> MediaStorePort:
+        return self._media
+
     # -------------------------------------------------------------- hooks (AST-008)
     def on_versions_removed(self, callback: VersionsRemovedHook) -> None:
         """Be told when picture versions stop being usable: a version retired, its
@@ -415,7 +432,7 @@ class MediaService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     # ------------------------------------------------------------------ assets
     async def register_asset(
@@ -469,7 +486,9 @@ class MediaService:
         )
         if asset is None:
             raise NotFoundError("Asset not found.")
-        stat = self._objects.stat(object_key, workspace_id=workspace_id, project_id=project_id)
+        stat = await object_stat(
+            self._objects, object_key, workspace_id=workspace_id, project_id=project_id
+        )
         if stat is None:
             raise ValidationError("Object not found in this project's object store.")
         # A registered version takes room just as an upload does.
@@ -526,7 +545,7 @@ class MediaService:
     async def _retired_revision(self, workspace_id: str, project_id: str) -> int | None:
         if self._journal is None:
             return None
-        branch = await self._journal.working_branch(  # type: ignore[attr-defined]
+        branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
         return await self._reader.get_head(
@@ -690,12 +709,16 @@ class MediaService:
                     if key in kept or key in removed:
                         continue
                     removed.add(key)
-                    if self._objects.delete(key, workspace_id=workspace_id, project_id=project_id):
+                    if await object_delete(
+                        self._objects, key, workspace_id=workspace_id, project_id=project_id
+                    ):
                         copies += 1
             key = version.object_key
             if key not in kept and key not in removed:
                 removed.add(key)
-                if self._objects.delete(key, workspace_id=workspace_id, project_id=project_id):
+                if await object_delete(
+                    self._objects, key, workspace_id=workspace_id, project_id=project_id
+                ):
                     files += 1
                     freed += version.byte_length
             await self._media.delete_original(
@@ -1026,7 +1049,8 @@ class MediaService:
                 workspace_id=workspace_id,
                 project_id=project_id,
             )
-        stat = self._objects.put(
+        stat = await object_put(
+            self._objects,
             received.data,
             workspace_id=workspace_id,
             project_id=project_id,
@@ -1043,7 +1067,9 @@ class MediaService:
         )
         if moved is None:
             # Sent twice at once, or it expired while arriving: keep nothing of this one.
-            self._objects.delete(stat.key, workspace_id=workspace_id, project_id=project_id)
+            await object_delete(
+                self._objects, stat.key, workspace_id=workspace_id, project_id=project_id
+            )
             raise ConflictError(
                 "This upload has already arrived or has expired. Look again before sending it."
             )
@@ -1113,10 +1139,23 @@ class MediaService:
 
         try:
             try:
-                data = self._objects.open(staged, workspace_id=workspace_id, project_id=project_id)
-            except Exception as error:  # noqa: BLE001 - said plainly below
+                data = await object_open(
+                    self._objects, staged, workspace_id=workspace_id, project_id=project_id
+                )
+            except ObjectNotFound as error:
                 raise ValidationError(
                     "The picture that arrived can no longer be found. Add it again."
+                ) from error
+            except (ObjectStoreError, OSError) as error:
+                log_event(
+                    logger,
+                    "media.upload_read_failed",
+                    level=logging.ERROR,
+                    exc_info=True,
+                    error_type=type(error).__name__,
+                )
+                raise CapabilityUnavailableError(
+                    "Picture storage is temporarily unavailable. Try again in a moment."
                 ) from error
             if len(data) != claimed.expected_bytes or not hmac.compare_digest(
                 hashlib.sha256(data).hexdigest(), claimed.expected_sha256
@@ -1154,29 +1193,47 @@ class MediaService:
                     safety_checked=True,
                 )
         except BaseException:
-            if made is None:
-                # Nothing was made: it can be finished again while it has not expired.
-                await self._media.move_upload(
-                    workspace_id=workspace_id,
-                    project_id=project_id,
-                    upload_id=upload_id,
-                    from_state=UploadState.FINISHING,
-                    to_state=UploadState.RECEIVED,
-                    unexpired=False,
+            try:
+                if made is None:
+                    # Nothing was made: it can be finished again while it has not expired.
+                    await asyncio.shield(
+                        self._media.move_upload(
+                            workspace_id=workspace_id,
+                            project_id=project_id,
+                            upload_id=upload_id,
+                            from_state=UploadState.FINISHING,
+                            to_state=UploadState.RECEIVED,
+                            unexpired=False,
+                        )
+                    )
+                else:
+                    await asyncio.shield(self._drop_staged(staged, workspace_id, project_id))
+            except Exception as cleanup_error:  # noqa: BLE001 - preserve the original error
+                log_event(
+                    logger,
+                    "media.upload_finish_cleanup_failed",
+                    level=logging.WARNING,
+                    exc_info=True,
+                    error_type=type(cleanup_error).__name__,
                 )
-            else:
-                self._drop_staged(staged, workspace_id, project_id)
             raise
-        self._drop_staged(staged, workspace_id, project_id)
+        await self._drop_staged(staged, workspace_id, project_id)
         log_event(logger, "media.upload_finished", target=claimed.target_type.value)
         return made or claimed, link, version
 
-    def _drop_staged(self, staged: str, workspace_id: str, project_id: str) -> None:
+    async def _drop_staged(self, staged: str, workspace_id: str, project_id: str) -> None:
         """Remove a finished upload's staged file; a stray left here is cleared later."""
         try:
-            self._objects.delete(staged, workspace_id=workspace_id, project_id=project_id)
-        except Exception:  # noqa: BLE001 - retention removes strays later
-            log_event(logger, "media.upload_cleanup_failed", level=logging.WARNING)
+            await object_delete(
+                self._objects, staged, workspace_id=workspace_id, project_id=project_id
+            )
+        except Exception as error:  # noqa: BLE001 - retention removes strays later
+            log_event(
+                logger,
+                "media.upload_cleanup_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
 
     async def expire_uploads(self) -> int:
         """Clear uploads not finished within the hour: what arrived is removed. One being
@@ -1188,16 +1245,28 @@ class MediaService:
         for upload in expired:
             if upload.staged_key:
                 try:
-                    self._objects.delete(
+                    await object_delete(
+                        self._objects,
                         upload.staged_key,
                         workspace_id=upload.workspace_id,
                         project_id=upload.project_id,
                     )
-                except Exception:  # noqa: BLE001 - retention removes strays later
-                    log_event(logger, "media.upload_cleanup_failed", level=logging.WARNING)
+                except Exception as error:  # noqa: BLE001 - retention removes strays later
+                    log_event(
+                        logger,
+                        "media.upload_cleanup_failed",
+                        level=logging.WARNING,
+                        error_type=type(error).__name__,
+                    )
         if expired:
             log_event(logger, "media.uploads_expired", count=len(expired))
         return len(expired)
+
+    async def get_upload(
+        self, scope: AccessScope, workspace_id: str, project_id: str, upload_id: str
+    ) -> PictureUpload:
+        """Return a staged upload belonging to the requesting author."""
+        return await self._own_upload(scope, workspace_id, project_id, upload_id)
 
     async def _own_upload(
         self, scope: AccessScope, workspace_id: str, project_id: str, upload_id: str
@@ -1237,7 +1306,7 @@ class MediaService:
     async def _line_id(self, workspace_id: str, project_id: str) -> str | None:
         if self._journal is None:
             return None
-        branch = await self._journal.working_branch(  # type: ignore[attr-defined]
+        branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
         return None if getattr(branch, "is_root", True) else str(branch.id)
@@ -1296,8 +1365,12 @@ class MediaService:
         await self._upload_target(workspace_id, project_id, UploadTarget.ASSET, asset_id)
         async with self._quota_guard(workspace_id):
             await self._check_quota(workspace_id, len(data))
-            stat = self._objects.put(
-                data, workspace_id=workspace_id, project_id=project_id, content_type=content_type
+            stat = await object_put(
+                self._objects,
+                data,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                content_type=content_type,
             )
             version = await self._media.create_version(
                 workspace_id=workspace_id,
@@ -1449,8 +1522,12 @@ class MediaService:
         # exists, so two uploads at once must not both see the room as free.
         async with self._quota_guard(workspace_id):
             await self._check_quota(workspace_id, len(data))
-            stat = self._objects.put(
-                data, workspace_id=workspace_id, project_id=project_id, content_type=content_type
+            stat = await object_put(
+                self._objects,
+                data,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                content_type=content_type,
             )
             asset = await self._media.create_asset(
                 workspace_id=workspace_id,
@@ -1524,7 +1601,9 @@ class MediaService:
             await self._media.discard_asset(
                 workspace_id=workspace_id, project_id=project_id, asset_id=asset_id
             )
-            self._objects.delete(object_key, workspace_id=workspace_id, project_id=project_id)
+            await object_delete(
+                self._objects, object_key, workspace_id=workspace_id, project_id=project_id
+            )
             await self._versions_removed(workspace_id, project_id, [v.id for v in versions])
         except Exception:  # noqa: BLE001 - the refusal is what the author needs to see
             logger.warning("media.discard_failed", exc_info=True)
@@ -1619,11 +1698,23 @@ class MediaService:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         version = await self._servable_version(workspace_id, project_id, asset_id, version_id)
         try:
-            data = self._objects.open(
-                version.object_key, workspace_id=workspace_id, project_id=project_id
+            data = await object_open(
+                self._objects,
+                version.object_key,
+                workspace_id=workspace_id,
+                project_id=project_id,
             )
-        except Exception as error:  # noqa: BLE001 - a missing object is a missing picture
+        except ObjectNotFound as error:
             raise NotFoundError("Media not found.") from error
+        except (ObjectStoreError, OSError) as error:
+            log_event(
+                logger,
+                "media.open_content_failed",
+                level=logging.ERROR,
+                exc_info=True,
+                error_type=type(error).__name__,
+            )
+            raise CapabilityUnavailableError("Media storage is temporarily unavailable.") from error
         return data, version.content_type
 
     async def open_picture(
@@ -1647,18 +1738,38 @@ class MediaService:
             )
             if variant is not None and variant.source_checksum == version.checksum:
                 try:
-                    data = self._objects.open(
-                        variant.object_key, workspace_id=workspace_id, project_id=project_id
+                    data = await object_open(
+                        self._objects,
+                        variant.object_key,
+                        workspace_id=workspace_id,
+                        project_id=project_id,
                     )
                     return data, variant.content_type, variant.kind.value
-                except Exception:  # noqa: BLE001 - a lost copy falls back to the original
-                    log_event(logger, "media.copy_missing", level=logging.WARNING)
+                except (ObjectNotFound, ObjectStoreError, OSError) as error:
+                    log_event(
+                        logger,
+                        "media.copy_missing",
+                        level=logging.WARNING,
+                        error_type=type(error).__name__,
+                    )
         try:
-            data = self._objects.open(
-                version.object_key, workspace_id=workspace_id, project_id=project_id
+            data = await object_open(
+                self._objects,
+                version.object_key,
+                workspace_id=workspace_id,
+                project_id=project_id,
             )
-        except Exception as error:  # noqa: BLE001 - a missing object is a missing picture
+        except ObjectNotFound as error:
             raise NotFoundError("Media not found.") from error
+        except (ObjectStoreError, OSError) as error:
+            log_event(
+                logger,
+                "media.open_picture_failed",
+                level=logging.ERROR,
+                exc_info=True,
+                error_type=type(error).__name__,
+            )
+            raise CapabilityUnavailableError("Media storage is temporarily unavailable.") from error
         return data, version.content_type, "original"
 
     async def _servable_version(
@@ -1989,7 +2100,7 @@ class MediaService:
         )
         log_event(logger, "media.region_marked", named=clean is not None, entry=entry is not None)
         await self._regions_changed(scope, workspace_id, project_id, version.asset_id)
-        return segment  # type: ignore[no-any-return]
+        return segment
 
     async def update_region(
         self,
@@ -2047,7 +2158,7 @@ class MediaService:
             raise NotFoundError("That marked part was not found.")
         log_event(logger, "media.region_changed", named=clean is not None, entry=entry is not None)
         await self._regions_changed(scope, workspace_id, project_id, version.asset_id)
-        return updated  # type: ignore[no-any-return]
+        return updated
 
     async def _region_count(self, workspace_id: str, project_id: str, version_id: str) -> int:
         """How many marked parts one picture version has now (taken-off ones not counted)."""
@@ -2112,7 +2223,7 @@ class MediaService:
         if retired is None:
             raise NotFoundError("That marked part was not found.")
         await self._regions_changed(scope, workspace_id, project_id, asset_id)
-        return retired  # type: ignore[no-any-return]
+        return retired
 
     async def export_regions(self, workspace_id: str, project_id: str) -> list[dict[str, Any]]:
         """The parts of pictures the author marked, for an archive (they are the author's;
@@ -2297,10 +2408,13 @@ class MediaService:
         stored: list[str] = []
         try:
             try:
-                data = self._objects.open(
-                    version.object_key, workspace_id=workspace_id, project_id=project_id
+                data = await object_open(
+                    self._objects,
+                    version.object_key,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
                 )
-            except Exception:  # noqa: BLE001 - a missing original is a fixed failure
+            except ObjectNotFound:
                 return await self._failed(workspace_id, project_id, version.id, "missing_original")
             if hashlib.sha256(data).hexdigest() != version.checksum:
                 return await self._failed(workspace_id, project_id, version.id, "damaged")
@@ -2319,7 +2433,8 @@ class MediaService:
                 await ctx.step("storing", 80)
             variants: list[MediaVariant] = []
             for rendition in processed.renditions:
-                stat = self._objects.put(
+                stat = await object_put(
+                    self._objects,
                     rendition.data,
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -2373,24 +2488,49 @@ class MediaService:
         except BaseException:
             # Nothing half-made is left behind: copies stored before the failure go.
             for key in stored:
-                self._objects.delete(key, workspace_id=workspace_id, project_id=project_id)
+                try:
+                    await asyncio.shield(
+                        object_delete(
+                            self._objects, key, workspace_id=workspace_id, project_id=project_id
+                        )
+                    )
+                except Exception as cleanup_error:  # noqa: BLE001 - continue cleanup & fail-mark
+                    log_event(
+                        logger,
+                        "media.process.copy_cleanup_failed",
+                        level=logging.WARNING,
+                        exc_info=True,
+                        error_type=type(cleanup_error).__name__,
+                    )
             # Unknown failures still leave a retryable, plain state (not "processing").
             try:
-                current = await self._processing.get_processing(
-                    workspace_id=workspace_id, project_id=project_id, version_id=version.id
+                current = await asyncio.shield(
+                    self._processing.get_processing(
+                        workspace_id=workspace_id, project_id=project_id, version_id=version.id
+                    )
                 )
                 if current is not None and current.status is ProcessingStatus.PROCESSING:
-                    await self._processing.fail(
-                        workspace_id=workspace_id,
-                        project_id=project_id,
-                        version_id=version.id,
-                        failure_code="processor_failed",
+                    await asyncio.shield(
+                        self._processing.fail(
+                            workspace_id=workspace_id,
+                            project_id=project_id,
+                            version_id=version.id,
+                            failure_code="processor_failed",
+                        )
                     )
-            except Exception:  # noqa: BLE001 - the original error is the one raised
-                pass
+            except Exception as cleanup_error:  # noqa: BLE001 - the original error is the one raised
+                log_event(
+                    logger,
+                    "media.process.fail_mark_failed",
+                    level=logging.WARNING,
+                    exc_info=True,
+                    error_type=type(cleanup_error).__name__,
+                )
             raise
         for key in replaced:
-            self._objects.delete(key, workspace_id=workspace_id, project_id=project_id)
+            await object_delete(
+                self._objects, key, workspace_id=workspace_id, project_id=project_id
+            )
         if await self._deleted_meanwhile(workspace_id, project_id, version.id):
             # Deleted between the last look and the copies being recorded: remove them.
             await self._drop_copies(workspace_id, project_id, version.id, [])
@@ -2429,7 +2569,9 @@ class MediaService:
             workspace_id=workspace_id, project_id=project_id, version_id=version_id
         )
         for key in {*stored, *recorded}:
-            self._objects.delete(key, workspace_id=workspace_id, project_id=project_id)
+            await object_delete(
+                self._objects, key, workspace_id=workspace_id, project_id=project_id
+            )
         self._count("gone")
 
     async def _failed(
@@ -2521,6 +2663,13 @@ class MediaService:
                     attempt=(state.attempts if state is not None else 0) + 1,
                 )
             except Exception as error:  # noqa: BLE001 - one refusal never stops the rest
+                log_event(
+                    logger,
+                    "media.backfill_item_failed",
+                    level=logging.WARNING,
+                    exc_info=True,
+                    error_type=type(error).__name__,
+                )
                 reason = type(error).__name__.lower()[:40]
                 report.skipped[reason] = report.skipped.get(reason, 0) + 1
                 continue
@@ -2599,7 +2748,7 @@ class MediaService:
                 for dataset in await self.gpu_store.list_datasets(ws, pid):
                     if dataset.bundle_object_key:
                         known.add(dataset.bundle_object_key)
-            for stat in self._objects.list_objects(workspace_id=ws, project_id=pid):
+            for stat in await object_list(self._objects, workspace_id=ws, project_id=pid):
                 if stat.key in known or stat.created_at > cutoff:
                     continue
                 # Only files of the kinds this service writes (originals and copies) are
@@ -2609,7 +2758,9 @@ class MediaService:
                     continue
                 report.orphans_found += 1
                 report.orphan_bytes += stat.byte_length
-                if not dry_run and self._objects.delete(stat.key, workspace_id=ws, project_id=pid):
+                if not dry_run and await object_delete(
+                    self._objects, stat.key, workspace_id=ws, project_id=pid
+                ):
                     report.orphans_removed += 1
         log_event(
             logger,
@@ -2642,7 +2793,7 @@ class MediaService:
             for key in await self._processing.remove_variants(
                 workspace_id=ws, project_id=pid, version_id=version_id
             ):
-                self._objects.delete(key, workspace_id=ws, project_id=pid)
+                await object_delete(self._objects, key, workspace_id=ws, project_id=pid)
                 report.retired_copies_removed += 1
         return report
 

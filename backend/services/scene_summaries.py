@@ -164,11 +164,19 @@ class SceneSummaryService:
     def register_jobs(self) -> None:
         self._runner.register(SUMMARY_JOB, self.run)
 
+    @property
+    def studio(self) -> Any:
+        return self._studio
+
+    @property
+    def store(self) -> Any:
+        return self._store
+
     # ------------------------------------------------------------------- reading
 
     async def _prose(self, workspace_id: str, project_id: str, plan_id: str) -> tuple[Any, Any]:
         """The scene's text in the line being worked in and its newest version, or Nones."""
-        text = await self._studio._text(workspace_id, project_id, plan_id)  # noqa: SLF001
+        text = await self._studio.scene_text(workspace_id, project_id, plan_id)
         if text is None:
             return None, None
         try:
@@ -177,12 +185,13 @@ class SceneSummaryService:
             return None, None
         return text, current
 
-    async def _line(self, workspace_id: str, project_id: str) -> str | None:
+    async def line(self, workspace_id: str, project_id: str) -> str | None:
         """The what-if worked in, or None for the main story."""
-        line: str | None = await self._studio._draft_branch(  # noqa: SLF001
-            workspace_id, project_id
-        )
-        return line
+        branch: str | None = await self._studio.draft_branch_id(workspace_id, project_id)
+        return branch
+
+    async def _line(self, workspace_id: str, project_id: str) -> str | None:
+        return await self.line(workspace_id, project_id)
 
     @staticmethod
     def _kept_in(rows: list[SceneSummary], line: str | None) -> dict[str, SceneSummary]:
@@ -202,10 +211,8 @@ class SceneSummaryService:
     async def for_scene(
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str
     ) -> SummaryView:
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_READ
-        )
-        scene = await self._studio._scene(scope, workspace_id, project_id, plan_id)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
+        scene = await self._studio.require_scene(scope, workspace_id, project_id, plan_id)
         text, current = await self._prose(workspace_id, project_id, plan_id)
         view = SummaryView(
             plan_id=plan_id,
@@ -250,10 +257,8 @@ class SceneSummaryService:
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str, body: str
     ) -> SceneSummary:
         """The author's own summary of the prose as it is now: kept at once."""
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
-        await self._studio._scene(scope, workspace_id, project_id, plan_id)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        await self._studio.require_scene(scope, workspace_id, project_id, plan_id)
         text, current = await self._prose(workspace_id, project_id, plan_id)
         if current is None or not current.content.strip():
             raise ValidationError(NOTHING_WRITTEN)
@@ -287,9 +292,7 @@ class SceneSummaryService:
         body: str | None = None,
     ) -> SceneSummary:
         """Keep a proposed summary (as it is, or with the author's corrections), or not."""
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         missing = NotFoundError("That suggested summary was not found for this scene.")
         current = await self._store.get(
             workspace_id=workspace_id, project_id=project_id, summary_id=summary_id
@@ -432,10 +435,8 @@ class SceneSummaryService:
         confirmed_tokens: int | None = None,
     ) -> Job:
         """Ask the assistant to suggest a summary of the scene's prose as it is now."""
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
-        scene = await self._studio._scene(scope, workspace_id, project_id, plan_id)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        scene = await self._studio.require_scene(scope, workspace_id, project_id, plan_id)
         text, current = await self._prose(workspace_id, project_id, plan_id)
         if current is None or not current.content.strip():
             raise ValidationError(NOTHING_WRITTEN)
@@ -455,7 +456,7 @@ class SceneSummaryService:
                 actor_user_id=scope.actor_user_id,
                 estimated_tokens=estimated,
             )
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -704,7 +705,7 @@ class PartSummaryService:
 
     @property
     def _studio(self) -> Any:
-        return self._scenes._studio  # noqa: SLF001 - the same studio path
+        return self._scenes.studio
 
     def register_jobs(self) -> None:
         self._runner.register(PART_JOB, self.run)
@@ -714,15 +715,13 @@ class PartSummaryService:
     async def _part(
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str
     ) -> PlanItem:
-        part: PlanItem = await self._studio._plan.get(  # noqa: SLF001
-            scope, workspace_id, project_id, plan_id
-        )
+        part: PlanItem = await self._studio.plan.get(scope, workspace_id, project_id, plan_id)
         if part.kind not in PART_KINDS:
             raise ValidationError("Only a story, an arc or a beat has a summary of its scenes.")
         return part
 
     async def _items(self, workspace_id: str, project_id: str) -> list[PlanItem]:
-        items: list[PlanItem] = await self._studio._reader.list_plan_items(  # noqa: SLF001
+        items: list[PlanItem] = await self._studio.reader.list_plan_items(
             workspace_id=workspace_id, project_id=project_id
         )
         return items
@@ -744,8 +743,8 @@ class PartSummaryService:
         return found
 
     async def _links(self, workspace_id: str, project_id: str) -> dict[str, str]:
-        branch = await self._studio._branch_id(workspace_id, project_id)  # noqa: SLF001
-        links = await self._studio._store.manuscripts_for(  # noqa: SLF001
+        branch = await self._studio.working_branch_id(workspace_id, project_id)
+        links = await self._studio.store.manuscripts_for(
             workspace_id=workspace_id, project_id=project_id, branch_id=branch
         )
         return {plan_id: source_id for plan_id, source_id in links}
@@ -790,9 +789,7 @@ class PartSummaryService:
     async def for_part(
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str
     ) -> PartView:
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_READ
-        )
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
         part = await self._part(scope, workspace_id, project_id, plan_id)
         items = await self._items(workspace_id, project_id)
         from backend.domain.knowledge import reading_order
@@ -813,7 +810,7 @@ class PartSummaryService:
         rows = await self._store.for_plans(
             workspace_id=workspace_id, project_id=project_id, plan_ids=[part.id]
         )
-        line = await self._scenes._line(workspace_id, project_id)  # noqa: SLF001
+        line = await self._scenes.line(workspace_id, project_id)
         view.kept = self._kept_in(rows, line).get(part.id)
         view.kept_stale = view.kept is not None and view.kept.basis_digest != digest
         view.proposed = [
@@ -876,7 +873,7 @@ class PartSummaryService:
             project_id=project_id,
             plan_ids=[part.id for part, _ in chosen],
         )
-        kept = self._kept_in(rows, await self._scenes._line(workspace_id, project_id))  # noqa: SLF001
+        kept = self._kept_in(rows, await self._scenes.line(workspace_id, project_id))
         out: list[PartForContext] = []
         for part, scenes in chosen:
             basis = await self.basis(workspace_id, project_id, scenes, links)
@@ -897,9 +894,7 @@ class PartSummaryService:
         self, scope: AccessScope, workspace_id: str, project_id: str, plan_id: str, body: str
     ) -> PartSummary:
         """The author's own summary of the part, kept at once, on its scenes' summaries now."""
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         view = await self.for_part(scope, workspace_id, project_id, plan_id)
         basis = await self._basis_now(scope, workspace_id, project_id, plan_id)
         now = datetime.now(UTC)
@@ -915,7 +910,7 @@ class PartSummaryService:
             created_by=scope.actor_user_id,
             decided_by=scope.actor_user_id,
             decided_at=now,
-            branch_id=await self._scenes._line(workspace_id, project_id),  # noqa: SLF001
+            branch_id=await self._scenes.line(workspace_id, project_id),
         )
         await self._store.add(workspace_id=workspace_id, project_id=project_id, summary=summary)
         return summary
@@ -942,14 +937,12 @@ class PartSummaryService:
         accept: bool,
         body: str | None = None,
     ) -> PartSummary:
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         missing = NotFoundError("That suggested summary was not found for this part.")
         current = await self._store.get(
             workspace_id=workspace_id, project_id=project_id, summary_id=summary_id
         )
-        line = await self._scenes._line(workspace_id, project_id)  # noqa: SLF001
+        line = await self._scenes.line(workspace_id, project_id)
         if current is None or current.plan_id != plan_id or current.branch_id != line:
             raise missing
         words: str | None = None
@@ -990,9 +983,7 @@ class PartSummaryService:
         confirmed_tokens: int | None = None,
     ) -> Job:
         """Ask the assistant to suggest a summary of the part from its scenes' summaries."""
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         part = await self._part(scope, workspace_id, project_id, plan_id)
         basis = await self._basis_now(scope, workspace_id, project_id, plan_id)
         if not basis:
@@ -1016,7 +1007,7 @@ class PartSummaryService:
                 actor_user_id=scope.actor_user_id,
                 estimated_tokens=estimated,
             )
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -1030,7 +1021,7 @@ class PartSummaryService:
                     # reads the first ``MAX_PART_SCENES``).
                     "basis": [[scene.id, summary.id] for scene, summary in basis],
                     "titles": [scene.title for scene, _ in basis[:MAX_PART_SCENES]],
-                    "branch_id": await self._scenes._line(workspace_id, project_id),  # noqa: SLF001
+                    "branch_id": await self._scenes.line(workspace_id, project_id),
                 },
             ),
         )
@@ -1044,7 +1035,7 @@ class PartSummaryService:
         titles = list(payload.get("titles") or [])
         read: list[tuple[str, str]] = []
         for index, (_scene_id, scene_summary_id) in enumerate(basis[:MAX_PART_SCENES]):
-            row = await self._scenes._store.get(  # noqa: SLF001
+            row = await self._scenes.store.get(
                 workspace_id=workspace_id, project_id=project_id, summary_id=scene_summary_id
             )
             if row is None:

@@ -307,8 +307,12 @@ class CommentService:
                             read_only_finding=True,
                         )
                     )
-            except Exception:  # noqa: BLE001 - findings overlay is best effort
-                pass
+            except Exception as error:  # noqa: BLE001 - findings overlay is best effort
+                logger.warning(
+                    "comments.findings_overlay_failed",
+                    exc_info=True,
+                    extra={"error_type": type(error).__name__, "target_id": target_id},
+                )
         return threads
 
     async def list_project_comments(

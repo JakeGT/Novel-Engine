@@ -75,19 +75,6 @@ class SpeechRules:
             notes=self.notes.strip()[:MAX_NOTES_CHARS],
         )
 
-    @property
-    def has_content(self) -> bool:
-        return any(
-            (
-                self.cadence.strip(),
-                self.vocabulary.strip(),
-                self.contractions.strip(),
-                self.verbal_tics.strip(),
-                self.never_does.strip(),
-                self.notes.strip(),
-            )
-        )
-
     def as_dict(self) -> dict[str, str]:
         c = self.cleaned()
         return {

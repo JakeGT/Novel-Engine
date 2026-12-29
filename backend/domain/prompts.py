@@ -291,7 +291,7 @@ _SPECS = (
     ),
     PromptSpec(
         "check-part",
-        # 2: why characters act is sent in parts too (CON-008, batch 10).
+        # v2: includes motivation check in chunked scene passes (CON-008).
         2,
         "Notes quoting one part of a long scene, checked for its viewpoint, voice, clarity "
         "or why characters act, with everything that check reads of the story (CON-013).",

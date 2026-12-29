@@ -20,12 +20,10 @@ export type Belief = Schemas['BeliefModel']
 export type CanonEvent = Schemas['EventModel']
 export type AssertFactRequest = Schemas['AssertFactRequest']
 export type Vocabulary = Schemas['VocabularyModel']
-export type VocabularyEntityType = Schemas['EntityTypeModel']
 export type VocabularyPredicate = Schemas['PredicateModel']
 export type SchemaVersion = Schemas['SchemaVersionModel']
 export type SchemaValidationReport = Schemas['ValidationReportModel']
 export type SchemaDraftResponse = Schemas['SchemaDraftResponse']
-export type MutationSummary = Schemas['MutationSummaryModel']
 export type MutationDetail = Schemas['MutationDetailModel']
 export type MutationOperation = Schemas['MutationOperationModel']
 export type MutationValidation = Schemas['MutationValidationModel']
@@ -40,7 +38,6 @@ export type AccessKeyScope = Schemas['AccessKeyScope']
 export type AccessKeyUse = Schemas['AccessKeyUseModel']
 export type CreateAccessKeyRequest = Schemas['CreateAccessKeyRequest']
 export type CreatedAccessKey = Schemas['CreatedAccessKeyModel']
-export type CharacterQuestionSheet = Schemas['CharacterQuestionSheetModel']
 export type CharacterProposal = Schemas['CharacterProposalModel']
 export type CharacterProposalRequest = Schemas['CharacterProposalRequest']
 export type EntityListResponse = Schemas['CanonEntityListResponse']
@@ -63,7 +60,6 @@ export type ArcStage = Schemas['ArcStage']
 export type ArcReading = Schemas['ArcReadingModel']
 export type ConditionState = Schemas['ConditionStateModel']
 export type PlanPromise = Schemas['PromiseModel']
-export type OpenPlanItem = Schemas['OpenItemModel']
 export type Outline = Schemas['OutlineModel']
 export type PlanKind = Schemas['AddPlanItemRequest']['kind']
 export type AssistSession = Schemas['AssistSessionModel']
@@ -122,7 +118,6 @@ export type ReaderStep = Schemas['ReaderStepModel']
 export type Reveal = Schemas['Reveal']
 export type SceneContext = Schemas['SceneContextModel']
 export type ContextItem = Schemas['ContextItemModel']
-export type ContextSignal = Schemas['SignalModel']
 export type SceneSummaries = Schemas['SceneSummariesModel']
 export type SceneSummary = Schemas['SceneSummaryModel']
 export type PartSummaries = Schemas['PartSummariesModel']
@@ -131,8 +126,8 @@ export type ContextSettings = Schemas['ContextSettings']
 export type KeptContext = Schemas['KeptContextModel']
 export type ContextComparison = Schemas['ContextComparisonModel']
 export type SceneIntent = Schemas['SceneIntent']
-export type ThreadProgress = Schemas['ThreadProgressModel']
-export type WritingIndex = Schemas['IndexStatusModel']
+export type WorldDossier = Schemas['WorldDossierModel']
+export type WorldDossierContent = Schemas['WorldDossierContent']
 export type Studio = Schemas['StudioModel']
 export type SceneReading = Schemas['ReadingModel']
 export type SceneDraft = Schemas['DraftModel']
@@ -166,15 +161,12 @@ export type SceneBeat = Schemas['SceneBeatModel']
 export type SceneBeatSheet = Schemas['SceneBeatSheetModel']
 export type PolishVoicesResponse = Schemas['PolishVoicesResponse']
 export type RevisionInbox = Schemas['RevisionInboxResponse']
-export type TkInboxItem = Schemas['TkInboxItemModel']
 export type CommentInboxItem = Schemas['CommentInboxItemModel']
 export type BookPacing = Schemas['BookPacingResponse']
 export type PlanDriftEstimate = Schemas['PlanDriftEstimateResponse']
 export type PlanDriftReport = Schemas['PlanDriftResponse']
 export type BetaLens = Schemas['BetaLens']
 export type BetaReaderEstimate = Schemas['BetaReaderEstimateResponse']
-export type BetaReaderRun = Schemas['BetaReaderRunModel']
-export type BetaReaderNote = Schemas['BetaReaderNoteModel']
 export type BetaReaderDetail = Schemas['BetaReaderDetailResponse']
 export type ManuscriptData = Schemas['ManuscriptResponse']
 export type ManuscriptExportRequest = Schemas['ExportManuscriptRequest']
@@ -212,10 +204,6 @@ export type AuditScene = Schemas['AuditSceneModel']
 // The author's voice, drift across an audit, correction plans, scheduled audits, a
 // what-if's differences and proposals from findings (CON-018, CON-011, CON-010).
 export type SceneVoice = Schemas['SceneVoiceModel']
-export type VoiceStats = Schemas['VoiceStatsModel']
-export type VoiceUsual = Schemas['UsualModel']
-export type VoiceNote = Schemas['VoiceNoteModel']
-export type BookVoice = Schemas['BookVoiceModel']
 export type AuditDrift = Schemas['AuditDriftModel']
 export type Corrections = Schemas['CorrectionsModel']
 export type CorrectionPlan = Schemas['CorrectionPlanModel']
@@ -419,7 +407,6 @@ export type SearchProvider = Schemas['SearchProviderModel']
 export type SearchProviderModel = Schemas['SearchModelModel']
 /** How search by meaning is set up for the whole site, and the state of its index. */
 export type SearchSetup = Schemas['SiteSearchStateModel']
-export type SearchSetupSource = SearchSetup['source']
 /** Omit `api_key` to keep the stored key (only when provider and address are unchanged). */
 export type SaveSearchSetupBody = Schemas['SiteSearchSetupRequest']
 /** What saving answered: whether the provider was reached, a sentence to show, and the new state. */
@@ -549,6 +536,62 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+interface BinaryRequestOptions {
+  method?: 'GET' | 'POST'
+  accept?: string
+  json?: unknown
+  errorMessage: string
+}
+
+async function fetchBinaryWithAuth(
+  scope: Scope,
+  path: string,
+  options: BinaryRequestOptions,
+): Promise<Response> {
+  const method = options.method ?? 'GET'
+  const sendBinary = () => {
+    const headers = new Headers(branchHeaders(scope))
+    if (options.accept) headers.set('Accept', options.accept)
+    if (options.json !== undefined) headers.set('Content-Type', 'application/json')
+    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
+    if (method !== 'GET') {
+      const csrf = readCookie(CSRF_COOKIE)
+      if (csrf) headers.set('X-CSRF-Token', csrf)
+    }
+    return fetch(path, {
+      method,
+      credentials: 'include',
+      headers,
+      body: options.json !== undefined ? JSON.stringify(options.json) : undefined,
+    })
+  }
+  let response = await sendBinary()
+  while (response.status === 401 && shouldHoldFor401() && !UNHELD.has(path)) {
+    await waitForSignIn()
+    response = await sendBinary()
+  }
+  if (response.ok) {
+    noteSignedIn()
+    return response
+  }
+  let detail = response.statusText || options.errorMessage
+  let code = ''
+  let fieldErrors: Record<string, string> = {}
+  try {
+    const parsed = (await response.json()) as {
+      detail?: string
+      code?: string
+      field_errors?: Record<string, string>
+    }
+    detail = parsed.detail ?? detail
+    code = parsed.code ?? ''
+    fieldErrors = parsed.field_errors ?? {}
+  } catch {
+    detail = options.errorMessage
+  }
+  throw new ApiError(response.status, detail, code, fieldErrors)
 }
 
 /** The question a `needs_confirmation` refusal asks, or null for any other conflict. */
@@ -758,23 +801,9 @@ export const api = {
       workspaceId,
       json: body,
     }),
-  updateCustomEndpoint: (
-    workspaceId: string,
-    endpointId: string,
-    body: Schemas['UpdateCustomEndpointRequest'],
-  ) =>
-    request<Schemas['CustomEndpointModel']>(`/api/v1/ai/endpoints/${id(endpointId)}`, {
-      method: 'PUT',
-      workspaceId,
-      json: body,
-    }),
   deleteCustomEndpoint: (workspaceId: string, endpointId: string) =>
     request<{ deleted: boolean }>(`/api/v1/ai/endpoints/${id(endpointId)}`, {
       method: 'DELETE',
-      workspaceId,
-    }),
-  listCustomEndpointModels: (workspaceId: string, endpointId: string) =>
-    request<Schemas['ModelListModel']>(`/api/v1/ai/endpoints/${id(endpointId)}/models`, {
       workspaceId,
     }),
   workspaceRoleRoutes: (workspaceId: string) =>
@@ -1008,9 +1037,6 @@ export const api = {
       acknowledge_high_impact: acknowledgeHighImpact,
     } satisfies Schemas['RetireEntityRequest']),
 
-  entityHistory: (scope: Scope, entityId: string) =>
-    get<Items<HistoryEntry>>(scope, `/entities/${id(entityId)}/history`),
-
   /** Names an author has given to versions ("First draft done"). */
   versionNames: (scope: Scope) => get<Items<VersionName>>(scope, '/tags'),
   nameVersion: (scope: Scope, name: string, revision: number) =>
@@ -1166,7 +1192,6 @@ export const api = {
       accept,
       body: body ?? null,
     } satisfies Schemas['DecideSummaryRequest']),
-  writingIndex: (scope: Scope) => get<WritingIndex>(scope, '/texts-index'),
   rebuildWritingIndex: (scope: Scope) =>
     send<{ passages: number }>(scope, 'POST', '/texts-index/rebuild'),
 
@@ -1288,11 +1313,6 @@ export const api = {
       `/entities/${id(entityId)}/voice/harvest`,
       { limit },
     ),
-  estimateVoiceAudition: (
-    scope: Scope,
-    entityId: string,
-    body: { registers?: string[]; situation?: string; partner_entity_id?: string | null },
-  ) => send<DraftEstimate>(scope, 'POST', `/entities/${id(entityId)}/voice/audition/estimate`, body),
   runVoiceAudition: (
     scope: Scope,
     entityId: string,
@@ -1374,47 +1394,12 @@ export const api = {
     scope: Scope,
     body: Partial<ManuscriptExportRequest> & { format: ManuscriptExportRequest['format'] },
   ): Promise<{ blob: Blob; filename: string }> => {
-    const path = `${project(scope)}/manuscript/export`
-    const sendExport = () => {
-      const headers = new Headers({
-        Accept: 'application/octet-stream, application/json',
-        'Content-Type': 'application/json',
-        ...branchHeaders(scope),
-      })
-      if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
-      const csrf = readCookie(CSRF_COOKIE)
-      if (csrf) headers.set('X-CSRF-Token', csrf)
-      return fetch(path, {
-        method: 'POST',
-        credentials: 'include',
-        headers,
-        body: JSON.stringify(body),
-      })
-    }
-    let response = await sendExport()
-    while (response.status === 401 && shouldHoldFor401() && !UNHELD.has(path)) {
-      await waitForSignIn()
-      response = await sendExport()
-    }
-    if (response.ok) noteSignedIn()
-    if (!response.ok) {
-      let detail = response.statusText || 'Could not export the manuscript.'
-      let code = ''
-      let fieldErrors: Record<string, string> = {}
-      try {
-        const parsed = (await response.json()) as {
-          detail?: string
-          code?: string
-          field_errors?: Record<string, string>
-        }
-        detail = parsed.detail ?? detail
-        code = parsed.code ?? ''
-        fieldErrors = parsed.field_errors ?? {}
-      } catch {
-        // non-JSON error body
-      }
-      throw new ApiError(response.status, detail, code, fieldErrors)
-    }
+    const response = await fetchBinaryWithAuth(scope, `${project(scope)}/manuscript/export`, {
+      method: 'POST',
+      accept: 'application/octet-stream, application/json',
+      json: body,
+      errorMessage: 'Could not export the manuscript.',
+    })
     const disp = response.headers.get('Content-Disposition') ?? ''
     const match = disp.match(/filename="([^"]+)"/)
     return {
@@ -1441,15 +1426,11 @@ export const api = {
     }),
   listWorldDossiers: (scope: Scope, limit = 50) =>
     get<Schemas['WorldDossierListModel']>(scope, '/world-research/dossiers', { limit }),
-  getWorldDossier: (scope: Scope, dossierId: string) =>
-    get<Schemas['WorldDossierModel']>(scope, `/world-research/dossiers/${id(dossierId)}`),
   updateWorldDossier: (
     scope: Scope,
     dossierId: string,
     body: Partial<Schemas['UpdateDossierRequest']>,
   ) => send<Schemas['WorldDossierModel']>(scope, 'PATCH', `/world-research/dossiers/${id(dossierId)}`, body),
-  deleteWorldDossier: (scope: Scope, dossierId: string) =>
-    send<void>(scope, 'DELETE', `/world-research/dossiers/${id(dossierId)}`),
   seedWorldDossierToReview: (
     scope: Scope,
     dossierId: string,
@@ -1470,17 +1451,6 @@ export const api = {
       scope,
       'POST',
       `/world-research/dossiers/${id(dossierId)}/seed-visuals`,
-      body,
-    ),
-  checkWorldAnachronisms: (
-    scope: Scope,
-    dossierId: string,
-    body: { plan_id?: string | null; text?: string | null },
-  ) =>
-    send<Schemas['AnachronismReportModel']>(
-      scope,
-      'POST',
-      `/world-research/dossiers/${id(dossierId)}/check-anachronisms`,
       body,
     ),
   listParallelMap: (scope: Scope, dossierId?: string) =>
@@ -1579,26 +1549,22 @@ export const api = {
     body: { region: [number, number, number, number]; extra_prompt?: string },
   ) => send<Schemas['InpaintVisualDraftResponse']>(scope, 'POST', `/visual-drafts/${id(draftId)}/inpaint`, body),
   visualDraftImageUrl: async (scope: Scope, draftId: string): Promise<string> => {
-    const headers = new Headers(branchHeaders(scope))
-    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
-    const response = await fetch(`${project(scope)}/visual-drafts/${id(draftId)}/image`, {
-      credentials: 'include',
-      headers,
-    })
-    if (!response.ok) throw new ApiError(response.status, 'The draft picture could not be loaded.')
+    const response = await fetchBinaryWithAuth(
+      scope,
+      `${project(scope)}/visual-drafts/${id(draftId)}/image`,
+      { errorMessage: 'The draft picture could not be loaded.' },
+    )
     return URL.createObjectURL(await response.blob())
   },
   /** Guided two-gate LoRA datasets and adapter lifecycle (ADR-028). */
   bootstrapLora: (scope: Scope, body: { entity_id: string; count?: number; extra_prompt?: string }) =>
     send<{ job_id: string }>(scope, 'POST', '/loras/bootstrap', body),
   loraValidationGridUrl: async (scope: Scope, adapterId: string): Promise<string> => {
-    const headers = new Headers(branchHeaders(scope))
-    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
-    const response = await fetch(`${project(scope)}/loras/${id(adapterId)}/validation-grid`, {
-      credentials: 'include',
-      headers,
-    })
-    if (!response.ok) throw new ApiError(response.status, 'The validation grid could not be loaded.')
+    const response = await fetchBinaryWithAuth(
+      scope,
+      `${project(scope)}/loras/${id(adapterId)}/validation-grid`,
+      { errorMessage: 'The validation grid could not be loaded.' },
+    )
     return URL.createObjectURL(await response.blob())
   },
   listLoraDatasets: (scope: Scope) => get<Schemas['LoraDatasetListModel']>(scope, '/lora-datasets'),
@@ -1611,8 +1577,6 @@ export const api = {
       items?: Record<string, unknown>[]
     },
   ) => send<Schemas['LoraDatasetModel']>(scope, 'POST', '/lora-datasets', body),
-  updateLoraDataset: (scope: Scope, datasetId: string, body: { items: Record<string, unknown>[] }) =>
-    send<Schemas['LoraDatasetModel']>(scope, 'PUT', `/lora-datasets/${id(datasetId)}`, body),
   captionLoraDataset: (scope: Scope, datasetId: string, body: { subject_name: string; notes?: string }) =>
     send<Schemas['LoraDatasetModel']>(scope, 'POST', `/lora-datasets/${id(datasetId)}/caption`, body),
   lockLoraDataset: (scope: Scope, datasetId: string) =>
@@ -1775,7 +1739,6 @@ export const api = {
     send<SceneVoice>(scope, 'PUT', `/plan/${id(planId)}/voice/usual`, {
       left_out: leftOut,
     } satisfies Schemas['CountRequest']),
-  bookVoice: (scope: Scope) => get<BookVoice>(scope, '/voice/book'),
   findingProposalEstimate: (scope: Scope, planId: string, ref: FindingRef) =>
     send<FindingProposalEstimate>(scope, 'POST', `/plan/${id(planId)}/findings/proposal-estimate`, ref),
   /** Turn a finding into a story-bible change for review. Nothing changes until approved. */
@@ -1892,13 +1855,6 @@ export const api = {
   /** Entries that are only a name so far: the to-do list for filling in. */
   needsDetail: (scope: Scope) => get<EntityListResponse>(scope, '/entities/needs-detail', { limit: 50 }),
 
-  // --- guided character workflow ----------------------------------------------
-  characterQuestions: (scope: Scope, entityId: string) =>
-    send<CharacterQuestionSheet>(scope, 'POST', `/characters/${id(entityId)}/questions`),
-
-  characterProposal: (scope: Scope, entityId: string, body: CharacterProposalRequest) =>
-    send<CharacterProposal>(scope, 'POST', `/characters/${id(entityId)}/proposals`, body),
-
   // --- mutation review --------------------------------------------------------
   listMutations: (scope: Scope, params: { status?: string; limit?: number } = {}) =>
     get<MutationList>(scope, '/mutations', params),
@@ -1911,9 +1867,6 @@ export const api = {
     get<Impact>(scope, `/mutations/${id(mutationId)}/impact`),
   /** What depends on one entry, before it is edited. */
   entryImpact: (scope: Scope, entityId: string) => get<Impact>(scope, `/entities/${id(entityId)}/impact`),
-
-  proposeMutation: (scope: Scope, body: ProposeMutationRequest) =>
-    send<MutationDetail>(scope, 'POST', '/mutations', body),
 
   validateMutation: (scope: Scope, mutationId: string) =>
     send<MutationValidation>(scope, 'POST', `/mutations/${id(mutationId)}/validate`),
@@ -2085,14 +2038,12 @@ export const api = {
     versionId: string,
     size: PictureSize = 'original',
   ): Promise<FetchedPicture> => {
-    const headers = new Headers(branchHeaders(scope))
-    if (scope.workspaceId) headers.set('X-Workspace-Id', scope.workspaceId)
     const query = size === 'original' ? '' : `?size=${size}`
-    const response = await fetch(
+    const response = await fetchBinaryWithAuth(
+      scope,
       `${project(scope)}/assets/${id(assetId)}/versions/${id(versionId)}/content${query}`,
-      { credentials: 'include', headers },
+      { errorMessage: 'The picture could not be loaded.' },
     )
-    if (!response.ok) throw new ApiError(response.status, 'The picture could not be loaded.')
     const served = (response.headers.get('X-Picture-Size') ?? 'original') as PictureSize
     return { url: URL.createObjectURL(await response.blob()), served }
   },
@@ -2128,7 +2079,6 @@ export type PartChange = {
   label: string | null
   entity_id: string | null
 }
-export type ContextPicture = Schemas['ContextPictureModel']
 
 export const pictureApi = {
   picture: (scope: Scope, assetId: string) => get<Picture>(scope, `/pictures/${id(assetId)}`),

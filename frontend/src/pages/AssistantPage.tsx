@@ -11,6 +11,8 @@ import { useState, type FormEvent } from 'react'
 import { api, isApiError, type AiChoice, type AiProvider } from '../api/client'
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorNotice, Field, Loading } from '../components/ui'
 import { timeAgo } from '../lib/time'
+import { safeExternalHref } from '../lib/urls'
+import { plural } from '../lib/words'
 import { useProject } from '../project'
 
 /** "openrouter.ai/keys", for showing where a key comes from without the scheme. */
@@ -119,7 +121,7 @@ function ModelInUse({
               models.isPending
                 ? 'Asking the provider which models your key can use…'
                 : names.length > 0
-                  ? `Pick one of the ${names.length} models your key can use, or type a name.`
+                  ? `Pick one of the ${plural(names.length, 'model')} your key can use, or type a name.`
                   : 'This provider did not give a list. Type the model name exactly as the provider writes it.'
             }
           >
@@ -334,7 +336,7 @@ export function AssistantPage() {
                           {item.label !== providerLabel(item.provider) && `“${item.label}” · `}key ending in{' '}
                           {item.key_last4}
                         </span>
-                        <span className="muted small" style={{ display: 'block' }}>
+                        <span className="muted small block">
                           Added {timeAgo(item.created_at)}
                           {item.last_used_at ? ` · last used ${timeAgo(item.last_used_at)}` : ' · not used yet'}
                         </span>
@@ -405,11 +407,15 @@ export function AssistantPage() {
                 </Field>
                 {picked && (
                   <p className="hint">
-                    Get a key at{' '}
-                    <a href={picked.key_url} target="_blank" rel="noreferrer">
-                      {shortAddress(picked.key_url)}
-                    </a>{' '}
-                    (opens in a new tab).
+                    {safeExternalHref(picked.key_url) ? (
+                      <>
+                        Get a key at{' '}
+                        <a href={safeExternalHref(picked.key_url)} target="_blank" rel="noopener noreferrer">
+                          {shortAddress(picked.key_url)}
+                        </a>{' '}
+                        (opens in a new tab).
+                      </>
+                    ) : null}
                     {taken && ' A key for this provider is already connected; remove it first to replace it.'}
                   </p>
                 )}

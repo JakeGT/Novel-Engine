@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
-_SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9._-]+$")
+from backend.adapters.storage_paths import safe_storage_component
 
 
 def _safe_component(value: str) -> str:
-    if not value or value in {".", ".."} or not _SAFE_COMPONENT.match(value):
-        raise ValueError(f"unsafe artifact path component: {value!r}")
-    return value
+    return safe_storage_component(value, label="artifact")
 
 
 class NullArtifactStore:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 from backend.adapters.ai import OpenAIGateway
 from backend.adapters.artifacts import FilesystemArtifactStore, NullArtifactStore
@@ -17,17 +17,119 @@ from backend.graph.manager import GraphManager
 from backend.graph.migrations import Neo4jMigrationRunner
 from backend.graph.schema import SchemaRegistry
 from backend.ports import (
+    AccessKeyStorePort,
     AIGateway,
     ArtifactStore,
+    CanonJournalPort,
+    CanonRepositoryPort,
+    CanonWriterPort,
     Clock,
+    ContentSafetyPort,
+    CredentialVaultPort,
     DatabasePort,
     EmbeddingPort,
     GraphRepository,
+    IdentityProviderPort,
     IdGenerator,
+    MediaProcessingStorePort,
+    MediaStorePort,
     MigrationVerifier,
+    MultimodalEmbeddingPort,
+    ObjectStorePort,
+    ProviderUsagePort,
+    RateLimiterPort,
     SchemaRegistryPort,
+    SchemaVersionStorePort,
+    TenancyStorePort,
     VectorStorePort,
+    WorkspacePurgePort,
 )
+
+if TYPE_CHECKING:
+    from backend.adapters.embedding_site import SiteEmbedder
+    from backend.adapters.objects_r2 import ObjectTransferService, PostgresObjectEnvelopeStore
+    from backend.adapters.world_open_data import WorldOpenDataPort
+    from backend.api.mcp_server import McpSessionStore
+    from backend.services.access_key_service import AccessKeyService
+    from backend.services.agent_runtime import AgentLoopRunner
+    from backend.services.agent_tools import AgentToolRegistry
+    from backend.services.ai_routing_service import AiRoutingService
+    from backend.services.assist_session_service import AssistSessionService
+    from backend.services.assistant_settings_service import (
+        AssistantSettingsService,
+        AssistBudget,
+    )
+    from backend.services.audit_notices import AuditNoticeService
+    from backend.services.audit_schedules import AuditScheduleService
+    from backend.services.auth_service import AuthService
+    from backend.services.beat_sheet_service import BeatSheetService
+    from backend.services.beta_reader_service import BetaReaderService
+    from backend.services.canon_archive import CanonArchiveService
+    from backend.services.canon_assertion_service import CanonAssertionService
+    from backend.services.canon_entity_service import CanonEntityService
+    from backend.services.canon_equivalence import CanonEquivalenceService
+    from backend.services.canon_history_service import CanonHistoryService
+    from backend.services.character_service import CharacterService
+    from backend.services.character_voice_service import CharacterVoiceService
+    from backend.services.comment_service import CommentService
+    from backend.services.connector_service import ConnectorService
+    from backend.services.consistency_runs import ConsistencyRunService
+    from backend.services.context_service import ContextService
+    from backend.services.conversation_service import ConversationService
+    from backend.services.correction_plans import CorrectionPlanService
+    from backend.services.credential_service import CredentialService
+    from backend.services.delegation_service import DelegationService
+    from backend.services.embedding_index import EmbeddingIndexService
+    from backend.services.finding_proposals import FindingProposalService
+    from backend.services.gpu_routing import GpuRoutingService
+    from backend.services.graph_archive_upgrade import GraphArchiveUpgradeService
+    from backend.services.job_runner import JobRunner
+    from backend.services.knowledge_service import KnowledgeService
+    from backend.services.lora_service import LoraService
+    from backend.services.manuscript_service import ManuscriptService
+    from backend.services.media_observations import MediaObservationService
+    from backend.services.media_search import MediaSearchService
+    from backend.services.media_service import MediaService
+    from backend.services.merge_service import MergeService
+    from backend.services.model_capabilities import ModelCapabilityService
+    from backend.services.mutation_service import MutationService
+    from backend.services.outbox_consumer import OutboxConsumer
+    from backend.services.pacing_service import PacingService
+    from backend.services.passage_index import PassageIndex
+    from backend.services.plan_service import PlanService
+    from backend.services.planning_help import PlanningHelpService
+    from backend.services.projection_service import GraphProjectionService
+    from backend.services.projection_worker import ProjectionWorker
+    from backend.services.read_models import ReadModelConsumer, ReadModelService
+    from backend.services.research_service import ResearchService
+    from backend.services.review_bundles import ReviewBundleService
+    from backend.services.review_dismissals import ReviewDismissalService
+    from backend.services.revision_inbox import RevisionInboxService
+    from backend.services.rule_service import RuleService
+    from backend.services.rule_workflow import RuleWorkflow
+    from backend.services.scene_plan_card import ScenePlanCardService
+    from backend.services.scene_reading import SceneReadingService
+    from backend.services.scene_summaries import SceneSummaryService
+    from backend.services.schema_service import SchemaService
+    from backend.services.scoped_dismissals import ScopedDismissalService
+    from backend.services.site_search import SiteSearchService
+    from backend.services.source_service import SourceService
+    from backend.services.story_time_service import StoryTimeService
+    from backend.services.studio_service import StudioService
+    from backend.services.subagent_audit import SubagentAuditService
+    from backend.services.tenancy_service import TenancyService
+    from backend.services.usage_service import ProviderUsageService
+    from backend.services.visual_service import VisualService
+    from backend.services.voice_service import VoiceService
+    from backend.services.what_if_agent import WhatIfAgentService
+    from backend.services.what_if_audit import WhatIfAudit
+    from backend.services.what_if_service import WhatIfService
+    from backend.services.world_research_service import WorldResearchService
+
+
+def _late_wired() -> Any:
+    """Placeholder default for fields populated later during build_container()."""
+    return None
 
 
 @dataclass
@@ -43,159 +145,159 @@ class Container:
     artifacts: ArtifactStore
     neo4j_migrations: MigrationVerifier
     database: DatabasePort | None = None
-    objects: Any = None
-    character_service: Any = None
-    identity_provider: Any = None
-    auth_service: Any = None
-    tenancy: Any = None
-    tenancy_service: Any = None
-    rate_limiter: Any = None
-    credentials: Any = None
-    credential_service: Any = None
-    usage: Any = None
-    usage_service: Any = None
-    schema_versions: Any = None
-    schema_service: Any = None
-    journal: Any = None
-    canon_writer: Any = None
-    canon_repository: Any = None
-    mutation_service: Any = None
-    projection_service: Any = None
-    outbox_consumer: Any = None
-    canon_entity_service: Any = None
-    plan_service: Any = None
+    objects: ObjectStorePort = field(default_factory=_late_wired)
+    character_service: CharacterService = field(default_factory=_late_wired)
+    identity_provider: IdentityProviderPort | None = None
+    auth_service: AuthService = field(default_factory=_late_wired)
+    tenancy: TenancyStorePort = field(default_factory=_late_wired)
+    tenancy_service: TenancyService = field(default_factory=_late_wired)
+    rate_limiter: RateLimiterPort = field(default_factory=_late_wired)
+    credentials: CredentialVaultPort = field(default_factory=_late_wired)
+    credential_service: CredentialService = field(default_factory=_late_wired)
+    usage: ProviderUsagePort = field(default_factory=_late_wired)
+    usage_service: ProviderUsageService = field(default_factory=_late_wired)
+    schema_versions: SchemaVersionStorePort = field(default_factory=_late_wired)
+    schema_service: SchemaService = field(default_factory=_late_wired)
+    journal: CanonJournalPort = field(default_factory=_late_wired)
+    canon_writer: CanonWriterPort = field(default_factory=_late_wired)
+    canon_repository: CanonRepositoryPort = field(default_factory=_late_wired)
+    mutation_service: MutationService = field(default_factory=_late_wired)
+    projection_service: GraphProjectionService = field(default_factory=_late_wired)
+    outbox_consumer: OutboxConsumer = field(default_factory=_late_wired)
+    canon_entity_service: CanonEntityService = field(default_factory=_late_wired)
+    plan_service: PlanService = field(default_factory=_late_wired)
     sources: Any = None
-    source_service: Any = None
+    source_service: SourceService = field(default_factory=_late_wired)
     rules: Any = None
-    rule_service: Any = None
-    canon_assertion_service: Any = None
-    canon_history_service: Any = None
+    rule_service: RuleService = field(default_factory=_late_wired)
+    canon_assertion_service: CanonAssertionService = field(default_factory=_late_wired)
+    canon_history_service: CanonHistoryService = field(default_factory=_late_wired)
     story_clocks: Any = None
-    story_time_service: Any = None
-    what_if_service: Any = None
-    knowledge_service: Any = None
+    story_time_service: StoryTimeService = field(default_factory=_late_wired)
+    what_if_service: WhatIfService = field(default_factory=_late_wired)
+    knowledge_service: KnowledgeService = field(default_factory=_late_wired)
     passage_store: Any = None
     manifests: Any = None
-    passage_index: Any = None
-    context_service: Any = None
+    passage_index: PassageIndex = field(default_factory=_late_wired)
+    context_service: ContextService = field(default_factory=_late_wired)
     jobs: Any = None
-    job_runner: Any = None
-    projection_worker: Any = None
+    job_runner: JobRunner = field(default_factory=_late_wired)
+    projection_worker: ProjectionWorker = field(default_factory=_late_wired)
     studio_store: Any = None
-    studio_service: Any = None
+    studio_service: StudioService = field(default_factory=_late_wired)
     # A draft's words while the model writes them (SCN-002).
     job_streams: Any = None
     # What each model can take (CTX-013).
-    model_capabilities: Any = None
+    model_capabilities: ModelCapabilityService = field(default_factory=_late_wired)
     # Checks kept as runs (CON-001).
     consistency_run_store: Any = None
-    consistency_runs: Any = None
+    consistency_runs: ConsistencyRunService = field(default_factory=_late_wired)
     # Advisory findings dismissed on a proposal in review (CON-016).
-    review_dismissals: Any = None
+    review_dismissals: ReviewDismissalService = field(default_factory=_late_wired)
     # Dismissals for a character or a stretch of the story (CON-016).
-    scoped_dismissals: Any = None
-    scene_reading: Any = None
-    scene_plan_card: Any = None
+    scoped_dismissals: ScopedDismissalService = field(default_factory=_late_wired)
+    scene_reading: SceneReadingService = field(default_factory=_late_wired)
+    scene_plan_card: ScenePlanCardService = field(default_factory=_late_wired)
     # The assistant's help with a scene's plan: intent and bridge scenes (STY-003, STY-004).
-    planning_help: Any = None
-    scene_summaries: Any = None
-    media_store: Any = None
-    archive_service: Any = None
-    media_service: Any = None
+    planning_help: PlanningHelpService = field(default_factory=_late_wired)
+    scene_summaries: SceneSummaryService = field(default_factory=_late_wired)
+    media_store: MediaStorePort = field(default_factory=_late_wired)
+    archive_service: CanonArchiveService = field(default_factory=_late_wired)
+    media_service: MediaService = field(default_factory=_late_wired)
     # What a model saw in pictures, reviewed; pictures in context (AST-005, CTX-013).
     observation_store: Any = None
-    media_observations: Any = None
+    media_observations: MediaObservationService = field(default_factory=_late_wired)
     # Picture processing: its state store and the limited decoder (AST-003, AST-006).
-    media_processing: Any = None
+    media_processing: MediaProcessingStorePort = field(default_factory=_late_wired)
     image_processor: Any = None
-    equivalence_service: Any = None
-    canon_character_workflow: Any = None
+    equivalence_service: CanonEquivalenceService = field(default_factory=_late_wired)
+    canon_character_workflow: RuleWorkflow = field(default_factory=_late_wired)
     assist_sessions: Any = None
-    assist_session_service: Any = None
+    assist_session_service: AssistSessionService = field(default_factory=_late_wired)
     # The assistant's kept threads and the record of suggestion runs (AST-EXP-005/007/013/017).
     conversation_store: Any = None
-    conversation_service: Any = None
+    conversation_service: ConversationService = field(default_factory=_late_wired)
     # Merging two entries by hand: a preview, then a reviewed change (AST-EXP-017).
-    merge_service: Any = None
+    merge_service: MergeService = field(default_factory=_late_wired)
     ai_settings: Any = None
     allowances: Any = None
     # How much the assistant may do and spend on its own (CON-009, OPS-002, AST-EXP-011).
     assistant_settings_store: Any = None
-    assistant_settings: Any = None
-    assist_budget: Any = None
+    assistant_settings: AssistantSettingsService = field(default_factory=_late_wired)
+    assist_budget: AssistBudget = field(default_factory=_late_wired)
     # Keep the safe ones for me: the author's rules and what was kept (AST-EXP-015).
     delegation_store: Any = None
-    delegation_service: Any = None
-    graph_upgrade_service: Any = None
+    delegation_service: DelegationService = field(default_factory=_late_wired)
+    graph_upgrade_service: GraphArchiveUpgradeService = field(default_factory=_late_wired)
     # Personal access keys for other assistants, and the MCP endpoint's check (QRY-003).
-    access_keys: Any = None
-    access_key_service: Any = None
+    access_keys: AccessKeyStorePort = field(default_factory=_late_wired)
+    access_key_service: AccessKeyService = field(default_factory=_late_wired)
     # A model on the author's own computer (SCN-002A).
     connector_store: Any = None
-    connector_service: Any = None
+    connector_service: ConnectorService = field(default_factory=_late_wired)
     # Search by meaning in model generations (CTX-011/CTX-012): the typed embedder, the
     # generation store, building/switching, and picture search for the context.
-    multimodal_embedder: Any = None
+    multimodal_embedder: MultimodalEmbeddingPort | None = None
     embedding_index: Any = None
-    embedding_index_service: Any = None
-    media_search: Any = None
+    embedding_index_service: EmbeddingIndexService = field(default_factory=_late_wired)
+    media_search: MediaSearchService = field(default_factory=_late_wired)
     # The site's search setup kept on a page (its service, model, size and sealed key).
     site_search_store: Any = None
-    site_search_service: Any = None
-    site_embedder: Any = None
+    site_search_service: SiteSearchService = field(default_factory=_late_wired)
+    site_embedder: SiteEmbedder | None = None
     # The story's ready views, their builder and replay checks (QRY-001).
     read_model_store: Any = None
-    read_models: Any = None
-    read_model_consumer: Any = None
+    read_models: ReadModelService = field(default_factory=_late_wired)
+    read_model_consumer: ReadModelConsumer = field(default_factory=_late_wired)
     # The author's voice, audits on a schedule, correction plans, what-if comparisons and
     # proposals from findings (CON-018, CON-011, CON-010).
-    voice_service: Any = None
-    audit_schedules: Any = None
+    voice_service: VoiceService = field(default_factory=_late_wired)
+    audit_schedules: AuditScheduleService = field(default_factory=_late_wired)
     # Notices for the author when a scheduled audit finishes (CON-011).
-    audit_notices: Any = None
-    correction_plans: Any = None
-    what_if_audit: Any = None
-    finding_proposals: Any = None
+    audit_notices: AuditNoticeService = field(default_factory=_late_wired)
+    correction_plans: CorrectionPlanService = field(default_factory=_late_wired)
+    what_if_audit: WhatIfAudit = field(default_factory=_late_wired)
+    finding_proposals: FindingProposalService = field(default_factory=_late_wired)
     # Client-side encrypted R2 object metadata and GPU transfer descriptors (ADR-026).
-    object_envelopes: Any = None
-    object_transfers: Any = None
+    object_envelopes: PostgresObjectEnvelopeStore | None = None
+    object_transfers: ObjectTransferService | None = None
     # Bounded internal agent harness (ADR-027).
     agent_run_store: Any = None
-    agent_tools: Any = None
-    agent_runtime: Any = None
+    agent_tools: AgentToolRegistry = field(default_factory=_late_wired)
+    agent_runtime: AgentLoopRunner = field(default_factory=_late_wired)
     comment_store: Any = None
-    comment_service: Any = None
+    comment_service: CommentService = field(default_factory=_late_wired)
     research_store: Any = None
-    research_service: Any = None
-    what_if_agent: Any = None
-    review_bundles: Any = None
-    subagent_audit: Any = None
+    research_service: ResearchService = field(default_factory=_late_wired)
+    what_if_agent: WhatIfAgentService = field(default_factory=_late_wired)
+    review_bundles: ReviewBundleService = field(default_factory=_late_wired)
+    subagent_audit: SubagentAuditService = field(default_factory=_late_wired)
     # Two-tier GPU routing and canon-grounded visual media (ADR-028).
     gpu_store: Any = None
     gpu_adapter: Any = None
-    gpu_routing: Any = None
-    visual_service: Any = None
-    lora_service: Any = None
+    gpu_routing: GpuRoutingService = field(default_factory=_late_wired)
+    visual_service: VisualService = field(default_factory=_late_wired)
+    lora_service: LoraService = field(default_factory=_late_wired)
     # Hybrid per-role AI routing, custom endpoints, and optional hosted safety (ADR-029).
     ai_routing_store: Any = None
-    ai_routing_service: Any = None
-    content_safety: Any = None
-    workspace_purge: Any = None
+    ai_routing_service: AiRoutingService = field(default_factory=_late_wired)
+    content_safety: ContentSafetyPort = field(default_factory=_late_wired)
+    workspace_purge: WorkspacePurgePort = field(default_factory=_late_wired)
     # Human-writer workflows: character voices, beats, revision inbox, pacing, beta reader (ADR-031).
     character_voice_store: Any = None
-    character_voice_service: Any = None
-    beat_sheet_service: Any = None
-    revision_inbox_service: Any = None
-    pacing_service: Any = None
+    character_voice_service: CharacterVoiceService = field(default_factory=_late_wired)
+    beat_sheet_service: BeatSheetService = field(default_factory=_late_wired)
+    revision_inbox_service: RevisionInboxService = field(default_factory=_late_wired)
+    pacing_service: PacingService = field(default_factory=_late_wired)
     beta_reader_store: Any = None
-    beta_reader_service: Any = None
-    manuscript_service: Any = None
+    beta_reader_service: BetaReaderService = field(default_factory=_late_wired)
+    manuscript_service: ManuscriptService = field(default_factory=_late_wired)
     # Real-world research & parallel worldbuilding (ADR-032, WLD-001).
-    world_open_data: Any = None
+    world_open_data: WorldOpenDataPort | None = None
     world_research_store: Any = None
-    world_research_service: Any = None
+    world_research_service: WorldResearchService = field(default_factory=_late_wired)
     # Stateful Streamable HTTP + SSE MCP session store (ADR-033).
-    mcp_sessions: Any = None
+    mcp_sessions: McpSessionStore = field(default_factory=_late_wired)
 
     async def aclose(self) -> None:
         if self.job_runner is not None:
@@ -206,14 +308,15 @@ class Container:
         await self.ai.aclose()
         if self.identity_provider is not None:
             await self.identity_provider.aclose()
-        if self.world_open_data is not None and hasattr(self.world_open_data, "aclose"):
+        if self.world_open_data is not None:
             await self.world_open_data.aclose()
         if self.database is not None:
             await self.database.aclose()
 
 
-def build_container(settings: Settings | None = None) -> Container:
-    resolved = settings or default_settings
+def _build_core_container(
+    resolved: Settings,
+) -> tuple[Container, GraphManager, PostgresDatabase, OpenAIGateway, OIDCIdentityProvider]:
     manager = GraphManager(resolved)
     artifacts: ArtifactStore = (
         FilesystemArtifactStore(resolved.ARTIFACT_STORE_DIR)
@@ -227,10 +330,11 @@ def build_container(settings: Settings | None = None) -> Container:
         PostgresObjectEnvelopeStore,
     )
 
-    object_envelopes: Any = None
+    object_envelopes: PostgresObjectEnvelopeStore | None = None
+    objects: ObjectStorePort
     if resolved.OBJECT_STORE_BACKEND == "r2":
         object_envelopes = PostgresObjectEnvelopeStore(resolved.postgres_dsn_psycopg)
-        objects: Any = EncryptedR2ObjectStore(
+        objects = EncryptedR2ObjectStore(
             endpoint_url=resolved.r2_endpoint_url,
             bucket=resolved.R2_BUCKET,
             access_key_id=resolved.R2_ACCESS_KEY_ID,
@@ -278,6 +382,23 @@ def build_container(settings: Settings | None = None) -> Container:
         scopes=resolved.oidc_scopes,
     )
 
+    openai_gateway = OpenAIGateway(
+        api_key=resolved.OPENAI_API_KEY,
+        default_model=resolved.AI_MODEL,
+        provider=resolved.AI_PROVIDER,
+        base_url=resolved.AI_BASE_URL,
+        image_input=resolved.AI_IMAGE_INPUT,
+        image_max_count=resolved.AI_IMAGE_MAX_COUNT,
+        image_max_bytes=resolved.AI_IMAGE_MAX_BYTES,
+        image_types=frozenset(
+            part.strip() for part in resolved.AI_IMAGE_TYPES.split(",") if part.strip()
+        ),
+        image_providers=frozenset(
+            part.strip() for part in resolved.AI_IMAGE_PROVIDERS.split(",") if part.strip()
+        ),
+        streaming=resolved.AI_STREAMING,
+    )
+
     container = Container(
         settings=resolved,
         graph=Neo4jGraphRepository(manager),
@@ -290,22 +411,7 @@ def build_container(settings: Settings | None = None) -> Container:
             index=embedding_index,
         ),
         embeddings=embeddings,
-        ai=OpenAIGateway(
-            api_key=resolved.OPENAI_API_KEY,
-            default_model=resolved.AI_MODEL,
-            provider=resolved.AI_PROVIDER,
-            base_url=resolved.AI_BASE_URL,
-            image_input=resolved.AI_IMAGE_INPUT,
-            image_max_count=resolved.AI_IMAGE_MAX_COUNT,
-            image_max_bytes=resolved.AI_IMAGE_MAX_BYTES,
-            image_types=frozenset(
-                part.strip() for part in resolved.AI_IMAGE_TYPES.split(",") if part.strip()
-            ),
-            image_providers=frozenset(
-                part.strip() for part in resolved.AI_IMAGE_PROVIDERS.split(",") if part.strip()
-            ),
-            streaming=resolved.AI_STREAMING,
-        ),
+        ai=openai_gateway,
         schema_registry=SchemaRegistry(resolved.CUSTOM_SCHEMA_PATH),
         clock=SystemClock(),
         ids=TimeOrderedIdGenerator(),
@@ -322,6 +428,16 @@ def build_container(settings: Settings | None = None) -> Container:
         site_embedder=multimodal_embedder,
     )
 
+    return container, manager, database, openai_gateway, identity_provider
+
+
+def _wire_identity_and_credentials(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+    openai_gateway: OpenAIGateway,
+    identity_provider: OIDCIdentityProvider,
+) -> Any:
     from backend.adapters.identity_store import (
         PostgresIdentityStore,
         PostgresLoginAttemptStore,
@@ -446,7 +562,7 @@ def build_container(settings: Settings | None = None) -> Container:
         answer_seconds=resolved.CONNECTOR_ANSWER_SECONDS,
     )
     container.credential_service.attach_devices(container.connector_service)
-    container.ai.attach_devices(container.connector_service)  # type: ignore[attr-defined]
+    openai_gateway.attach_devices(container.connector_service)
     container.usage_service = ProviderUsageService(
         container.usage,
         allowances=container.allowances,
@@ -459,6 +575,16 @@ def build_container(settings: Settings | None = None) -> Container:
         ),
     )
 
+    return purger
+
+
+def _wire_canon_and_story_services(
+    container: Container,
+    resolved: Settings,
+    manager: GraphManager,
+    database: PostgresDatabase,
+    purger: Any,
+) -> None:
     from backend.adapters.schema_store import PostgresSchemaVersionStore
     from backend.services.schema_service import SchemaService
 
@@ -542,7 +668,6 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     from backend.adapters.story_clock import PostgresStoryClockStore
     from backend.services.story_time_service import StoryTimeService
-    from backend.services.what_if_service import WhatIfService
 
     container.story_clocks = PostgresStoryClockStore(database.session_factory)
     container.plan_service.clocks = container.story_clocks
@@ -598,10 +723,19 @@ def build_container(settings: Settings | None = None) -> Container:
         journal=container.journal,
         local_mode=not resolved.is_hosted,
     )
+
+
+def _wire_studio_and_projections(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+    openai_gateway: OpenAIGateway,
+) -> None:
     from backend.adapters.job_store import PostgresJobStore
     from backend.adapters.studio_store import PostgresStudioStore
     from backend.services.job_runner import JobRunner
     from backend.services.studio_service import StudioService
+    from backend.services.what_if_service import WhatIfService
 
     container.jobs = PostgresJobStore(database.session_factory)
     container.job_runner = JobRunner(
@@ -639,9 +773,7 @@ def build_container(settings: Settings | None = None) -> Container:
         store=PostgresModelCapabilityStore(database.session_factory),
         read_lists=resolved.AI_MODEL_LIST,
     )
-    attach_models = getattr(container.ai, "attach_models", None)
-    if attach_models is not None:
-        attach_models(container.model_capabilities)
+    openai_gateway.attach_models(container.model_capabilities)
     # What a request would send and where, shown first (CTX-013).
     from backend.services.send_preview import SendPreviewService
 
@@ -747,6 +879,13 @@ def build_container(settings: Settings | None = None) -> Container:
         local_mode=not resolved.is_hosted,
     )
     container.mutation_service.delegation = container.delegation_service
+
+
+def _wire_media_and_workflows(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+) -> None:
     from datetime import timedelta
 
     from backend.adapters.image_processor import ProcessorLimits, SubprocessImageProcessor
@@ -934,6 +1073,13 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     container.assist_budget = AssistBudget(container.assistant_settings, container.assist_sessions)
     container.studio_service.controls = container.assistant_settings
+
+
+def _wire_archives_and_search(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+) -> None:
     from backend.services.graph_archive_upgrade import GraphArchiveUpgradeService
 
     container.graph_upgrade_service = GraphArchiveUpgradeService(
@@ -981,7 +1127,7 @@ def build_container(settings: Settings | None = None) -> Container:
 
     # Dismissals on the review screen and beyond one scene travel with it too (CON-016).
     container.archive_service.dismissal_archive = DismissalArchive(
-        review=container.review_dismissals._store, scoped=container.scoped_dismissals._store
+        review=container.review_dismissals.store, scoped=container.scoped_dismissals.store
     )
     container.archive_service.picture_notes = container.media_observations
     from backend.services.embedding_index import (
@@ -1058,6 +1204,15 @@ def build_container(settings: Settings | None = None) -> Container:
         research_adapter=HttpResearchAdapter(),
         model=resolved.AI_MODEL,
     )
+
+
+def _wire_gpu_and_ai_routing(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+    openai_gateway: OpenAIGateway,
+    purger: Any,
+) -> None:
     from backend.adapters.gpu_http import HttpGpuMediaAdapter
     from backend.adapters.gpu_store import PostgresGpuStore
     from backend.services.gpu_routing import GpuRoutingService
@@ -1136,8 +1291,7 @@ def build_container(settings: Settings | None = None) -> Container:
         ai=container.ai,
         devices=container.connector_service,
     )
-    if container.credential_service is not None:
-        container.credential_service.attach_ai_routing(container.ai_routing_service)
+    container.credential_service.attach_ai_routing(container.ai_routing_service)
     purger.attach_ai_routing(container.ai_routing_store)
     if (
         resolved.is_hosted
@@ -1156,10 +1310,16 @@ def build_container(settings: Settings | None = None) -> Container:
         )
     else:
         container.content_safety = NoopContentSafety()
-    if hasattr(container.ai, "attach_safety"):
-        container.ai.attach_safety(container.content_safety)
+    openai_gateway.attach_safety(container.content_safety)
     container.media_service.content_safety = container.content_safety
     container.media_service.ai_routing = container.ai_routing_service
+
+
+def _wire_wave3_authoring(
+    container: Container,
+    resolved: Settings,
+    database: PostgresDatabase,
+) -> None:
     from backend.adapters.character_voice_store import PostgresCharacterVoiceStore
     from backend.services.beat_sheet_service import BeatSheetService
     from backend.services.character_voice_service import CharacterVoiceService
@@ -1293,4 +1453,20 @@ def build_container(settings: Settings | None = None) -> Container:
     )
     container.world_research_service.register_jobs()
     container.archive_service.world_research_store = container.world_research_store
+
+
+def build_container(settings: Settings | None = None) -> Container:
+    resolved = settings or default_settings
+    container, manager, database, openai_gateway, identity_provider = _build_core_container(
+        resolved
+    )
+    purger = _wire_identity_and_credentials(
+        container, resolved, database, openai_gateway, identity_provider
+    )
+    _wire_canon_and_story_services(container, resolved, manager, database, purger)
+    _wire_studio_and_projections(container, resolved, database, openai_gateway)
+    _wire_media_and_workflows(container, resolved, database)
+    _wire_archives_and_search(container, resolved, database)
+    _wire_gpu_and_ai_routing(container, resolved, database, openai_gateway, purger)
+    _wire_wave3_authoring(container, resolved, database)
     return container

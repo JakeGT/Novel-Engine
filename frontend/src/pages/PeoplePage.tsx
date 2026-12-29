@@ -169,7 +169,7 @@ export function PeoplePage() {
                   <span className="grow">
                     <strong>{name}</strong> {you && <span className="muted">(you)</span>}
                     {member.email && member.email !== name && (
-                      <span className="muted small" style={{ display: 'block' }}>
+                      <span className="muted small block">
                         {member.email}
                       </span>
                     )}
@@ -177,7 +177,7 @@ export function PeoplePage() {
                   {manage && !onlyOwner ? (
                     <select
                       aria-label={`Role of ${name}`}
-                      style={{ width: 'auto' }}
+                      className="select-auto"
                       value={member.role}
                       disabled={setMemberRole.isPending}
                       onChange={(event) =>
@@ -212,7 +212,7 @@ export function PeoplePage() {
             })}
           </ul>
           {said && (
-            <p className="notice ok" role="status" style={{ marginTop: '0.75rem' }}>
+            <p className="notice ok mt-md" role="status">
               {said}
             </p>
           )}
@@ -237,7 +237,7 @@ export function PeoplePage() {
             </ConfirmDialog>
           )}
           {manage && lastOwner && (
-            <p className="hint" style={{ marginTop: '0.75rem' }}>
+            <p className="hint mt-md">
               A workspace always keeps at least one owner, so the only owner cannot be changed or
               removed.
             </p>
@@ -304,7 +304,7 @@ export function PeoplePage() {
             </form>
 
             {created && (
-              <div className="notice ok" role="status" style={{ marginTop: '1rem' }}>
+              <div className="notice ok mt-lg" role="status">
                 <p>
                   <strong>Send this link{created.email ? ` to ${created.email}` : ''}.</strong> It is
                   shown only now and cannot be shown again. Anyone who has it
@@ -335,7 +335,7 @@ export function PeoplePage() {
                 <li className="row" key={item.id}>
                   <span className="grow">
                     <strong>{item.email ?? 'Anyone with the link'}</strong>
-                    <span className="muted small" style={{ display: 'block' }} title={fullDate(item.expires_at)}>
+                    <span className="muted small block" title={fullDate(item.expires_at)}>
                       Created {timeAgo(item.created_at)} · expires {timeAgo(item.expires_at)}
                     </span>
                   </span>

@@ -185,11 +185,9 @@ class ScenePlanCardService:
         confirmed_tokens: int | None = None,
     ) -> Job:
         """Ask the assistant to fill in the scene's plan card from what is written."""
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
-        await self._studio._scene(scope, workspace_id, project_id, plan_id)  # noqa: SLF001
-        text = await self._studio._text(workspace_id, project_id, plan_id)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        await self._studio.require_scene(scope, workspace_id, project_id, plan_id)
+        text = await self._studio.scene_text(workspace_id, project_id, plan_id)
         if text is None:
             raise ValidationError(
                 "There is nothing written for this scene yet, so there is nothing to fill "
@@ -223,7 +221,7 @@ class ScenePlanCardService:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -285,7 +283,7 @@ class ScenePlanCardService:
 
         await ctx.step("Checking what it suggests against the scene", 85)
         # The plan as it is now: the author may have changed it while the job waited.
-        scene = await self._studio._scene(  # noqa: SLF001
+        scene = await self._studio.require_scene(
             scope, workspace_id, project_id, payload["plan_id"]
         )
         card = card_change(response.parsed, scene, version.id, content, listed)
@@ -295,9 +293,7 @@ class ScenePlanCardService:
             head = await self._canon.get_head(
                 workspace_id=workspace_id,
                 project_id=project_id,
-                branch_id=await self._studio._branch_id(  # noqa: SLF001
-                    workspace_id, project_id
-                ),
+                branch_id=await self._studio.working_branch_id(workspace_id, project_id),
             )
             mutation = await self._mutation.propose(
                 scope,

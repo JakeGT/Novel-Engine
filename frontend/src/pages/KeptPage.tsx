@@ -50,7 +50,7 @@ function KeptRow({ item, names }: { item: KeptItem; names: Map<string, string> }
             {changes[0]}
             {changes.length > 1 ? ` and ${plural(changes.length - 1, 'more change')}` : ''}
           </strong>
-          <span className="muted small" style={{ display: 'block' }}>
+          <span className="muted small block">
             {item.note.replace(/\.$/, '')} ·{' '}
             <span title={fullDate(item.kept_at)}>{timeAgo(item.kept_at)}</span>
             {item.revision ? ` · version ${item.revision} of your story` : ''}
@@ -99,7 +99,9 @@ export function KeptPage() {
     api
       .markKeptSeen(story)
       .then(() => client.invalidateQueries({ queryKey: scopedKey(story, 'kept-settings') }))
-      .catch(() => undefined)
+      .catch((err: unknown) => {
+        console.warn('Could not mark kept suggestions as seen.', err)
+      })
   }, [workspaceId, projectId, branchId, canWrite, client])
   const items = kept.data?.items ?? []
 

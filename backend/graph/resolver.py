@@ -12,15 +12,10 @@ def extract_entity_ids(text: str) -> list[str]:
     if not text:
         return []
 
-    matches = TAG_REGEX.findall(text)
-    # matches is a list of tuples: (Display Name, Type, ID)
-
-    # Deduplicate IDs while preserving order
-    seen = set()
-    ids = []
-    for _, _, node_id in matches:
+    seen: set[str] = set()
+    ids: list[str] = []
+    for _, _, node_id in TAG_REGEX.findall(text):
         if node_id not in seen:
             seen.add(node_id)
             ids.append(node_id)
-
     return ids

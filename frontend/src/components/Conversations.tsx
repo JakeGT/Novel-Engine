@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, type AssistSession, type SchemaSuggestion } from '../api/client'
+import { api, isApiError, type AssistSession, type SchemaSuggestion } from '../api/client'
 import { predicateLabel, typeLabel } from '../lib/words'
 import { timeAgo } from '../lib/time'
 import { scopedKey, useInvalidateProject, useProject } from '../project'
@@ -48,7 +48,8 @@ export function OpenConversations() {
     },
   })
   const items = waiting.data?.items ?? []
-  if (!canWrite || items.length === 0) return null
+  const loadFailed = waiting.isError && !(isApiError(waiting.error) && waiting.error.status === 404)
+  if (!canWrite || (items.length === 0 && !loadFailed)) return null
 
   return (
     <section className="card" aria-labelledby="unfinished-heading">
@@ -61,6 +62,7 @@ export function OpenConversations() {
           </p>
         </div>
       </div>
+      {loadFailed && <ErrorNotice error={waiting.error} prefix="Could not load unfinished conversations" />}
       <ul className="rows">
         {items.map((session) => {
           const asked = session.questions.length
@@ -68,7 +70,7 @@ export function OpenConversations() {
             <li className="row" key={session.id}>
               <span className="grow">
                 {title(session)}
-                <span className="muted small" style={{ display: 'block' }}>
+                <span className="muted small block">
                   {KIND[session.kind] ?? 'A conversation'}
                   {asked > 0 &&
                     (session.kind === 'change'
@@ -269,7 +271,7 @@ export function SetupSuggestions({
           const added = have.has(item.name)
           const id = `suggestion-${item.name}`
           return (
-            <li className="row" key={item.name} style={{ alignItems: 'flex-start' }}>
+            <li className="row row-start" key={item.name}>
               {canAdmin && !added && (
                 <input
                   id={id}
@@ -287,9 +289,9 @@ export function SetupSuggestions({
                 <label htmlFor={canAdmin && !added ? id : undefined}>
                   <strong>{suggestionTitle(item)}</strong>
                 </label>
-                <span style={{ display: 'block' }}>{meaning(item)}</span>
+                <span className="block">{meaning(item)}</span>
                 {item.reason && (
-                  <span className="muted small" style={{ display: 'block' }}>
+                  <span className="muted small block">
                     Why: {item.reason}
                   </span>
                 )}
@@ -316,7 +318,7 @@ export function SetupSuggestions({
           The assistant asked a question instead of drafting. Use “Change anything” to answer it.
         </p>
       )}
-      <div className="actions" style={{ marginTop: '0.75rem' }}>
+      <div className="actions mt-md">
         {canAdmin && missing.length > 0 && (
           <Button
             variant="primary"

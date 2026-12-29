@@ -341,7 +341,11 @@ async def seed_dossier_to_review(
     if story_time is not None:
         try:
             current_unit = await story_time.unit(workspace_id, project_id)
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - fall back to default travel unit
+            logger.warning(
+                "world_research.story_unit_fallback",
+                extra={"error_type": type(error).__name__},
+            )
             current_unit = "hour"
 
     suggested_travel: list[dict[str, Any]] = []
@@ -400,9 +404,11 @@ async def seed_dossier_to_review(
                             HowLong(travel=merged_travel, lasting=list(table.lasting)),
                             ver,
                         )
-            except Exception:
-                logger.debug(
-                    "world_research: deferred HowLong sync until canon approval", exc_info=True
+            except Exception as error:  # noqa: BLE001 - deferred until canon approval
+                logger.warning(
+                    "world_research: deferred HowLong sync until canon approval (%s)",
+                    type(error).__name__,
+                    exc_info=True,
                 )
 
     seeded = replace(

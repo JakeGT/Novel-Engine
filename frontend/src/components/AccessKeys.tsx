@@ -384,7 +384,7 @@ export function AccessKeys({
             <input type="checkbox" checked disabled readOnly />
             <span>
               Read only (always included)
-              <span className="muted small" style={{ display: 'block' }}>
+              <span className="muted small block">
                 Read stories, story bible, plan, scenes, voices, comments, pacing, dossiers, and
                 jobs.
               </span>
@@ -399,7 +399,7 @@ export function AccessKeys({
             />
             <span>
               Read and suggest changes
-              <span className="muted small" style={{ display: 'block' }}>
+              <span className="muted small block">
                 {canWrite
                   ? 'Suggestions and prose patches go to Review. Nothing changes until you keep them.'
                   : 'Only someone who can change the story can allow this.'}
@@ -415,7 +415,7 @@ export function AccessKeys({
             />
             <span>
               Write in Studio
-              <span className="muted small" style={{ display: 'block' }}>
+              <span className="muted small block">
                 Save scene drafts, beat sheets, character voices, and inline comments.
               </span>
             </span>
@@ -429,7 +429,7 @@ export function AccessKeys({
             />
             <span>
               Run research, drafting, and checks (up to 6 months)
-              <span className="muted small" style={{ display: 'block' }}>
+              <span className="muted small block">
                 Run web and world research, drafting jobs, continuity checks, beta reader runs, and
                 picture drafts.
               </span>
@@ -444,7 +444,7 @@ export function AccessKeys({
             />
             <span>
               Manage stories and exports (up to 6 months)
-              <span className="muted small" style={{ display: 'block' }}>
+              <span className="muted small block">
                 Create stories, manage what-if branches, and export manuscripts.
               </span>
             </span>
@@ -458,7 +458,7 @@ export function AccessKeys({
             />
             <span>
               Approve and commit canon changes (owner only, up to 30 days)
-              <span className="muted small" style={{ display: 'block' }}>
+              <span className="muted small block">
                 {canAdmin
                   ? 'Approve, commit, or undo canon changes through the standard review checks. Every change records this key and can be undone.'
                   : 'Only a workspace owner can allow approving and committing canon changes.'}
@@ -557,7 +557,7 @@ export function AccessKeys({
 
       <h3 className="key-list-heading">Your keys{hosted ? ' and others’ you manage' : ''}</h3>
       {keys.isPending && <Loading>Loading…</Loading>}
-      <ErrorNotice error={keys.error} prefix="Could not load access keys" />
+      <ErrorNotice error={keys.error ?? projects.error} prefix="Could not load access keys" />
       {keys.isSuccess && keys.data.length === 0 && <p className="muted">No keys yet.</p>}
       <ul className="rows">
         {(keys.data ?? []).map((key) => {
@@ -571,12 +571,11 @@ export function AccessKeys({
                 {!key.mine && key.holder_name && (
                   <span className="muted"> · {key.holder_name}’s</span>
                 )}
-                <span className="muted small" style={{ display: 'block' }}>
+                <span className="muted small block">
                   {where(key)} · {describeScopes(scopes)} · ends in …{key.hint}
                 </span>
                 <span
-                  className="muted small"
-                  style={{ display: 'block' }}
+                  className="muted small block"
                   title={key.last_used_at ? fullDate(key.last_used_at) : undefined}
                 >
                   {key.last_used_at ? `Last used ${timeAgo(key.last_used_at)}` : 'Not used yet'} ·
@@ -614,7 +613,7 @@ export function AccessKeys({
         })}
       </ul>
       {said && (
-        <p className="notice ok" role="status" style={{ marginTop: '0.75rem' }}>
+        <p className="notice ok mt-md" role="status">
           {said}
         </p>
       )}

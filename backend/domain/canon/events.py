@@ -19,7 +19,6 @@ from backend.domain.worldtime import WorldTime
 CLAIM_KIND = "claim"
 # How something is said. "denies" says it is not so.
 ClaimModality = Literal["states", "suggests", "wonders", "denies"]
-CLAIM_MODALITIES: tuple[str, ...] = ("states", "suggests", "wonders", "denies")
 # Participant roles on a claim: who says it (a character speaking, or a character
 # narrating), and who could perceive it. No speaker or narrator means the narration.
 CLAIM_SPEAKER = "speaker"

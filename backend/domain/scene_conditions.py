@@ -51,6 +51,7 @@ from backend.domain.acquisition import (
 )
 from backend.domain.canon.assertions import Belief
 from backend.domain.canon.events import Event
+from backend.domain.canon.propositions import entity_ref_id, object_value
 from backend.domain.rules import (
     BELIEF_KINDS,
     Check,
@@ -72,7 +73,6 @@ Strength = Literal["hard", "soft"]
 # met: true at that point. planned: not recorded, but an earlier scene is meant to
 # make it true. not_met: not true at that point. unclear: cannot tell (the entry is
 # gone, or the facts' times are too loose). unchecked: written in words.
-Status = Literal["met", "planned", "not_met", "unclear", "unchecked"]
 
 
 KnowingHow = Literal["knows", "seen", "heard"]
@@ -121,8 +121,8 @@ class KnowsCheck(BaseModel):
         if subject_id != self.subject_id or predicate != self.predicate:
             return False
         if self.other_id is not None:
-            return getattr(obj, "entity_id", None) == self.other_id
-        value = getattr(obj, "value", None)
+            return entity_ref_id(obj) == self.other_id
+        value = object_value(obj)
         if value is None or isinstance(value, dict):
             return False
         said = str(value).lower() if isinstance(value, bool) else str(value)
@@ -351,10 +351,10 @@ class Knowing:
 
 
 def _end(obj: object) -> str:
-    entity = getattr(obj, "entity_id", None)
+    entity = entity_ref_id(obj)
     if entity is not None:
         return f"@{entity}"
-    value = getattr(obj, "value", None)
+    value = object_value(obj)
     return "" if value is None or isinstance(value, dict) else str(value).casefold()
 
 

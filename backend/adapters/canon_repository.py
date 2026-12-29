@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Sequence
 from typing import Any
 
@@ -18,7 +19,9 @@ from backend.adapters.canon_tables import CANON_PROJECT_TABLES
 from backend.adapters.delegation_store import settings_from_row
 from backend.adapters.journal import apply_transition
 from backend.adapters.system import uuid7
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
+from backend.core.database import decode_json as _load
+from backend.core.logging import log_event
 from backend.domain.archive import ArchiveImport, ImportStatus
 from backend.domain.branching import working_branch_id
 from backend.domain.canon.assertions import Belief, Fact, FactStatus, FactVisibility
@@ -91,6 +94,7 @@ from backend.domain.validation import (
 from backend.domain.worldtime import Unknown, parse_world_time
 from backend.services.schema_compiler import compile_definition
 
+logger = logging.getLogger(__name__)
 _DEFAULT_VALIDATOR = AuthoritativeValidator()
 
 
@@ -193,10 +197,6 @@ def _time_json(value: Any, *, clear_unknown: bool = False) -> str | None:
     if clear_unknown and isinstance(value, Unknown) and not value.label:
         return None
     return json.dumps(value.model_dump(mode="json"))
-
-
-def _load(value: Any) -> Any:
-    return json.loads(value) if isinstance(value, str) else value
 
 
 def _archive_import(row: Any) -> ArchiveImport:
@@ -1219,7 +1219,7 @@ class PostgresCanonRepository:
                     "expected": envelope.expected_head,
                 },
             )
-            if result.rowcount == 0:  # type: ignore[attr-defined]
+            if affected_rows(result) == 0:
                 raise HeadConflict("branch head changed during commit")
             await session.execute(
                 text(
@@ -1351,6 +1351,540 @@ class PostgresCanonRepository:
             },
         )
 
+    async def _op_create_entity(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: CreateEntityOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await session.execute(
+            text(
+                """
+                INSERT INTO canon_entities (
+                    workspace_id, project_id, branch_id, id, type, name, slug,
+                    lifecycle, schema_version_id, created_revision, attributes,
+                    aliases, external_ids
+                )
+                VALUES (:w, :p, :b, :id, :type, :name, :slug, 'active', :schema, :rev,
+                        CAST(:attributes AS JSONB), CAST(:aliases AS JSONB),
+                        CAST(:external_ids AS JSONB))
+                """
+            ),
+            {
+                **scope,
+                "id": operation.id,
+                "type": operation.type,
+                "name": operation.name,
+                "slug": operation.slug,
+                "schema": envelope.schema_version_id,
+                "rev": revision,
+                "attributes": json.dumps(operation.attributes),
+                "aliases": json.dumps(operation.aliases),
+                "external_ids": json.dumps(operation.external_ids),
+            },
+        )
+        await self._bind_external_ids(session, scope, operation.id, operation.external_ids)
+
+    async def _op_update_entity(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: UpdateEntityOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_entities SET "
+            "name = COALESCE(:name, name), slug = COALESCE(:slug, slug), "
+            "attributes = COALESCE(CAST(:attributes AS JSONB), attributes), "
+            "aliases = COALESCE(CAST(:aliases AS JSONB), aliases), "
+            "external_ids = COALESCE(CAST(:external_ids AS JSONB), external_ids), "
+            "type = COALESCE(:type, type) "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {
+                **scope,
+                "id": operation.id,
+                "type": operation.type,
+                "name": operation.name,
+                "slug": operation.slug,
+                "attributes": json.dumps(operation.attributes)
+                if operation.attributes is not None
+                else None,
+                "aliases": json.dumps(operation.aliases) if operation.aliases is not None else None,
+                "external_ids": json.dumps(operation.external_ids)
+                if operation.external_ids is not None
+                else None,
+            },
+            operation.id,
+        )
+        if operation.external_ids is not None:
+            await session.execute(
+                text(
+                    "DELETE FROM canon_entity_external_ids WHERE workspace_id = :w "
+                    "AND project_id = :p AND branch_id = :b AND entity_id = :id"
+                ),
+                {**scope, "id": operation.id},
+            )
+            await self._bind_external_ids(session, scope, operation.id, operation.external_ids)
+
+    async def _op_retire_entity(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: RetireEntityOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_entities SET lifecycle = 'retired', retired_revision = :rev "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {**scope, "id": operation.id, "rev": revision},
+            operation.id,
+        )
+
+    async def _op_restore_entity(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: RestoreEntityOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_entities SET lifecycle = 'active', retired_revision = NULL "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id "
+            "AND lifecycle = 'retired'",
+            {**scope, "id": operation.id},
+            operation.id,
+        )
+
+    async def _op_assert_fact(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: AssertFactOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await session.execute(
+            text(
+                """
+                INSERT INTO canon_facts (
+                    workspace_id, project_id, branch_id, id, proposition, status,
+                    confidence, provenance_id, created_revision, valid_from, valid_until,
+                    starts, ends, visibility
+                )
+                VALUES (:w, :p, :b, :id, CAST(:proposition AS JSONB), 'asserted',
+                        :confidence, :prov, :rev, :valid_from, :valid_until,
+                        CAST(:starts AS JSONB), CAST(:ends AS JSONB), :visibility)
+                """
+            ),
+            {
+                **scope,
+                "id": operation.id,
+                "proposition": json.dumps(operation.proposition.model_dump(mode="json")),
+                "confidence": operation.confidence,
+                "prov": provenance_id,
+                "rev": revision,
+                "valid_from": operation.valid_from,
+                "valid_until": operation.valid_until,
+                "starts": _time_json(operation.starts, clear_unknown=True),
+                "ends": _time_json(operation.ends, clear_unknown=True),
+                "visibility": (operation.visibility or FactVisibility.ORDINARY).value,
+            },
+        )
+
+    async def _op_amend_fact(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: AmendFactOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_facts SET "
+            "starts = CASE WHEN :set_starts THEN CAST(:starts AS JSONB) ELSE starts END, "
+            "ends = CASE WHEN :set_ends THEN CAST(:ends AS JSONB) ELSE ends END, "
+            "visibility = COALESCE(:visibility, visibility) "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {
+                **scope,
+                "id": operation.id,
+                "set_starts": operation.starts is not None,
+                "starts": _time_json(operation.starts, clear_unknown=True),
+                "set_ends": operation.ends is not None,
+                "ends": _time_json(operation.ends, clear_unknown=True),
+                "visibility": operation.visibility.value if operation.visibility else None,
+            },
+            operation.id,
+        )
+
+    async def _op_close_fact(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: CloseFactOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_facts SET status = 'closed', closed_revision = :rev "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {**scope, "id": operation.id, "rev": revision},
+            operation.id,
+        )
+
+    async def _op_assert_belief(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: AssertBeliefOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await session.execute(
+            text(
+                """
+                INSERT INTO canon_beliefs (
+                    workspace_id, project_id, branch_id, id, holder_entity_id,
+                    proposition, confidence, acquisition_provenance_id, source_ref,
+                    created_revision
+                )
+                VALUES (:w, :p, :b, :id, :holder, CAST(:proposition AS JSONB),
+                        :confidence, :prov, :source_ref, :rev)
+                """
+            ),
+            {
+                **scope,
+                "id": operation.id,
+                "holder": operation.holder_entity_id,
+                "proposition": json.dumps(operation.proposition.model_dump(mode="json")),
+                "confidence": operation.confidence,
+                "prov": provenance_id,
+                "source_ref": operation.source_ref,
+                "rev": revision,
+            },
+        )
+
+    async def _op_close_belief(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: CloseBeliefOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_beliefs SET closed_revision = :rev "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {**scope, "id": operation.id, "rev": revision},
+            operation.id,
+        )
+
+    async def _op_create_event(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: CreateEventOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await session.execute(
+            text(
+                """
+                INSERT INTO canon_events (
+                    workspace_id, project_id, branch_id, id, kind, name, participants,
+                    location_ids, cause_ids, outcome_ids, world_position, provenance_id,
+                    created_revision, world_time, claim, scene_id, premises
+                )
+                VALUES (:w, :p, :b, :id, :kind, :name, CAST(:participants AS JSONB),
+                        CAST(:locations AS JSONB), CAST(:causes AS JSONB),
+                        CAST(:outcomes AS JSONB), :world_position, :prov, :rev,
+                        CAST(:world_time AS JSONB), CAST(:claim AS JSONB), :scene_id,
+                        CAST(:premises AS JSONB))
+                """
+            ),
+            {
+                **scope,
+                "id": operation.id,
+                "kind": operation.kind,
+                "name": operation.name,
+                "participants": json.dumps(
+                    [p.model_dump(mode="json") for p in operation.participants]
+                ),
+                "locations": json.dumps(operation.location_ids),
+                "causes": json.dumps(operation.cause_ids),
+                "outcomes": json.dumps(operation.outcome_ids),
+                "world_position": operation.world_position,
+                "prov": provenance_id,
+                "rev": revision,
+                "world_time": _time_json(operation.when, clear_unknown=True),
+                "claim": (
+                    json.dumps(operation.claim.model_dump(mode="json"))
+                    if operation.claim is not None
+                    else None
+                ),
+                "scene_id": operation.scene_id,
+                "premises": json.dumps(operation.premises) if operation.premises else None,
+            },
+        )
+
+    async def _op_amend_event(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: AmendEventOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_events SET name = COALESCE(:name, name), "
+            "world_position = COALESCE(:world_position, world_position), "
+            "world_time = CASE WHEN :set_time THEN CAST(:world_time AS JSONB) "
+            "ELSE world_time END, "
+            "participants = COALESCE(CAST(:participants AS JSONB), participants), "
+            "location_ids = COALESCE(CAST(:locations AS JSONB), location_ids), "
+            "cause_ids = COALESCE(CAST(:causes AS JSONB), cause_ids), "
+            "outcome_ids = COALESCE(CAST(:outcomes AS JSONB), outcome_ids), "
+            "claim = COALESCE(CAST(:claim AS JSONB), claim) "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {
+                **scope,
+                "id": operation.id,
+                "name": operation.name,
+                "world_position": operation.world_position,
+                "set_time": operation.when is not None,
+                "world_time": _time_json(operation.when, clear_unknown=True),
+                "participants": (
+                    json.dumps([p.model_dump(mode="json") for p in operation.participants])
+                    if operation.participants is not None
+                    else None
+                ),
+                "locations": (
+                    json.dumps(operation.location_ids)
+                    if operation.location_ids is not None
+                    else None
+                ),
+                "causes": (
+                    json.dumps(operation.cause_ids) if operation.cause_ids is not None else None
+                ),
+                "outcomes": (
+                    json.dumps(operation.outcome_ids) if operation.outcome_ids is not None else None
+                ),
+                "claim": (
+                    json.dumps(operation.claim.model_dump(mode="json"))
+                    if operation.claim is not None
+                    else None
+                ),
+            },
+            operation.id,
+        )
+
+    async def _op_retire_event(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: RetireEventOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE canon_events SET retired_revision = :rev "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {**scope, "id": operation.id, "rev": revision},
+            operation.id,
+        )
+
+    async def _op_create_plan_item(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: CreatePlanItemOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        created = plan_item_from_create(
+            operation,
+            workspace_id=envelope.workspace_id,
+            project_id=envelope.project_id,
+            branch_id=envelope.branch_id,
+            provenance_id=provenance_id,
+            revision=revision,
+        )
+        await session.execute(
+            text(
+                """
+                INSERT INTO plan_items (
+                    workspace_id, project_id, branch_id, id, kind, title, summary,
+                    parent_id, position, refs, sets_up, pays_off, details,
+                    provenance_id, created_revision
+                )
+                VALUES (:w, :p, :b, :id, :kind, :title, :summary, :parent, :position,
+                        CAST(:refs AS JSONB), CAST(:sets_up AS JSONB),
+                        CAST(:pays_off AS JSONB), CAST(:details AS JSONB), :prov, :rev)
+                """
+            ),
+            {**scope, **_plan_params(created), "prov": provenance_id, "rev": revision},
+        )
+
+    async def _op_update_plan_item(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: UpdatePlanItemOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        row = (
+            await session.execute(
+                text(
+                    "SELECT * FROM plan_items WHERE workspace_id = :w AND project_id = :p "
+                    "AND branch_id = :b AND id = :id FOR UPDATE"
+                ),
+                {**scope, "id": operation.id},
+            )
+        ).first()
+        if row is None:
+            raise HeadConflict(f"canonical record {operation.id!r} not found for update")
+        # One definition of an update, shared with history replay and validation.
+        params = _plan_params(apply_plan_update(_plan_item(row), operation))
+        params.pop("kind")
+        await self._update(
+            session,
+            "UPDATE plan_items SET title = :title, summary = :summary, parent_id = :parent, "
+            "position = :position, refs = CAST(:refs AS JSONB), "
+            "sets_up = CAST(:sets_up AS JSONB), pays_off = CAST(:pays_off AS JSONB), "
+            "details = CAST(:details AS JSONB) "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {**scope, **params},
+            operation.id,
+        )
+
+    async def _op_retire_plan_item(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: RetirePlanItemOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE plan_items SET retired_revision = :rev "
+            "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
+            {**scope, "id": operation.id, "rev": revision},
+            operation.id,
+        )
+
+    async def _op_link_asset(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: LinkAssetOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await session.execute(
+            text(
+                "INSERT INTO asset_links (workspace_id, project_id, branch_id, id, asset_id, "
+                "asset_version_id, role, target_record_type, target_record_id, provenance_id, "
+                "created_revision, visibility, known_by, applies_from, applies_until, "
+                "shows_version) "
+                "VALUES (:w, :p, :b, "
+                ":id, :asset_id, :asset_version_id, :role, :target_record_type, :target_id, "
+                ":prov, :rev, :visibility, CAST(:known_by AS JSONB), "
+                "CAST(:applies_from AS JSONB), CAST(:applies_until AS JSONB), :shows_version)"
+            ),
+            {
+                **scope,
+                "visibility": operation.visibility or "open",
+                "known_by": json.dumps(list(operation.known_by)),
+                "applies_from": (
+                    json.dumps(operation.applies_from)
+                    if operation.applies_from is not None
+                    else None
+                ),
+                "shows_version": bool(operation.shows_version),
+                "applies_until": (
+                    json.dumps(operation.applies_until)
+                    if operation.applies_until is not None
+                    else None
+                ),
+                "id": operation.id,
+                "asset_id": operation.asset_id,
+                "asset_version_id": operation.asset_version_id,
+                "role": operation.role,
+                "target_record_type": operation.target_record_type,
+                "target_id": operation.target_id,
+                "prov": provenance_id,
+                "rev": revision,
+            },
+        )
+
+    async def _op_retire_asset_link(
+        self,
+        session: Any,
+        envelope: Any,
+        operation: RetireAssetLinkOp,
+        provenance_id: str,
+        revision: int,
+        scope: dict[str, Any],
+    ) -> None:
+        await self._update(
+            session,
+            "UPDATE asset_links SET retired_revision = :rev "
+            "WHERE workspace_id = :w AND project_id = :p AND id = :id",
+            {**scope, "id": operation.id, "rev": revision},
+            operation.id,
+        )
+
+    _OP_HANDLERS: dict[type[Any], Any] = {
+        CreateEntityOp: _op_create_entity,
+        UpdateEntityOp: _op_update_entity,
+        RetireEntityOp: _op_retire_entity,
+        RestoreEntityOp: _op_restore_entity,
+        AssertFactOp: _op_assert_fact,
+        AmendFactOp: _op_amend_fact,
+        CloseFactOp: _op_close_fact,
+        AssertBeliefOp: _op_assert_belief,
+        CloseBeliefOp: _op_close_belief,
+        CreateEventOp: _op_create_event,
+        AmendEventOp: _op_amend_event,
+        RetireEventOp: _op_retire_event,
+        CreatePlanItemOp: _op_create_plan_item,
+        UpdatePlanItemOp: _op_update_plan_item,
+        RetirePlanItemOp: _op_retire_plan_item,
+        LinkAssetOp: _op_link_asset,
+        RetireAssetLinkOp: _op_retire_asset_link,
+    }
+
     async def _apply(
         self,
         session: Any,
@@ -1365,371 +1899,9 @@ class PostgresCanonRepository:
             "p": envelope.project_id,
             "b": envelope.branch_id,
         }
-        if isinstance(operation, CreateEntityOp):
-            await session.execute(
-                text(
-                    """
-                    INSERT INTO canon_entities (
-                        workspace_id, project_id, branch_id, id, type, name, slug,
-                        lifecycle, schema_version_id, created_revision, attributes,
-                        aliases, external_ids
-                    )
-                    VALUES (:w, :p, :b, :id, :type, :name, :slug, 'active', :schema, :rev,
-                            CAST(:attributes AS JSONB), CAST(:aliases AS JSONB),
-                            CAST(:external_ids AS JSONB))
-                    """
-                ),
-                {
-                    **scope,
-                    "id": operation.id,
-                    "type": operation.type,
-                    "name": operation.name,
-                    "slug": operation.slug,
-                    "schema": envelope.schema_version_id,
-                    "rev": revision,
-                    "attributes": json.dumps(operation.attributes),
-                    "aliases": json.dumps(operation.aliases),
-                    "external_ids": json.dumps(operation.external_ids),
-                },
-            )
-            await self._bind_external_ids(session, scope, operation.id, operation.external_ids)
-        elif isinstance(operation, UpdateEntityOp):
-            await self._update(
-                session,
-                "UPDATE canon_entities SET "
-                "name = COALESCE(:name, name), slug = COALESCE(:slug, slug), "
-                "attributes = COALESCE(CAST(:attributes AS JSONB), attributes), "
-                "aliases = COALESCE(CAST(:aliases AS JSONB), aliases), "
-                "external_ids = COALESCE(CAST(:external_ids AS JSONB), external_ids), "
-                "type = COALESCE(:type, type) "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {
-                    **scope,
-                    "id": operation.id,
-                    "type": operation.type,
-                    "name": operation.name,
-                    "slug": operation.slug,
-                    "attributes": json.dumps(operation.attributes)
-                    if operation.attributes is not None
-                    else None,
-                    "aliases": json.dumps(operation.aliases)
-                    if operation.aliases is not None
-                    else None,
-                    "external_ids": json.dumps(operation.external_ids)
-                    if operation.external_ids is not None
-                    else None,
-                },
-                operation.id,
-            )
-            if operation.external_ids is not None:
-                await session.execute(
-                    text(
-                        "DELETE FROM canon_entity_external_ids WHERE workspace_id = :w "
-                        "AND project_id = :p AND branch_id = :b AND entity_id = :id"
-                    ),
-                    {**scope, "id": operation.id},
-                )
-                await self._bind_external_ids(session, scope, operation.id, operation.external_ids)
-        elif isinstance(operation, RetireEntityOp):
-            await self._update(
-                session,
-                "UPDATE canon_entities SET lifecycle = 'retired', retired_revision = :rev "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {**scope, "id": operation.id, "rev": revision},
-                operation.id,
-            )
-        elif isinstance(operation, RestoreEntityOp):
-            await self._update(
-                session,
-                "UPDATE canon_entities SET lifecycle = 'active', retired_revision = NULL "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id "
-                "AND lifecycle = 'retired'",
-                {**scope, "id": operation.id},
-                operation.id,
-            )
-        elif isinstance(operation, AssertFactOp):
-            await session.execute(
-                text(
-                    """
-                    INSERT INTO canon_facts (
-                        workspace_id, project_id, branch_id, id, proposition, status,
-                        confidence, provenance_id, created_revision, valid_from, valid_until,
-                        starts, ends, visibility
-                    )
-                    VALUES (:w, :p, :b, :id, CAST(:proposition AS JSONB), 'asserted',
-                            :confidence, :prov, :rev, :valid_from, :valid_until,
-                            CAST(:starts AS JSONB), CAST(:ends AS JSONB), :visibility)
-                    """
-                ),
-                {
-                    **scope,
-                    "id": operation.id,
-                    "proposition": json.dumps(operation.proposition.model_dump(mode="json")),
-                    "confidence": operation.confidence,
-                    "prov": provenance_id,
-                    "rev": revision,
-                    "valid_from": operation.valid_from,
-                    "valid_until": operation.valid_until,
-                    "starts": _time_json(operation.starts, clear_unknown=True),
-                    "ends": _time_json(operation.ends, clear_unknown=True),
-                    "visibility": (operation.visibility or FactVisibility.ORDINARY).value,
-                },
-            )
-        elif isinstance(operation, AmendFactOp):
-            await self._update(
-                session,
-                "UPDATE canon_facts SET "
-                "starts = CASE WHEN :set_starts THEN CAST(:starts AS JSONB) ELSE starts END, "
-                "ends = CASE WHEN :set_ends THEN CAST(:ends AS JSONB) ELSE ends END, "
-                "visibility = COALESCE(:visibility, visibility) "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {
-                    **scope,
-                    "id": operation.id,
-                    "set_starts": operation.starts is not None,
-                    "starts": _time_json(operation.starts, clear_unknown=True),
-                    "set_ends": operation.ends is not None,
-                    "ends": _time_json(operation.ends, clear_unknown=True),
-                    "visibility": operation.visibility.value if operation.visibility else None,
-                },
-                operation.id,
-            )
-        elif isinstance(operation, CloseFactOp):
-            await self._update(
-                session,
-                "UPDATE canon_facts SET status = 'closed', closed_revision = :rev "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {**scope, "id": operation.id, "rev": revision},
-                operation.id,
-            )
-        elif isinstance(operation, AssertBeliefOp):
-            await session.execute(
-                text(
-                    """
-                    INSERT INTO canon_beliefs (
-                        workspace_id, project_id, branch_id, id, holder_entity_id,
-                        proposition, confidence, acquisition_provenance_id, source_ref,
-                        created_revision
-                    )
-                    VALUES (:w, :p, :b, :id, :holder, CAST(:proposition AS JSONB),
-                            :confidence, :prov, :source_ref, :rev)
-                    """
-                ),
-                {
-                    **scope,
-                    "id": operation.id,
-                    "holder": operation.holder_entity_id,
-                    "proposition": json.dumps(operation.proposition.model_dump(mode="json")),
-                    "confidence": operation.confidence,
-                    "prov": provenance_id,
-                    "source_ref": operation.source_ref,
-                    "rev": revision,
-                },
-            )
-        elif isinstance(operation, CloseBeliefOp):
-            await self._update(
-                session,
-                "UPDATE canon_beliefs SET closed_revision = :rev "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {**scope, "id": operation.id, "rev": revision},
-                operation.id,
-            )
-        elif isinstance(operation, CreateEventOp):
-            await session.execute(
-                text(
-                    """
-                    INSERT INTO canon_events (
-                        workspace_id, project_id, branch_id, id, kind, name, participants,
-                        location_ids, cause_ids, outcome_ids, world_position, provenance_id,
-                        created_revision, world_time, claim, scene_id, premises
-                    )
-                    VALUES (:w, :p, :b, :id, :kind, :name, CAST(:participants AS JSONB),
-                            CAST(:locations AS JSONB), CAST(:causes AS JSONB),
-                            CAST(:outcomes AS JSONB), :world_position, :prov, :rev,
-                            CAST(:world_time AS JSONB), CAST(:claim AS JSONB), :scene_id,
-                            CAST(:premises AS JSONB))
-                    """
-                ),
-                {
-                    **scope,
-                    "id": operation.id,
-                    "kind": operation.kind,
-                    "name": operation.name,
-                    "participants": json.dumps(
-                        [p.model_dump(mode="json") for p in operation.participants]
-                    ),
-                    "locations": json.dumps(operation.location_ids),
-                    "causes": json.dumps(operation.cause_ids),
-                    "outcomes": json.dumps(operation.outcome_ids),
-                    "world_position": operation.world_position,
-                    "prov": provenance_id,
-                    "rev": revision,
-                    "world_time": _time_json(operation.when, clear_unknown=True),
-                    "claim": (
-                        json.dumps(operation.claim.model_dump(mode="json"))
-                        if operation.claim is not None
-                        else None
-                    ),
-                    "scene_id": operation.scene_id,
-                    "premises": json.dumps(operation.premises) if operation.premises else None,
-                },
-            )
-        elif isinstance(operation, AmendEventOp):
-            await self._update(
-                session,
-                "UPDATE canon_events SET name = COALESCE(:name, name), "
-                "world_position = COALESCE(:world_position, world_position), "
-                "world_time = CASE WHEN :set_time THEN CAST(:world_time AS JSONB) "
-                "ELSE world_time END, "
-                "participants = COALESCE(CAST(:participants AS JSONB), participants), "
-                "location_ids = COALESCE(CAST(:locations AS JSONB), location_ids), "
-                "cause_ids = COALESCE(CAST(:causes AS JSONB), cause_ids), "
-                "outcome_ids = COALESCE(CAST(:outcomes AS JSONB), outcome_ids), "
-                "claim = COALESCE(CAST(:claim AS JSONB), claim) "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {
-                    **scope,
-                    "id": operation.id,
-                    "name": operation.name,
-                    "world_position": operation.world_position,
-                    "set_time": operation.when is not None,
-                    "world_time": _time_json(operation.when, clear_unknown=True),
-                    "participants": (
-                        json.dumps([p.model_dump(mode="json") for p in operation.participants])
-                        if operation.participants is not None
-                        else None
-                    ),
-                    "locations": (
-                        json.dumps(operation.location_ids)
-                        if operation.location_ids is not None
-                        else None
-                    ),
-                    "causes": (
-                        json.dumps(operation.cause_ids) if operation.cause_ids is not None else None
-                    ),
-                    "outcomes": (
-                        json.dumps(operation.outcome_ids)
-                        if operation.outcome_ids is not None
-                        else None
-                    ),
-                    "claim": (
-                        json.dumps(operation.claim.model_dump(mode="json"))
-                        if operation.claim is not None
-                        else None
-                    ),
-                },
-                operation.id,
-            )
-        elif isinstance(operation, RetireEventOp):
-            await self._update(
-                session,
-                "UPDATE canon_events SET retired_revision = :rev "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {**scope, "id": operation.id, "rev": revision},
-                operation.id,
-            )
-        elif isinstance(operation, CreatePlanItemOp):
-            created = plan_item_from_create(
-                operation,
-                workspace_id=envelope.workspace_id,
-                project_id=envelope.project_id,
-                branch_id=envelope.branch_id,
-                provenance_id=provenance_id,
-                revision=revision,
-            )
-            await session.execute(
-                text(
-                    """
-                    INSERT INTO plan_items (
-                        workspace_id, project_id, branch_id, id, kind, title, summary,
-                        parent_id, position, refs, sets_up, pays_off, details,
-                        provenance_id, created_revision
-                    )
-                    VALUES (:w, :p, :b, :id, :kind, :title, :summary, :parent, :position,
-                            CAST(:refs AS JSONB), CAST(:sets_up AS JSONB),
-                            CAST(:pays_off AS JSONB), CAST(:details AS JSONB), :prov, :rev)
-                    """
-                ),
-                {**scope, **_plan_params(created), "prov": provenance_id, "rev": revision},
-            )
-        elif isinstance(operation, UpdatePlanItemOp):
-            row = (
-                await session.execute(
-                    text(
-                        "SELECT * FROM plan_items WHERE workspace_id = :w AND project_id = :p "
-                        "AND branch_id = :b AND id = :id FOR UPDATE"
-                    ),
-                    {**scope, "id": operation.id},
-                )
-            ).first()
-            if row is None:
-                raise HeadConflict(f"canonical record {operation.id!r} not found for update")
-            # One definition of an update, shared with history replay and validation.
-            params = _plan_params(apply_plan_update(_plan_item(row), operation))
-            params.pop("kind")
-            await self._update(
-                session,
-                "UPDATE plan_items SET title = :title, summary = :summary, parent_id = :parent, "
-                "position = :position, refs = CAST(:refs AS JSONB), "
-                "sets_up = CAST(:sets_up AS JSONB), pays_off = CAST(:pays_off AS JSONB), "
-                "details = CAST(:details AS JSONB) "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {**scope, **params},
-                operation.id,
-            )
-        elif isinstance(operation, RetirePlanItemOp):
-            await self._update(
-                session,
-                "UPDATE plan_items SET retired_revision = :rev "
-                "WHERE workspace_id = :w AND project_id = :p AND branch_id = :b AND id = :id",
-                {**scope, "id": operation.id, "rev": revision},
-                operation.id,
-            )
-        elif isinstance(operation, LinkAssetOp):
-            await session.execute(
-                text(
-                    "INSERT INTO asset_links (workspace_id, project_id, branch_id, id, asset_id, "
-                    "asset_version_id, role, target_record_type, target_record_id, provenance_id, "
-                    "created_revision, visibility, known_by, applies_from, applies_until, "
-                    "shows_version) "
-                    "VALUES (:w, :p, :b, "
-                    ":id, :asset_id, :asset_version_id, :role, :target_record_type, :target_id, "
-                    ":prov, :rev, :visibility, CAST(:known_by AS JSONB), "
-                    "CAST(:applies_from AS JSONB), CAST(:applies_until AS JSONB), :shows_version)"
-                ),
-                {
-                    **scope,
-                    "visibility": operation.visibility or "open",
-                    "known_by": json.dumps(list(operation.known_by)),
-                    "applies_from": (
-                        json.dumps(operation.applies_from)
-                        if operation.applies_from is not None
-                        else None
-                    ),
-                    "shows_version": bool(operation.shows_version),
-                    "applies_until": (
-                        json.dumps(operation.applies_until)
-                        if operation.applies_until is not None
-                        else None
-                    ),
-                    "id": operation.id,
-                    "asset_id": operation.asset_id,
-                    "asset_version_id": operation.asset_version_id,
-                    "role": operation.role,
-                    "target_record_type": operation.target_record_type,
-                    "target_id": operation.target_id,
-                    "prov": provenance_id,
-                    "rev": revision,
-                },
-            )
-        elif isinstance(operation, RetireAssetLinkOp):
-            await self._update(
-                session,
-                "UPDATE asset_links SET retired_revision = :rev "
-                "WHERE workspace_id = :w AND project_id = :p AND id = :id",
-                {**scope, "id": operation.id, "rev": revision},
-                operation.id,
-            )
+        handler = self._OP_HANDLERS.get(type(operation))
+        if handler is not None:
+            await handler(self, session, envelope, operation, provenance_id, revision, scope)
         await self._record_version(session, envelope, operation, revision, ordinal)
 
     async def _bind_external_ids(
@@ -1749,7 +1921,7 @@ class PostgresCanonRepository:
         self, session: Any, statement: str, params: dict[str, Any], record_id: str
     ) -> None:
         result = await session.execute(text(statement), params)
-        if result.rowcount == 0:  # type: ignore[attr-defined]
+        if affected_rows(result) == 0:
             raise HeadConflict(f"canonical record {record_id!r} not found for update")
 
     # ------------------------------------------------------- import ledger
@@ -1912,7 +2084,7 @@ class PostgresCanonRepository:
         async with session_scope(self._session_factory) as session:
             for table in CANON_PROJECT_TABLES:
                 result = await session.execute(text(f"DELETE FROM {table} WHERE {clause}"), params)
-                removed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+                removed += affected_rows(result)
         return removed
 
     async def purge_project(self, *, workspace_id: str, project_id: str) -> int:
@@ -1948,7 +2120,7 @@ class PostgresCanonRepository:
                 result = await session.execute(
                     text(f"DELETE FROM {table} WHERE workspace_id = :w AND project_id = :p"), scope
                 )
-                removed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+                removed += affected_rows(result)
             for table, key, column in (
                 ("media_lifecycle_events", "asset_versions", "asset_version_id"),
                 ("media_lifecycle_events", "assets", "asset_id"),
@@ -1966,7 +2138,7 @@ class PostgresCanonRepository:
                     ),
                     {**scope, "ids": ids},
                 )
-                removed += int(result.rowcount or 0)  # type: ignore[attr-defined]
+                removed += affected_rows(result)
         return removed
 
     # ------------------------------------------------------------------ what-ifs
@@ -2842,7 +3014,7 @@ class PostgresCanonRepository:
                 ),
                 {"w": workspace_id, "p": project_id, "b": branch_id, "n": name},
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def get_link(
         self, *, workspace_id: str, project_id: str, link_id: str
@@ -2908,5 +3080,11 @@ class PostgresCanonRepository:
             async with session_scope(self._session_factory) as session:
                 await session.execute(text("SELECT 1 FROM canon_entities LIMIT 1"))
             return True
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - health probe reports readiness as bool
+            log_event(
+                logger,
+                "canon_repository.health_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False

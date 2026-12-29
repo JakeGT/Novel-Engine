@@ -6,7 +6,7 @@ process-global singletons. Adapters in ``backend.adapters`` implement them.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -689,6 +689,8 @@ class IdentityProviderPort(Protocol):
         id_token_hint: str | None = None,
         state: str | None = None,
     ) -> str: ...
+
+    async def aclose(self) -> None: ...
 
 
 @runtime_checkable
@@ -1428,6 +1430,22 @@ class CanonRepositoryPort(Protocol):
         target_record_id: str | None = None,
     ) -> list[AssetLink]: ...
 
+    async def fork_branch(
+        self,
+        *,
+        workspace_id: str,
+        project_id: str,
+        parent_branch_id: str,
+        branch_id: str,
+        name: str,
+        description: str | None,
+        actor_user_id: str | None,
+    ) -> int: ...
+
+    async def set_branch_status(
+        self, *, workspace_id: str, project_id: str, branch_id: str, status: str
+    ) -> None: ...
+
     async def health(self) -> bool: ...
 
 
@@ -1765,8 +1783,6 @@ class ImageGenerationPort(Protocol):
 
     async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
 
-    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
-
     async def cancel(self, endpoint: Any, job_id: str) -> bool: ...
 
 
@@ -1777,7 +1793,5 @@ class LoraTrainingPort(Protocol):
     async def submit_train(self, endpoint: Any, request: dict[str, Any]) -> dict[str, Any]: ...
 
     async def job_status(self, endpoint: Any, job_id: str) -> Any: ...
-
-    def stream_events(self, endpoint: Any, job_id: str) -> AsyncIterator[dict[str, Any]]: ...
 
     async def cancel(self, endpoint: Any, job_id: str) -> bool: ...

@@ -39,13 +39,6 @@ from backend.domain.dismissals import DismissReason, FindingDismissal, anchor
 RunKind = Literal["checks", "assistant", "audit"]
 RunScope = Literal["scene", "part", "story"]
 FindingStatus = Literal["open", "accepted", "dismissed", "superseded", "fixed"]
-FINDING_STATUSES: tuple[FindingStatus, ...] = (
-    "open",
-    "accepted",
-    "dismissed",
-    "superseded",
-    "fixed",
-)
 # What fixed a finding: its words changed, or the story did.
 FixedBy = Literal["words", "story"]
 
@@ -311,7 +304,6 @@ class ScenePart:
 
 
 __all__ = [
-    "FINDING_STATUSES",
     "MAX_CHANGES",
     "MAX_HISTORY",
     "MODEL_FREE",

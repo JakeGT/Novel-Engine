@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.access_keys import (
     AccessKey,
     AccessKeyUse,
@@ -136,7 +136,7 @@ class PostgresAccessKeyStore:
                 ),
                 {"id": key_id, "reason": reason, "at": at},
             )
-            return bool(result.rowcount)  # type: ignore[attr-defined]
+            return bool(affected_rows(result))
 
     async def revoke_for_member(
         self, *, workspace_id: str, user_id: str, reason: str, at: datetime
@@ -210,7 +210,7 @@ class PostgresAccessKeyStore:
             result = await db.execute(
                 text("DELETE FROM access_keys WHERE workspace_id = :ws"), {"ws": workspace_id}
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def delete_project(self, workspace_id: str, project_id: str) -> int:
         async with session_scope(self._session_factory) as db:
@@ -218,4 +218,4 @@ class PostgresAccessKeyStore:
                 text("DELETE FROM access_keys WHERE workspace_id = :ws AND project_id = :p"),
                 {"ws": workspace_id, "p": project_id},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)

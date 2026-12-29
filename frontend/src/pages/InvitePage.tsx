@@ -40,7 +40,7 @@ export function InvitePage() {
 
   return (
     <div className="center-page">
-      <main className="stack" style={{ maxWidth: '30rem', justifyItems: 'start' }}>
+      <main className="stack narrow-main">
         <span className="brand">
           <Logo />
           <span className="wordmark">Novel Engine</span>

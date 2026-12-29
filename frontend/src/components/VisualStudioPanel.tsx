@@ -2,23 +2,34 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import type { components } from '../api/schema'
+import { pollWhile } from '../lib/polling'
+import { THEME_LABELS, THEME_OPTIONS, type ThemeId } from '../lib/visuals'
+import { plural, words } from '../lib/words'
 import { scopedKey, useInvalidateProject, useProject } from '../project'
 import { ScopedImage } from './ScopedImage'
 import { Badge, Button, ErrorNotice, Field, Loading } from './ui'
 
-type ThemeId = components['schemas']['ThemeId']
 type VisualTask = components['schemas']['VisualTask']
 type VisualDraft = components['schemas']['VisualDraftModel']
 type VisualCheckFinding = components['schemas']['VisualCheckFindingModel']
 
 const DEFAULT_INPAINT_REGION: [number, number, number, number] = [0.25, 0.25, 0.5, 0.5]
 
-const THEME_OPTIONS: { value: ThemeId; label: string }[] = [
-  { value: 'anime-manga', label: 'Anime / Manga' },
-  { value: 'western-animation', label: 'Western Animation' },
-  { value: 'realism', label: 'Realism' },
-  { value: 'painterly', label: 'Painterly' },
-]
+const DRAFT_STATUS_LABELS: Record<string, string> = {
+  queued: 'Queued',
+  running: 'Generating',
+  ready: 'Ready',
+  kept: 'Kept',
+  discarded: 'Discarded',
+  failed: 'Failed',
+}
+
+const TASK_LABELS: Record<string, string> = {
+  portrait: 'Portrait',
+  scene_compose: 'Scene illustration',
+  turnaround: 'Turnaround',
+  inpaint: 'Region edit',
+}
 
 function firstFindingRegion(findings: VisualCheckFinding[] | undefined): [number, number, number, number] {
   for (const finding of findings ?? []) {
@@ -57,9 +68,9 @@ export function VisualStudioPanel({
     queryKey: draftsKey,
     queryFn: () => api.listVisualDrafts(scope, targetKind, targetId),
     refetchInterval: (query) =>
-      (query.state.data?.items ?? []).some((d) => d.status === 'queued' || d.status === 'running')
-        ? 2500
-        : false,
+      pollWhile(query, 2500, (data) =>
+        (data?.items ?? []).some((d) => d.status === 'queued' || d.status === 'running'),
+      ),
   })
   const saveStyle = useMutation({
     mutationFn: (themeId: ThemeId) =>
@@ -197,14 +208,17 @@ export function VisualStudioPanel({
         <div className="notice plain small">
           <strong>Prompt:</strong> {preview.data.prompt}
           {preview.data.secrets_excluded > 0 && (
-            <span className="muted"> · {preview.data.secrets_excluded} secret fact(s) kept out.</span>
+            <span className="muted"> · {plural(preview.data.secrets_excluded, 'secret fact')} kept out.</span>
           )}
           {preview.data.loras_used.length > 0 && (
-            <span className="muted"> · {preview.data.loras_used.length} LoRA(s) selected.</span>
+            <span className="muted"> · {plural(preview.data.loras_used.length, 'LoRA')} selected.</span>
           )}
           {preview.data.composition_slots.length > 0 && (
             <div className="muted">
-              Slots: {preview.data.composition_slots.map((s) => `${String(s.slot)} (${String(s.conditioning_mode)})`).join(', ')}
+              Slots:{' '}
+              {preview.data.composition_slots
+                .map((s) => `${words(String(s.slot))} (${words(String(s.conditioning_mode))})`)
+                .join(', ')}
             </div>
           )}
         </div>
@@ -212,18 +226,22 @@ export function VisualStudioPanel({
       {items.length > 0 && (
         <ul className="rows" aria-label="Generated picture drafts">
           {items.map((draft) => (
-            <li key={draft.id} className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <li key={draft.id} className="row row-start">
               {(draft.status === 'ready' || draft.status === 'kept') && (
                 <ScopedImage
                   cacheKey={`visual-draft:${scope.workspaceId ?? ''}:${scope.projectId}:${scope.branchId ?? ''}:${draft.id}:${draft.status}`}
                   load={() => api.visualDraftImageUrl(scope, draft.id)}
-                  alt={`${draft.task} draft`}
-                  style={{ maxWidth: '160px', borderRadius: '6px' }}
+                  alt={`${TASK_LABELS[draft.task] ?? words(draft.task)} draft`}
+                  className="thumb-preview"
                 />
               )}
               <span className="grow stack tight">
                 <span>
-                  <Badge>{draft.status}</Badge> <span className="small muted">{draft.theme_id} · {draft.task}</span>
+                  <Badge>{DRAFT_STATUS_LABELS[draft.status] ?? words(draft.status)}</Badge>{' '}
+                  <span className="small muted">
+                    {THEME_LABELS[draft.theme_id] ?? words(draft.theme_id)} ·{' '}
+                    {TASK_LABELS[draft.task] ?? words(draft.task)}
+                  </span>
                 </span>
                 <span className="small">{draft.prompt_text}</span>
                 {checkResults[draft.id]?.notes.map((line, i) => (
@@ -275,7 +293,7 @@ export function VisualStudioDrawer({
   }
   return (
     <section className="card stack tight" aria-label="Picture drafts">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="row spread row-center">
         <strong>Generate picture</strong>
         <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => setOpen(false)}>
           Close
@@ -336,7 +354,7 @@ export function WorkspaceGpuCard({ workspaceId }: { workspaceId: string }) {
   }
   return (
     <section className="card stack tight" aria-label="Workspace picture server">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="row spread row-center">
         <h2>Picture server (GPU)</h2>
         <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => setOpen(false)}>
           Close
@@ -391,7 +409,8 @@ export function WorkspaceGpuCard({ workspaceId }: { workspaceId: string }) {
           />
           <span>Allow custom workflows on this server</span>
         </label>
-        <ErrorNotice error={query.error ?? save.error} prefix="Could not save server" />
+        <ErrorNotice error={query.error} prefix="Could not load server settings" />
+        <ErrorNotice error={save.error} prefix="Could not save server" />
         {saved && <p className="notice ok small" role="status">Saved.</p>}
         <div className="actions">
           <Button size="sm" variant="primary" type="submit" disabled={save.isPending}>
@@ -457,7 +476,7 @@ export function SiteGpuCard() {
   }
   return (
     <section className="card stack tight" aria-label="Site picture server">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="actions row-between">
         <h2>Shared picture server (GPU)</h2>
         <Button size="sm" variant="ghost" aria-expanded={true} onClick={() => setOpen(false)}>
           Close
@@ -531,7 +550,8 @@ export function SiteGpuCard() {
           />
           <span>Enable shared picture server</span>
         </label>
-        <ErrorNotice error={query.error ?? save.error} prefix="Could not save site server" />
+        <ErrorNotice error={query.error} prefix="Could not load site server settings" />
+        <ErrorNotice error={save.error} prefix="Could not save site server" />
         {saved && <p className="notice ok small" role="status">Saved.</p>}
         <div className="actions">
           <Button size="sm" variant="primary" type="submit" disabled={save.isPending}>

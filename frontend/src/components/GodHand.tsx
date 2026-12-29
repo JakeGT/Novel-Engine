@@ -9,7 +9,7 @@ import { AssistantProblem } from './AssistFlow'
 import { SetupSuggestions } from './Conversations'
 import { RestoreDialog } from './RestoreDialog'
 import { KeptThread } from './KeptThread'
-import { Button, Dialog, Field } from './ui'
+import { Button, Dialog, ErrorNotice, Field } from './ui'
 
 // Where the things an author may ask for, that are not story changes, are done.
 const PLACES: Record<string, { path: string; label: string }> = {
@@ -222,7 +222,7 @@ export function GodHand({
             </p>
             <ul>
               {questions.map((question, index) => (
-                <li key={index}>• {question}</li>
+                <li key={`${index}-${question}`}>• {question}</li>
               ))}
             </ul>
             <p className="hint">
@@ -278,6 +278,7 @@ export function GodHand({
         )}
 
         {/* What the story bible cannot record yet: an owner adds it here and asks again. */}
+        <ErrorNotice error={suggestions.error} prefix="Could not load setup suggestions" />
         {suggestions.data && suggestions.data.suggestions.length > 0 && (
           <SetupSuggestions session={suggestions.data} onLeave={onClose} />
         )}

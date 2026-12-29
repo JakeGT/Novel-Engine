@@ -189,6 +189,11 @@ export function CommandPalette({ scope, canWrite, onClose, onNewEntry, onGodHand
           </li>
         )}
         {entryCommands.map((command, position) => option(command, position))}
+        {term.length >= 2 && search.isError && (
+          <li className="palette-label muted" role="presentation">
+            Could not search all entries right now; showing loaded entries.
+          </li>
+        )}
         {term.length >= 2 && search.isSuccess && entryCommands.length === 0 && (
           <li className="palette-label muted" role="presentation">
             No entry matches “{term}”.

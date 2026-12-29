@@ -6,7 +6,6 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -111,12 +110,6 @@ class McpSessionStore:
             if session is not None:
                 session.closed = True
         return len(to_drop)
-
-    def revoke_keys(self, key_ids: Iterable[str]) -> int:
-        removed = 0
-        for kid in key_ids:
-            removed += self.revoke_key(kid)
-        return removed
 
     def push_event(self, session_id: str, payload: dict[str, Any]) -> None:
         session = self._sessions.get(session_id)

@@ -10,6 +10,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from pydantic import BaseModel
+
 from backend.adapters.connector_transport import (
     PLACEHOLDER_BASE_URL,
     DeviceTransport,
@@ -118,11 +120,11 @@ def usage_from(usage: Any) -> AIUsage:
 
 
 def prompted_messages(
-    messages: list[dict[str, str]], response_format: type
+    messages: list[dict[str, str]], response_format: type[BaseModel]
 ) -> list[dict[str, str]]:
     """The ``reply-as-json`` prompt: the messages with the required shape asked for in words,
     for a model that cannot be held to a shape by the provider."""
-    schema = json.dumps(response_format.model_json_schema())  # type: ignore[attr-defined]
+    schema = json.dumps(response_format.model_json_schema())
     instruction = (
         "\n\nReply with one JSON object and nothing else: no explanation and no code "
         f"fence. It must be valid against this JSON Schema:\n{schema}"
@@ -421,23 +423,29 @@ class OpenAIGateway:
         """Optional hosted hard-red-line safety boundary (ADR-029)."""
         self._safety = safety
 
+    @staticmethod
+    def _extract_message_texts(messages: Sequence[dict[str, Any]]) -> list[str]:
+        parts: list[str] = []
+        for message in messages:
+            content = message.get("content")
+            if isinstance(content, str) and content.strip():
+                parts.append(content)
+                continue
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                text_val = block.get("text") if isinstance(block, dict) else None
+                if isinstance(text_val, str) and text_val.strip():
+                    parts.append(text_val)
+        return parts
+
     async def _check_safety(
         self, messages: Sequence[dict[str, Any]], images: Sequence[ImageInput] = ()
     ) -> None:
         if self._safety is None or not getattr(self._safety, "enabled", False):
             return
         workspace_id, project_id = request_safety_scope()
-        parts: list[str] = []
-        for message in messages:
-            content = message.get("content")
-            if isinstance(content, str) and content.strip():
-                parts.append(content)
-            elif isinstance(content, list):
-                for block in content:
-                    if isinstance(block, dict):
-                        text_val = block.get("text")
-                        if isinstance(text_val, str) and text_val.strip():
-                            parts.append(text_val)
+        parts = self._extract_message_texts(messages)
         if parts:
             await self._safety.check_text(
                 "\n\n".join(parts),
@@ -837,7 +845,7 @@ class OpenAIGateway:
         client: Any,
         model: str,
         messages: list[dict[str, str]],
-        response_format: type,
+        response_format: type[BaseModel],
         images: Sequence[ImageInput] = (),
         *,
         reasoning_effort: str | None = None,
@@ -867,7 +875,7 @@ class OpenAIGateway:
         if start < 0 or end <= start:
             raise AIInvalidOutputError("provider did not return a JSON object")
         try:
-            parsed = response_format.model_validate_json(text[start : end + 1])  # type: ignore[attr-defined]
+            parsed = response_format.model_validate_json(text[start : end + 1])
         except ValueError as error:
             # The text is the model's writing about the author's story: not logged, not surfaced.
             raise AIInvalidOutputError("provider returned JSON of the wrong shape") from error

@@ -49,7 +49,7 @@ class ResearchService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_workspace(scope, workspace_id, permission)
+        await self._tenancy.require_permission(scope, workspace_id, permission)
 
     async def _auth_project(
         self, scope: AccessScope, workspace_id: str, project_id: str, permission: Permission
@@ -62,7 +62,7 @@ class ResearchService:
         self, scope: AccessScope, workspace_id: str
     ) -> WorkspaceResearchSettings:
         await self._auth_workspace(scope, workspace_id, Permission.PROJECT_READ)
-        return await self._store.get_workspace_settings(workspace_id)  # type: ignore[no-any-return]
+        return await self._store.get_workspace_settings(workspace_id)
 
     async def update_workspace_settings(
         self,
@@ -74,7 +74,7 @@ class ResearchService:
         api_key: str | None = None,
     ) -> WorkspaceResearchSettings:
         await self._auth_workspace(scope, workspace_id, Permission.PROJECT_ADMIN)
-        return await self._store.set_workspace_settings(  # type: ignore[no-any-return]
+        return await self._store.set_workspace_settings(
             workspace_id,
             provider=provider,
             allow_native_search=allow_native_search,
@@ -120,7 +120,7 @@ class ResearchService:
         api_key = await self._store.get_api_key(workspace_id, ws.provider.value)
         if not api_key:
             raise CapabilityUnavailableError("Add a search key in Assistant settings first.")
-        return await self._adapter.search(  # type: ignore[no-any-return]
+        return await self._adapter.search(
             provider=ws.provider.value, query=clean_query, api_key=api_key, limit=limit
         )
 
@@ -134,7 +134,7 @@ class ResearchService:
         await self._auth_project(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
         if not await self._store.is_project_enabled(workspace_id, project_id):
             raise CapabilityUnavailableError("Web research is turned off for this story.")
-        return await self._adapter.fetch_page(url)  # type: ignore[no-any-return]
+        return await self._adapter.fetch_page(url)
 
     async def save_note(
         self,
@@ -175,7 +175,7 @@ class ResearchService:
         self, scope: AccessScope, workspace_id: str, project_id: str, *, limit: int = 50
     ) -> list[ResearchNote]:
         await self._auth_project(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.list_notes(workspace_id, project_id, limit=limit)  # type: ignore[no-any-return]
+        return await self._store.list_notes(workspace_id, project_id, limit=limit)
 
     async def delete_note(
         self, scope: AccessScope, workspace_id: str, project_id: str, note_id: str

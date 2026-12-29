@@ -4,13 +4,12 @@ stored here and archived, never logged."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.context_parts import DEFAULT_CHOICE, ContextChoice
 from backend.domain.media_observations import MediaObservation, Region
 
@@ -161,7 +160,7 @@ class PostgresObservationStore:
                 ),
                 {"w": workspace_id, "p": project_id, "a": asset_id},
             )
-        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+        return affected_rows(result)
 
     async def all(self, *, workspace_id: str, project_id: str) -> list[MediaObservation]:
         async with session_scope(self._session_factory) as db:
@@ -213,10 +212,6 @@ class PostgresObservationStore:
                 {"w": workspace_id, "p": project_id, "id": asset_id, "choice": choice.value},
             )
         return bool(getattr(result, "rowcount", 0))
-
-
-def dumps(value: Any) -> str:
-    return json.dumps(value)
 
 
 __all__ = ["PostgresObservationStore"]

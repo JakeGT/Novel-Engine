@@ -27,7 +27,7 @@ router = APIRouter(prefix="/access-keys", tags=["access-keys"])
 
 
 def get_access_keys(container: Container = Depends(get_container)) -> AccessKeyService:
-    return container.access_key_service  # type: ignore[no-any-return]
+    return container.access_key_service
 
 
 class AccessKeyModel(BaseModel):

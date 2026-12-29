@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ from backend.api.auth import (
 )
 from backend.api.dependencies import get_container, get_credential_service, get_usage_service
 from backend.container import Container
+from backend.core.logging import log_event
 from backend.domain.ai_routing import (
     MAX_BASE_URL_LENGTH,
     MAX_ENDPOINT_LABEL_LENGTH,
@@ -112,6 +114,9 @@ class SearchWhereModel(BaseModel):
     in_use: bool
 
 
+logger = logging.getLogger(__name__)
+
+
 def _search_where(container: Container) -> SearchWhereModel:
     embedder: Any = getattr(container, "multimodal_embedder", None)
     if embedder is None or not embedder.available():
@@ -119,7 +124,13 @@ def _search_where(container: Container) -> SearchWhereModel:
     searchable = getattr(container.vectors, "searchable", None)
     try:
         in_use = bool(searchable()) if searchable is not None else False
-    except Exception:  # noqa: BLE001 - a store that cannot be read is "not in use", said plainly
+    except Exception as error:  # noqa: BLE001 - a store that cannot be read is "not in use", said plainly
+        log_event(
+            logger,
+            "ai_settings.search_status_failed",
+            level=logging.WARNING,
+            error_type=type(error).__name__,
+        )
         in_use = False
     where = getattr(embedder, "where_words_go", None)
     if where is None:

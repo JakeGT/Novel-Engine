@@ -11,7 +11,6 @@ def summarize_context(nodes: list[dict[str, Any]]) -> str:
 
     summary_lines = ["--- EXTERNAL KNOWLEDGE CONTEXT ---"]
 
-    # Sort nodes by relevance score descending to ensure most important context is at the top
     sorted_nodes = sorted(nodes, key=lambda x: x.get("relevance_score", 0), reverse=True)
 
     for node in sorted_nodes:
@@ -20,15 +19,12 @@ def summarize_context(nodes: list[dict[str, Any]]) -> str:
         props = node.get("properties", {})
         score = node.get("relevance_score", 0)
 
-        # Format the basic header for the node
         name = props.get("name") or n_id
-        line = f"[{n_type}] {name} (Relevance: {score})"
-        summary_lines.append(line)
+        summary_lines.append(f"[{n_type}] {name} (Relevance: {score})")
 
-        # Format the properties
         for key, value in props.items():
             if key == "name":
-                continue  # Already in header
+                continue
             summary_lines.append(f"  - {key}: {value}")
 
     summary_lines.append("----------------------------------")

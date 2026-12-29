@@ -14,6 +14,12 @@ import {
 } from '../api/client'
 import { scopedKey, useProject } from '../project'
 
+export const SUMMARY_ORIGIN: Record<string, string> = {
+  author: 'Written by you',
+  model: 'Suggested by the assistant and kept by you',
+  model_corrected: 'Suggested by the assistant and corrected by you',
+}
+
 export interface Span {
   start: number
   end: number

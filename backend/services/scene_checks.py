@@ -502,7 +502,7 @@ def part_messages(
 # all of it (``PART_PASSES``). The plan check reads the whole scene to tell what it leaves
 # out, and the pictures check sends its pictures, so both are always sent whole.
 #
-# Of the optional passes (batch 10, ADR-030), the physical and world-rule passes read the
+# Of the optional passes (ADR-030), the physical and world-rule passes read the
 # story bible at large like continuity, so they are grouped by what each passage names;
 # why characters act and repetition read the same part of the story for every passage, so
 # they go in parts.

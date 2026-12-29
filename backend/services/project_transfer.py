@@ -13,12 +13,12 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 from datetime import datetime
 from typing import Any
 
 from backend.graph.schema import Edge, Node
 from backend.ports import GraphRepository, ObjectStorePort
+from backend.services.canon_archive import _checksum as _archive_checksum
 
 ARCHIVE_VERSION = "2"
 SCHEMA_VERSION = "1"
@@ -29,9 +29,7 @@ class TransferError(RuntimeError):
 
 
 def _checksum(payload: dict[str, Any]) -> str:
-    body = {key: value for key, value in payload.items() if key != "checksum"}
-    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return _archive_checksum(payload)
 
 
 def _dedupe_edges(edges: list[Edge]) -> list[Edge]:

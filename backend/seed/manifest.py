@@ -118,12 +118,3 @@ class SeedManifest:
 
     def nodes_of_type(self, node_type: str) -> list[SeedNode]:
         return [node for node in self.nodes if node.type == node_type]
-
-    def neighbors_of(self, node_id: str) -> set[str]:
-        neighbors: set[str] = set()
-        for edge in self.edges:
-            if edge.source == node_id:
-                neighbors.add(edge.target)
-            elif edge.target == node_id:
-                neighbors.add(edge.source)
-        return neighbors

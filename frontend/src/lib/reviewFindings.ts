@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Items, type MutationValidation, type ReviewDismissAsk, type ReviewFinding } from '../api/client'
 import { scopedKey, useProject } from '../project'
 
-type Issue = MutationValidation['issues'][number]
+export type Issue = MutationValidation['issues'][number]
 
 const issueKey = (ordinal: number, code: string, message: string) => `${ordinal}␟${code}␟${message}`
 

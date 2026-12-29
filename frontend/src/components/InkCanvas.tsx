@@ -123,7 +123,8 @@ export function InkCanvas({ className }: { className?: string }) {
     gl.enableVertexAttribArray(position)
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0)
 
-    const uniform = (name: string) => gl!.getUniformLocation(program, name)
+    const context = gl
+    const uniform = (name: string) => context.getUniformLocation(program, name)
     const u = {
       res: uniform('u_res'),
       time: uniform('u_time'),
@@ -138,7 +139,6 @@ export function InkCanvas({ className }: { className?: string }) {
     const still =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const context = gl
     const mouse = { x: 0.7, y: 0.5, tx: 0.7, ty: 0.5 }
     let frame = 0
     let visible = true

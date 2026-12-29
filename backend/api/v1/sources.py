@@ -19,6 +19,7 @@ from backend.domain.sources import (
     AliasBinding,
     SourceKind,
     SourceText,
+    SourceVersion,
     Verdict,
 )
 from backend.services.source_service import (
@@ -263,12 +264,12 @@ def _decision(binding: AliasBinding, memory: NameMemory | None = None) -> NameDe
 
 
 def _detail(reading: SourceReading, scenes: dict[str, str] | None = None) -> TextDetailModel:
-    def version(item: object) -> VersionModel:
+    def version(item: SourceVersion) -> VersionModel:
         return VersionModel(
-            id=item.id,  # type: ignore[attr-defined]
-            number=item.number,  # type: ignore[attr-defined]
-            created_at=item.created_at,  # type: ignore[attr-defined]
-            length=len(item.content),  # type: ignore[attr-defined]
+            id=item.id,
+            number=item.number,
+            created_at=item.created_at,
+            length=len(item.content),
         )
 
     return TextDetailModel(

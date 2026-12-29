@@ -327,7 +327,7 @@ class ConnectorService:
         if decided is None:
             raise NotFoundError("That code ran out. Start the connector again for a new one.")
         log_event(logger, "connector.code_decided", approved=approve)
-        return decided  # type: ignore[no-any-return]
+        return decided
 
     async def exchange(self, device_code: str) -> Exchange:
         """A connector polls with its device code (RFC 8628 section 3.4)."""
@@ -644,7 +644,7 @@ class ConnectorService:
             raise NotFoundError("That computer was not found, or is already disconnected.")
         self._known.pop(device_id, None)
         await self._audit(scope, workspace_id, "connector.device_disconnected", device_id, {})
-        return device  # type: ignore[no-any-return]
+        return device
 
     async def choose(
         self, scope: AccessScope, workspace_id: str, device_id: str, *, model: str
@@ -675,7 +675,7 @@ class ConnectorService:
             scope, workspace_id, "connector.device_chosen", device_id, {"model": model}
         )
         chosen = await self._store.device(device_id)
-        return chosen if chosen is not None else device  # type: ignore[no-any-return]
+        return chosen if chosen is not None else device
 
     async def stop_using(self, scope: AccessScope, workspace_id: str) -> None:
         """Stop using a computer: the assistant goes back to a key, or the server's model."""

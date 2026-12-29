@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from backend.domain.world_research import (
     MAX_DOSSIER_CITATIONS,
@@ -13,7 +13,6 @@ from backend.domain.world_research import (
     MAX_DOSSIER_EVENTS,
     MAX_DOSSIER_FACTIONS,
     MAX_DOSSIER_PLACES,
-    SPEED_KMH,
     DossierCitation,
     DossierCultureNote,
     DossierDistance,
@@ -35,15 +34,34 @@ from backend.domain.world_research import (
 )
 
 
+class _GeoRecord(Protocol):
+    name: str
+    kind: str
+    lat: float
+    lon: float
+    osm_id: str | None
+    wikidata_id: str | None
+    url: str
+
+
+class _LandmarkRecord(_GeoRecord, Protocol):
+    description: str
+
+
 def _cap(text: str, limit: int) -> str:
     return text.strip()[:limit]
 
 
+_TRAVEL_MODES: dict[str, TravelMode] = {
+    "walking": "walking",
+    "coach": "coach",
+    "rail": "rail",
+    "car": "car",
+}
+
+
 def _normalize_travel_mode(raw: str) -> TravelMode:
-    cleaned = raw.strip().lower()
-    if cleaned in SPEED_KMH:
-        return cleaned  # type: ignore[return-value]
-    return "walking"
+    return _TRAVEL_MODES.get(raw.strip().lower(), "walking")
 
 
 def collect_real_names(dossier: WorldResearchDossier) -> list[str]:
@@ -154,9 +172,9 @@ def _filter_source_urls(
 def assemble_dossier_content(
     *,
     dossier: WorldResearchDossier,
-    primary_geo: Any,
+    primary_geo: _GeoRecord | None,
     wiki: Any,
-    landmarks: list[Any],
+    landmarks: Sequence[_LandmarkRecord],
     synthesized: SynthesizedWorldDossier,
     citations: list[DossierCitation],
     notices: list[str],
@@ -169,7 +187,7 @@ def assemble_dossier_content(
     safe_mode = _normalize_travel_mode(travel_mode)
     is_real_world = dossier.parallelism_mode is ParallelismMode.REAL_WORLD
 
-    geo_by_name: dict[str, Any] = {}
+    geo_by_name: dict[str, _GeoRecord] = {}
     if primary_geo is not None:
         geo_by_name[primary_geo.name.lower()] = primary_geo
     for lm in landmarks:
@@ -203,27 +221,27 @@ def assemble_dossier_content(
             place_key_remap[raw_key] = key
             place_key_remap[slug_key(raw_key, "place")] = key
         place_key_remap[key] = key
-        geo_url = getattr(geo, "url", None) if geo is not None else None
+        geo_url = geo.url if geo is not None and geo.url else None
         urls = _filter_source_urls(
             sp.source_urls,
             valid_urls,
-            extra_url=geo_url if isinstance(geo_url, str) else None,
+            extra_url=geo_url,
         )
         places.append(
             DossierPlace(
                 key=key,
                 real_world_name=real_name,
                 fictional_name=fictional_name,
-                kind=_cap(sp.kind or (getattr(geo, "kind", "district") if geo else "district"), 60)
+                kind=_cap(sp.kind or (geo.kind if geo is not None else "district"), 60)
                 or "district",
                 entity_type="Location",
                 summary=_cap(sp.summary, 1200),
                 atmosphere=_cap(sp.atmosphere, 800),
                 architecture=_cap(sp.architecture, 800),
-                osm_id=getattr(geo, "osm_id", None) if geo else None,
-                wikidata_id=getattr(geo, "wikidata_id", None) if geo else None,
-                lat=getattr(geo, "lat", None) if geo else None,
-                lon=getattr(geo, "lon", None) if geo else None,
+                osm_id=geo.osm_id if geo is not None else None,
+                wikidata_id=geo.wikidata_id if geo is not None else None,
+                lat=geo.lat if geo is not None else None,
+                lon=geo.lon if geo is not None else None,
                 reliability_tier=sp.reliability_tier,
                 source_urls=urls,
                 adaptation_notes=_cap(sp.adaptation_notes, 800),

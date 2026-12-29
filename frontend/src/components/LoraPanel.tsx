@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { components } from '../api/schema'
+import { pollWhile } from '../lib/polling'
 import { newRequestKey } from '../lib/studio'
+import { THEME_LABELS } from '../lib/visuals'
+import { plural, words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 import { ScopedImage } from './ScopedImage'
 import { Badge, Button, ErrorNotice, Field, Loading } from './ui'
@@ -17,6 +20,21 @@ const SCOPE_OPTIONS: { value: LoraScopeKind; label: string }[] = [
   { value: 'item', label: 'Item / prop' },
   { value: 'style', label: 'Style' },
 ]
+
+const SCOPE_LABELS: Record<string, string> = {
+  character: 'Character',
+  location: 'Location',
+  item: 'Item / prop',
+  style: 'Style',
+}
+
+const ADAPTER_STATUS_LABELS: Record<string, string> = {
+  training: 'Training',
+  awaiting_review: 'Awaiting review',
+  active: 'Active',
+  retired: 'Retired',
+  failed: 'Failed',
+}
 
 function parseOptionalInt(raw: string): { value: number | null; valid: boolean } {
   const trimmed = raw.trim()
@@ -48,7 +66,7 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
     queryKey: lorasKey,
     queryFn: () => api.listLoras(scope, entityId),
     refetchInterval: (query) =>
-      (query.state.data?.items ?? []).some((item) => item.status === 'training') ? 3000 : false,
+      pollWhile(query, 3000, (data) => (data?.items ?? []).some((item) => item.status === 'training')),
   })
 
   const refresh = () => {
@@ -258,14 +276,16 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
           </div>
           <ul className="rows" aria-label="LoRA datasets">
             {dsItems.map((ds) => (
-              <li key={ds.id} className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <li key={ds.id} className="row row-start">
                 <span className="grow stack tight">
                   <span>
                     <Badge tone={ds.locked_at ? 'ok' : undefined}>
                       {ds.locked_at ? 'Locked' : 'Draft'}
                     </Badge>{' '}
                     <strong>{ds.trigger_word}</strong>{' '}
-                    <span className="small muted">{ds.scope_kind} · {ds.items.length} frame(s)</span>
+                    <span className="small muted">
+                      {SCOPE_LABELS[ds.scope_kind] ?? words(ds.scope_kind)} · {plural(ds.items.length, 'frame')}
+                    </span>
                   </span>
                 </span>
                 {canWrite && !ds.locked_at && (
@@ -339,13 +359,15 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
           )}
           <ul className="rows" aria-label="LoRA models">
             {adItems.map((ad) => (
-              <li key={ad.id} className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <li key={ad.id} className="row row-start">
                 <span className="grow stack tight">
                   <span>
-                    <Badge tone={ad.status === 'active' ? 'ok' : undefined}>{ad.status}</Badge>{' '}
+                    <Badge tone={ad.status === 'active' ? 'ok' : undefined}>
+                      {ADAPTER_STATUS_LABELS[ad.status] ?? words(ad.status)}
+                    </Badge>{' '}
                     <strong>{ad.name}</strong>{' '}
                     <span className="small muted">
-                      {ad.trigger_word} · {ad.theme_id}
+                      {ad.trigger_word} · {THEME_LABELS[ad.theme_id] ?? words(ad.theme_id)}
                       {ad.applies_from != null ? ` · from ${ad.applies_from}` : ''}
                       {ad.applies_until != null ? ` to ${ad.applies_until}` : ''}
                     </span>
@@ -356,7 +378,7 @@ export function LoraPanel({ entityId, subjectName }: { entityId?: string; subjec
                     cacheKey={`lora-grid:${scope.workspaceId ?? ''}:${scope.projectId}:${scope.branchId ?? ''}:${ad.id}`}
                     load={() => api.loraValidationGridUrl(scope, ad.id)}
                     alt={`${ad.name} validation grid`}
-                    style={{ maxWidth: '160px', borderRadius: '6px' }}
+                    className="thumb-preview"
                   />
                 )}
                 {canWrite && ad.status === 'awaiting_review' && (
@@ -399,7 +421,7 @@ export function LoraDrawer({ entityId, subjectName }: { entityId?: string; subje
   }
   return (
     <section className="card stack tight" aria-label="LoRA training">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="actions row-between">
         <strong>LoRA training</strong>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
           Close

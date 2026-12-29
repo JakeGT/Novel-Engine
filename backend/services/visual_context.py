@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
 
 from backend.domain.canon.assertions import FactVisibility
+from backend.domain.canon.propositions import EntityRefObject
 from backend.domain.visuals import (
     LoraAdapter,
     LoraScopeKind,
@@ -15,25 +16,37 @@ from backend.domain.visuals import (
 )
 
 
+class _VisualEntity(Protocol):
+    id: str
+    name: str
+    type: str
+    attributes: Mapping[str, Any] | None
+
+
+class _VisualProposition(Protocol):
+    predicate: str
+    object: Any
+
+
+class _VisualFact(Protocol):
+    proposition: _VisualProposition | None
+    visibility: FactVisibility | str | None
+
+
 def _time_bound(when: Any, *, is_end: bool) -> float | None:
     if when is None:
         return None
     if isinstance(when, (int, float)):
         return float(when)
-    tick = getattr(when, "tick", None)
-    if isinstance(tick, (int, float)):
-        return float(tick)
-    at = getattr(when, "at", None)
-    if isinstance(at, (int, float)):
-        return float(at)
+    for field in ("tick", "at"):
+        val = getattr(when, field, None)
+        if isinstance(val, (int, float)):
+            return float(val)
     earliest = getattr(when, "earliest", None)
     latest = getattr(when, "latest", None)
-    chosen = latest if is_end else earliest
-    fallback = earliest if is_end else latest
-    if isinstance(chosen, (int, float)):
-        return float(chosen)
-    if isinstance(fallback, (int, float)):
-        return float(fallback)
+    for candidate in (latest, earliest) if is_end else (earliest, latest):
+        if isinstance(candidate, (int, float)):
+            return float(candidate)
     return None
 
 
@@ -45,6 +58,8 @@ def fact_active_at(fact: Any, story_time: int | None) -> bool:
     if vf is None:
         vf = getattr(fact, "valid_from", None)
     vt = getattr(fact, "ends", None)
+    if vt is None:
+        vt = getattr(fact, "valid_until", None)
     if vt is None:
         vt = getattr(fact, "valid_to", None)
     vf_val = _time_bound(vf, is_end=False)
@@ -118,15 +133,18 @@ def select_active_loras(
     return list(by_slot.values())
 
 
-def _fact_text(fact: Any) -> str:
-    prop = getattr(fact, "proposition", None)
+def _fact_text(fact: _VisualFact) -> str:
+    prop = fact.proposition
     if prop is None:
         return ""
-    pred = str(getattr(prop, "predicate", "")).replace("_", " ").lower()
-    obj = getattr(prop, "object", None)
-    val = getattr(obj, "value", None)
-    if val is None:
-        val = getattr(obj, "entity_id", None)
+    pred = str(prop.predicate).replace("_", " ").lower()
+    obj = prop.object
+    if isinstance(obj, EntityRefObject):
+        val: Any = obj.entity_id
+    else:
+        val = getattr(obj, "value", None)
+        if val is None:
+            val = getattr(obj, "entity_id", None)
     return f"{pred}: {val}" if val not in (None, "") else ""
 
 
@@ -138,8 +156,8 @@ def compile_visual_context(
     branch_id: str | None = None,
     story_time: int | None = None,
     include_secrets: bool = False,
-    entities: Sequence[Any] = (),
-    facts: Sequence[Any] = (),
+    entities: Sequence[_VisualEntity] = (),
+    facts: Sequence[_VisualFact] = (),
     scene_title: str = "",
     scene_summary: str = "",
     reference_asset_ids: Sequence[str] = (),
@@ -151,7 +169,7 @@ def compile_visual_context(
     facts_used: list[str] = []
     secrets_excluded = 0
     prompt_parts: list[str] = []
-    entity_ids = [str(getattr(e, "id", "")) for e in entities if getattr(e, "id", "")]
+    entity_ids = [str(e.id) for e in entities if e.id]
 
     if scene_title:
         prompt_parts.append(scene_title)
@@ -159,11 +177,11 @@ def compile_visual_context(
         prompt_parts.append(scene_summary[:300])
 
     for ent in entities:
-        name = str(getattr(ent, "name", ""))
-        etype = str(getattr(ent, "type", ""))
+        name = str(ent.name)
+        etype = str(ent.type)
         if name:
             prompt_parts.append(f"{name} ({etype})" if etype else name)
-        attrs = getattr(ent, "attributes", None) or {}
+        attrs = ent.attributes or {}
         for k, v in attrs.items():
             if str(k).startswith("_") or v in (None, "", [], {}):
                 continue
@@ -173,8 +191,8 @@ def compile_visual_context(
     for fact in facts:
         if not fact_active_at(fact, story_time):
             continue
-        vis = getattr(fact, "visibility", None)
-        is_secret = vis == FactVisibility.SECRET or str(vis) == FactVisibility.SECRET.value
+        vis = fact.visibility
+        is_secret = vis is FactVisibility.SECRET or str(vis) == FactVisibility.SECRET.value
         if is_secret and not include_secrets:
             secrets_excluded += 1
             continue
@@ -198,16 +216,16 @@ def compile_visual_context(
     if extra_prompt.strip():
         prompt_parts.append(extra_prompt.strip())
 
-    # Composition slots for multi-LoRA scene_compose (Slice 2E ready).
+    # Composition slots for multi-LoRA scene_compose.
     slots: list[dict[str, Any]] = []
     if task == "scene_compose":
-        char_entities = [e for e in entities if str(getattr(e, "type", "")) == "Character"]
-        loc_entities = [e for e in entities if str(getattr(e, "type", "")) == "Location"]
-        prop_entities = [e for e in entities if str(getattr(e, "type", "")) == "Object"]
+        char_entities = [e for e in entities if str(e.type) == "Character"]
+        loc_entities = [e for e in entities if str(e.type) == "Location"]
+        prop_entities = [e for e in entities if str(e.type) == "Object"]
         lora_by_entity = {a.entity_id: a for a in matched_loras if a.entity_id}
         regions = [(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)]
         for idx, char in enumerate(char_entities):
-            cid = str(getattr(char, "id", ""))
+            cid = str(char.id)
             adapter = lora_by_entity.get(cid)
             if idx < 2 and adapter is not None:
                 slots.append(
@@ -234,7 +252,7 @@ def compile_visual_context(
                     }
                 )
         if loc_entities:
-            lid = str(getattr(loc_entities[0], "id", ""))
+            lid = str(loc_entities[0].id)
             adapter = lora_by_entity.get(lid)
             slots.append(
                 {
@@ -248,7 +266,7 @@ def compile_visual_context(
                 }
             )
         for prop in prop_entities:
-            pid = str(getattr(prop, "id", ""))
+            pid = str(prop.id)
             adapter = lora_by_entity.get(pid)
             slots.append(
                 {

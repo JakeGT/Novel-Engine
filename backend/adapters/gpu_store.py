@@ -16,7 +16,7 @@ from backend.adapters.credentials import (
     VerifyReport,
 )
 from backend.core.crypto import CryptoError, Envelope, envelope_decrypt, envelope_encrypt
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.errors import CapabilityUnavailableError
 from backend.domain.identity import utcnow
 from backend.domain.visuals import (
@@ -183,6 +183,25 @@ class InMemoryGpuStore:
         vals[0] += images
         vals[1] += loras
         return vals[0], vals[1]
+
+    async def reserve_usage(
+        self,
+        workspace_id: str,
+        day: date,
+        *,
+        images: int = 0,
+        loras: int = 0,
+        image_cap: int = 0,
+        lora_cap: int = 0,
+    ) -> tuple[bool, int, int]:
+        vals = self._usage.setdefault((workspace_id, day), [0, 0])
+        if (images > 0 and vals[0] + images > image_cap) or (
+            loras > 0 and vals[1] + loras > lora_cap
+        ):
+            return False, vals[0], vals[1]
+        vals[0] += images
+        vals[1] += loras
+        return True, vals[0], vals[1]
 
     async def get_visual_style(self, workspace_id: str, project_id: str) -> VisualStyle:
         existing = self._styles.get((workspace_id, project_id))
@@ -483,15 +502,15 @@ class PostgresGpuStore:
 
     async def delete_workspace(self, workspace_id: str) -> int:
         async with session_scope(self._sf) as s:
-            r1: Any = await s.execute(
+            r1 = await s.execute(
                 text("DELETE FROM workspace_gpu_endpoints WHERE workspace_id = :ws"),
                 {"ws": workspace_id},
             )
-            r2: Any = await s.execute(
+            r2 = await s.execute(
                 text("DELETE FROM gpu_usage_ledger WHERE workspace_id = :ws"),
                 {"ws": workspace_id},
             )
-        return int(r1.rowcount or 0) + int(r2.rowcount or 0)
+        return affected_rows(r1) + affected_rows(r2)
 
     async def get_usage(self, workspace_id: str, day: date) -> tuple[int, int]:
         async with session_scope(self._sf) as s:
@@ -524,6 +543,51 @@ class PostgresGpuStore:
                 )
             ).fetchone()
         return int(r[0]), int(r[1])
+
+    async def reserve_usage(
+        self,
+        workspace_id: str,
+        day: date,
+        *,
+        images: int = 0,
+        loras: int = 0,
+        image_cap: int = 0,
+        lora_cap: int = 0,
+    ) -> tuple[bool, int, int]:
+        async with session_scope(self._sf) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO gpu_usage_ledger (workspace_id, day, images_used, loras_used) "
+                    "VALUES (:ws, :day, 0, 0) ON CONFLICT (workspace_id, day) DO NOTHING"
+                ),
+                {"ws": workspace_id, "day": day},
+            )
+            r: Any = (
+                await s.execute(
+                    text(
+                        "SELECT images_used, loras_used FROM gpu_usage_ledger "
+                        "WHERE workspace_id = :ws AND day = :day FOR UPDATE"
+                    ),
+                    {"ws": workspace_id, "day": day},
+                )
+            ).fetchone()
+            cur_im, cur_lo = (int(r[0]), int(r[1])) if r else (0, 0)
+            if (images > 0 and cur_im + images > image_cap) or (
+                loras > 0 and cur_lo + loras > lora_cap
+            ):
+                return False, cur_im, cur_lo
+            updated: Any = (
+                await s.execute(
+                    text(
+                        "UPDATE gpu_usage_ledger "
+                        "SET images_used = images_used + :im, loras_used = loras_used + :lo "
+                        "WHERE workspace_id = :ws AND day = :day "
+                        "RETURNING images_used, loras_used"
+                    ),
+                    {"ws": workspace_id, "day": day, "im": images, "lo": loras},
+                )
+            ).fetchone()
+            return True, int(updated[0]), int(updated[1])
 
     async def get_visual_style(self, workspace_id: str, project_id: str) -> VisualStyle:
         async with session_scope(self._sf) as s:
@@ -924,60 +988,75 @@ class PostgresGpuStore:
             for k, v in sorted(counts.items())
         ]
 
+    _SECRET_TABLES = (
+        ("site_gpu_secrets", "id"),
+        ("workspace_gpu_endpoints", "workspace_id"),
+    )
+
+    async def _list_secret_rows(self, session: Any) -> list[tuple[str, str, str, int, Any, Any]]:
+        collected: list[tuple[str, str, str, int, Any, Any]] = []
+        for tbl, pk_col in self._SECRET_TABLES:
+            rows = (
+                await session.execute(
+                    text(
+                        f"SELECT {pk_col}, key_version, sealed_bearer, sealed_webhook_secret "
+                        f"FROM {tbl} WHERE sealed_bearer <> '' OR sealed_webhook_secret <> ''"
+                    )
+                )
+            ).fetchall()
+            for r in rows:
+                collected.append((tbl, pk_col, str(r[0]), int(r[1]), r[2], r[3]))
+        return collected
+
+    def _unseal_secret_pair(
+        self, raw_bearer: Any, raw_webhook: Any
+    ) -> tuple[int | None, tuple[str, str] | None]:
+        """Return ``(missing_version, (bearer, webhook))`` or ``(None, None)`` if corrupt."""
+        try:
+            for raw_env in (raw_bearer, raw_webhook):
+                if raw_env:
+                    mv = self._box.missing_version(str(raw_env))
+                    if mv is not None:
+                        return mv, None
+            bearer = self._box.unseal(str(raw_bearer)) if raw_bearer else ""
+            webhook = self._box.unseal(str(raw_webhook)) if raw_webhook else ""
+            return None, (bearer, webhook)
+        except (CryptoError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            return None, None
+
     async def rekey(self, *, dry_run: bool = True, audit_actor: str = "") -> RekeyReport:
         report = RekeyReport(current_version=self._box._key_version, dry_run=dry_run)
         async with session_scope(self._sf) as s:
-            for tbl, pk_col in (
-                ("site_gpu_secrets", "id"),
-                ("workspace_gpu_endpoints", "workspace_id"),
-            ):
-                rows = (
+            for tbl, pk_col, row_id, kv, raw_bearer, raw_webhook in await self._list_secret_rows(s):
+                report.examined += 1
+                if kv == self._box._key_version:
+                    report.already_current += 1
+                    continue
+                missing, opened = self._unseal_secret_pair(raw_bearer, raw_webhook)
+                if missing is not None:
+                    report.missing_version.setdefault(missing, []).append(f"{tbl}:{row_id}")
+                    continue
+                if opened is None:
+                    report.unopenable.append(f"{tbl}:{row_id}")
+                    continue
+                sb, sw = opened
+                if not dry_run:
+                    nkv, nsb = self._box.seal(sb) if sb else (self._box._key_version, "")
+                    _, nsw = self._box.seal(sw) if sw else (self._box._key_version, "")
                     await s.execute(
                         text(
-                            f"SELECT {pk_col}, key_version, sealed_bearer, sealed_webhook_secret "
-                            f"FROM {tbl} WHERE sealed_bearer <> '' OR sealed_webhook_secret <> ''"
-                        )
+                            f"UPDATE {tbl} SET key_version = :kv, sealed_bearer = :sb, "
+                            f"sealed_webhook_secret = :sw, updated_at = :now WHERE {pk_col} = :id"
+                        ),
+                        {"kv": nkv, "sb": nsb, "sw": nsw, "now": utcnow(), "id": row_id},
                     )
-                ).fetchall()
-                for r in rows:
-                    report.examined += 1
-                    row_id, kv = str(r[0]), int(r[1])
-                    if kv == self._box._key_version:
-                        report.already_current += 1
-                        continue
-                    missing: int | None = None
-                    try:
-                        for raw_env in (r[2], r[3]):
-                            if raw_env:
-                                mv = self._box.missing_version(str(raw_env))
-                                if mv is not None:
-                                    missing = mv
-                                    break
-                        if missing is not None:
-                            report.missing_version.setdefault(missing, []).append(f"{tbl}:{row_id}")
-                            continue
-                        sb = self._box.unseal(str(r[2])) if r[2] else ""
-                        sw = self._box.unseal(str(r[3])) if r[3] else ""
-                    except (CryptoError, json.JSONDecodeError, KeyError, TypeError, ValueError):
-                        report.unopenable.append(f"{tbl}:{row_id}")
-                        continue
-                    if not dry_run:
-                        nkv, nsb = self._box.seal(sb) if sb else (self._box._key_version, "")
-                        _, nsw = self._box.seal(sw) if sw else (self._box._key_version, "")
-                        await s.execute(
-                            text(
-                                f"UPDATE {tbl} SET key_version = :kv, sealed_bearer = :sb, "
-                                f"sealed_webhook_secret = :sw, updated_at = :now WHERE {pk_col} = :id"
-                            ),
-                            {"kv": nkv, "sb": nsb, "sw": nsw, "now": utcnow(), "id": row_id},
-                        )
-                    report.rekeyed.append(
-                        RekeyedCredential(
-                            workspace_id=tbl,
-                            credential_id=row_id,
-                            from_version=kv,
-                        )
+                report.rekeyed.append(
+                    RekeyedCredential(
+                        workspace_id=tbl,
+                        credential_id=row_id,
+                        from_version=kv,
                     )
+                )
         return report
 
     async def verify(self, *, include_revoked: bool = False) -> VerifyReport:
@@ -988,40 +1067,18 @@ class PostgresGpuStore:
         )
         counts: dict[int, int] = {}
         async with session_scope(self._sf) as s:
-            for tbl, pk_col in (
-                ("site_gpu_secrets", "id"),
-                ("workspace_gpu_endpoints", "workspace_id"),
+            for tbl, _pk_col, row_id, kv, raw_bearer, raw_webhook in await self._list_secret_rows(
+                s
             ):
-                rows = (
-                    await s.execute(
-                        text(
-                            f"SELECT {pk_col}, key_version, sealed_bearer, sealed_webhook_secret "
-                            f"FROM {tbl} WHERE sealed_bearer <> '' OR sealed_webhook_secret <> ''"
-                        )
-                    )
-                ).fetchall()
-                for r in rows:
-                    check.checked += 1
-                    row_id, kv = str(r[0]), int(r[1])
-                    counts[kv] = counts.get(kv, 0) + 1
-                    missing: int | None = None
-                    try:
-                        for raw_env in (r[2], r[3]):
-                            if raw_env:
-                                mv = self._box.missing_version(str(raw_env))
-                                if mv is not None:
-                                    missing = mv
-                                    break
-                        if missing is not None:
-                            check.missing_version.setdefault(missing, []).append(f"{tbl}:{row_id}")
-                            continue
-                        if r[2]:
-                            self._box.unseal(str(r[2]))
-                        if r[3]:
-                            self._box.unseal(str(r[3]))
-                        check.opened += 1
-                    except (CryptoError, json.JSONDecodeError, KeyError, TypeError, ValueError):
-                        check.unopenable.append(f"{tbl}:{row_id}")
+                check.checked += 1
+                counts[kv] = counts.get(kv, 0) + 1
+                missing, opened = self._unseal_secret_pair(raw_bearer, raw_webhook)
+                if missing is not None:
+                    check.missing_version.setdefault(missing, []).append(f"{tbl}:{row_id}")
+                elif opened is None:
+                    check.unopenable.append(f"{tbl}:{row_id}")
+                else:
+                    check.opened += 1
         check.by_version = [
             KeyVersionCount(key_version=k, status="active", count=v)
             for k, v in sorted(counts.items())

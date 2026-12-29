@@ -74,7 +74,7 @@ const ManuscriptChapters = memo(function ManuscriptChapters({
             className="manuscript-chapter"
           >
             {showPart && (
-              <p className="eyebrow" style={{ textAlign: 'center' }}>
+              <p className="eyebrow text-center">
                 {ch.part_title}
               </p>
             )}
@@ -88,7 +88,7 @@ const ManuscriptChapters = memo(function ManuscriptChapters({
                     {sceneBreak || ' '}
                   </p>
                 )}
-                <div className="row spread no-print" style={{ marginBottom: '0.5rem' }}>
+                <div className="row spread no-print mb-sm">
                   <span className="muted small">
                     Scene {sc.scene_number}: {sc.title}
                     {sc.pov_name ? ` · ${sc.pov_name}` : ''}
@@ -118,8 +118,7 @@ const ManuscriptChapters = memo(function ManuscriptChapters({
 
                 {noteSceneId === sc.plan_id && canWrite && (
                   <div
-                    className="card quiet stack tight no-print"
-                    style={{ marginBottom: '1rem' }}
+                    className="card quiet stack tight no-print mb-md"
                   >
                     <div className="actions" role="group" aria-label="Note type">
                       <Button
@@ -327,7 +326,7 @@ export function ManuscriptPage() {
       {data && data.written_scenes > 0 && (
         <div className="card quiet row spread no-print">
           <div className="actions">
-            <Badge tone="neutral">{data.total_words.toLocaleString()} words</Badge>
+            <Badge tone="neutral">{data.total_words.toLocaleString()} {data.total_words === 1 ? 'word' : 'words'}</Badge>
             <Badge tone="neutral">
               {data.written_scenes}/{plural(data.total_scenes, 'scene')} written
             </Badge>
@@ -524,7 +523,7 @@ export function ManuscriptPage() {
           {tocOpen && (
             <aside className="card quiet stack tight manuscript-toc" aria-label="Table of contents">
               <h2 className="small">Contents</h2>
-              <ol className="stack tight" style={{ paddingLeft: '1.15rem', margin: 0 }}>
+              <ol className="stack tight ordered-list">
                 {chapters.map((ch) => (
                   <li key={ch.number}>
                     <a href={`#chapter-${ch.number}`}>

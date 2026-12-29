@@ -96,7 +96,7 @@ def _recorded(plan_id: str, found: list[DraftFinding]) -> list[RecordedCheck]:
     ]
 
 
-def _finding(check: RecordedCheck) -> DraftFinding:
+def recorded_to_finding(check: RecordedCheck) -> DraftFinding:
     try:
         severity = Severity(check.severity)
     except ValueError:
@@ -178,13 +178,8 @@ class SceneCheckRunner:
         self.last: CheckWork | None = None
 
     async def _line(self, workspace_id: str, project_id: str) -> tuple[str, int]:
-        branch = await self._studio._journal.working_branch(
-            workspace_id=workspace_id, project_id=project_id
-        )
-        head = await self._studio._reader.get_head(
-            workspace_id=workspace_id, project_id=project_id, branch_id=branch.id
-        )
-        return str(branch.id), int(head)
+        branch_id, head = await self._studio.working_branch_head(workspace_id, project_id)
+        return branch_id, head
 
     async def _clock(self, workspace_id: str, project_id: str) -> tuple[str, Any]:
         from backend.services.continuity_service import how_long_of, unit_of
@@ -245,7 +240,8 @@ class SceneCheckRunner:
             started = time.perf_counter()
             if (check.name, fingerprint) in kept:
                 by_check[check.name] = [
-                    _finding(item) for item in kept[(check.name, fingerprint)]["findings"]
+                    recorded_to_finding(item)
+                    for item in kept[(check.name, fingerprint)]["findings"]
                 ]
                 work.reused.add(check.name)
                 work.ms[check.name] = (time.perf_counter() - started) * 1000

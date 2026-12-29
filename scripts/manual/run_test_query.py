@@ -1,12 +1,24 @@
-import sys
+"""Manual probe for policy-bounded graph traversal against local Neo4j."""
+
+from __future__ import annotations
+
 import pprint
-from backend.graph.manager import graph_manager
+
+from backend.core.config import settings
 from backend.graph.policies import get_policy
 from backend.graph.traversal import context_traversal
 
-try:
+
+def main() -> None:
     policy = get_policy("scene_generation")
-    res = context_traversal.traverse(["char_black_knight"], policy)
+    res = context_traversal.traverse(
+        ["char_black_knight"],
+        policy,
+        workspace_id=settings.AUTH_LOCAL_WORKSPACE_ID,
+        project_id=settings.AUTH_LOCAL_PROJECT_ID,
+    )
     pprint.pprint(res)
-except Exception as e:
-    print("ERROR:", e)
+
+
+if __name__ == "__main__":
+    main()

@@ -53,11 +53,12 @@ export function TextPage() {
   const hash = useLocation().hash
   const cited = /^#at-(\d+)-(\d+)$/.exec(hash)
   const cite = cited ? { start: Number(cited[1]), end: Number(cited[2]) } : null
+  const loadedVersionId = detail?.version.id
   useEffect(() => {
-    if (detail && cited) document.getElementById('cited')?.scrollIntoView({ block: 'center' })
-    // Only when the text arrives or the passage asked for changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail?.version.id, hash])
+    if (loadedVersionId && /^#at-(\d+)-(\d+)$/.test(hash)) {
+      document.getElementById('cited')?.scrollIntoView({ block: 'center' })
+    }
+  }, [loadedVersionId, hash])
 
   const read = useCanonWrite<PassageRead, Part>(
     (expectedRevision, part) =>
@@ -402,7 +403,7 @@ function ReadResult({
             <summary>{plural(result.discarded.length, 'thing')} left out</summary>
             <ul>
               {result.discarded.map((item, index) => (
-                <li key={index}>{item.reason}</li>
+                <li key={`${index}:${item.reason}`}>{item.reason}</li>
               ))}
             </ul>
           </details>
@@ -413,8 +414,8 @@ function ReadResult({
               {plural(result.missing.length, 'thing')} your story bible has no way to record yet
             </summary>
             <ul>
-              {result.missing.map((item, index) => (
-                <li key={index}>
+              {result.missing.map((item) => (
+                <li key={`${item.name}:${item.reason}`}>
                   <strong>{item.name}</strong>
                   {item.reason ? `: ${item.reason}` : ''}
                 </li>

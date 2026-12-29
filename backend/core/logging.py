@@ -134,10 +134,11 @@ def log_event(
     event: str,
     *,
     level: int = logging.INFO,
+    exc_info: bool | BaseException | tuple[Any, Any, Any] = False,
     **fields: Any,
 ) -> None:
     """Log a structured event whose fields are redacted before emission."""
-    logger.log(level, event, extra={"event": event, "fields": fields})
+    logger.log(level, event, exc_info=exc_info, extra={"event": event, "fields": fields})
 
 
 def instrument(event: str, logger: logging.Logger) -> Callable:

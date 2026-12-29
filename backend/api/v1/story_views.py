@@ -24,7 +24,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["story-views"])
 
 
 def get_read_models(container: Container = Depends(get_container)) -> ReadModelService:
-    return container.read_models  # type: ignore[no-any-return]
+    return container.read_models
 
 
 class ViewAnswerModel(BaseModel):
@@ -159,7 +159,7 @@ async def story_views(
                 trusted=state.trusted,
                 verified_at=state.verified_at,
                 verified_version=state.verified_version,
-                outcome=state.outcome,  # type: ignore[arg-type]
+                outcome=state.outcome,
                 differences=state.differences,
                 built_at=state.built_at,
                 lag_seconds=(

@@ -67,7 +67,7 @@ class TrustPolicy:
 
 
 def _stance(value: Any) -> Stance | None:
-    return value if isinstance(value, str) and value in STANCES else None  # type: ignore[return-value]
+    return value if isinstance(value, str) and value in STANCES else None
 
 
 def trust_of(attributes: Mapping[str, Any] | None) -> TrustPolicy:

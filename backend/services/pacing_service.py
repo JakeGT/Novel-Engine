@@ -178,7 +178,13 @@ class PacingService:
             try:
                 found = await self._scene_summaries.kept_for(workspace_id, project_id, source_ids)
                 kept_summaries = {sid: s.body for sid, s in found.items() if getattr(s, "body", "")}
-            except Exception:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001
+                log_event(
+                    logger,
+                    "pacing.kept_summaries_failed",
+                    level=logging.WARNING,
+                    error_type=type(error).__name__,
+                )
                 kept_summaries = {}
 
         open_comments_by_scene: dict[str, int] = {}

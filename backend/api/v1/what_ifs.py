@@ -23,7 +23,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["what-ifs"])
 
 
 def get_what_if_service(container: Container = Depends(get_container)) -> WhatIfService:
-    return container.what_if_service  # type: ignore[no-any-return]
+    return container.what_if_service
 
 
 class WhatIfModel(BaseModel):

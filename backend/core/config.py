@@ -269,15 +269,10 @@ class Settings(BaseSettings):
     def platform_admin_user_ids(self) -> set[str]:
         return {value.strip() for value in self.PLATFORM_ADMIN_USER_IDS.split(",") if value.strip()}
 
-    @property
-    def previous_credential_keks(self) -> dict[int, str]:
-        """``CREDENTIAL_PREVIOUS_KEKS`` as {version: key}. An entry that is not
-        ``version:key`` with a whole positive version and a key, or that lists a version
-        twice with different keys, is refused (``ValueError``) rather than dropped: a
-        dropped key leaves every stored key on that version unopenable. The message names
-        the entry's place in the list (1 for the first), never what it holds."""
+    @staticmethod
+    def _parse_previous_keks(raw: str, env_name: str) -> dict[int, str]:
         keys: dict[int, str] = {}
-        for position, pair in enumerate(self.CREDENTIAL_PREVIOUS_KEKS.split(","), start=1):
+        for position, pair in enumerate(raw.split(","), start=1):
             entry = pair.strip()
             if not entry:
                 continue  # an empty place, such as a trailing comma
@@ -285,39 +280,32 @@ class Settings(BaseSettings):
             version, kek = version.strip(), kek.strip()
             if not colon or not version.isdigit() or int(version) < 1 or not kek:
                 raise ValueError(
-                    f"Entry {position} of CREDENTIAL_PREVIOUS_KEKS is not in the form "
+                    f"Entry {position} of {env_name} is not in the form "
                     "version:key (a whole number from 1, a colon, then the key)."
                 )
             if keys.get(int(version), kek) != kek:
                 raise ValueError(
-                    f"Entry {position} of CREDENTIAL_PREVIOUS_KEKS lists version {int(version)} "
+                    f"Entry {position} of {env_name} lists version {int(version)} "
                     "again with a different key. Give each older key its own version."
                 )
             keys[int(version)] = kek
         return keys
 
     @property
+    def previous_credential_keks(self) -> dict[int, str]:
+        """``CREDENTIAL_PREVIOUS_KEKS`` as {version: key}. An entry that is not
+        ``version:key`` with a whole positive version and a key, or that lists a version
+        twice with different keys, is refused (``ValueError``) rather than dropped: a
+        dropped key leaves every stored key on that version unopenable. The message names
+        the entry's place in the list (1 for the first), never what it holds."""
+        return self._parse_previous_keks(self.CREDENTIAL_PREVIOUS_KEKS, "CREDENTIAL_PREVIOUS_KEKS")
+
+    @property
     def previous_object_keks(self) -> dict[int, str]:
         """``OBJECT_STORAGE_PREVIOUS_KEKS`` as {version: key}, parsed like credential KEKs."""
-        keys: dict[int, str] = {}
-        for position, pair in enumerate(self.OBJECT_STORAGE_PREVIOUS_KEKS.split(","), start=1):
-            entry = pair.strip()
-            if not entry:
-                continue
-            version, colon, kek = entry.partition(":")
-            version, kek = version.strip(), kek.strip()
-            if not colon or not version.isdigit() or int(version) < 1 or not kek:
-                raise ValueError(
-                    f"Entry {position} of OBJECT_STORAGE_PREVIOUS_KEKS is not in the form "
-                    "version:key (a whole number from 1, a colon, then the key)."
-                )
-            if keys.get(int(version), kek) != kek:
-                raise ValueError(
-                    f"Entry {position} of OBJECT_STORAGE_PREVIOUS_KEKS lists version "
-                    f"{int(version)} again with a different key. Give each older key its own version."
-                )
-            keys[int(version)] = kek
-        return keys
+        return self._parse_previous_keks(
+            self.OBJECT_STORAGE_PREVIOUS_KEKS, "OBJECT_STORAGE_PREVIOUS_KEKS"
+        )
 
     @property
     def r2_endpoint_url(self) -> str:

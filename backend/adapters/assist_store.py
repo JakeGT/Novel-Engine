@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.assist import (
     AssistAnswer,
     AssistKind,
@@ -173,7 +173,7 @@ class PostgresAssistSessionStore:
                 ),
                 {"ws": workspace_id, "project": project_id, "before": before},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def for_mutation(
         self, *, workspace_id: str, project_id: str, mutation_id: str
@@ -231,7 +231,7 @@ class PostgresAssistSessionStore:
                 ),
                 {"id": session_id, "ws": workspace_id, "project": project_id},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def delete_workspace(self, workspace_id: str) -> int:
         async with session_scope(self._session_factory) as db:
@@ -239,7 +239,7 @@ class PostgresAssistSessionStore:
                 text("DELETE FROM assist_sessions WHERE workspace_id = :ws"),
                 {"ws": workspace_id},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)
 
     async def delete_project(self, workspace_id: str, project_id: str) -> int:
         async with session_scope(self._session_factory) as db:
@@ -249,4 +249,4 @@ class PostgresAssistSessionStore:
                 ),
                 {"ws": workspace_id, "project": project_id},
             )
-            return result.rowcount or 0  # type: ignore[attr-defined]
+            return affected_rows(result)

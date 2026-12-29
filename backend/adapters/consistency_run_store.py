@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import decode_json, session_scope
 from backend.domain.consistency_runs import ConsistencyRun, RecordedCheck, RunInput
 
 _RUN = (
@@ -19,9 +19,7 @@ _RUN = (
 
 
 def _load(value: Any, empty: Any = None) -> Any:
-    if value is None:
-        return [] if empty is None else empty
-    return json.loads(value) if isinstance(value, str) else value
+    return decode_json(value, [] if empty is None else empty)
 
 
 def _run(row: Any) -> ConsistencyRun:

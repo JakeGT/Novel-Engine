@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
-from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -110,19 +108,6 @@ class HttpGpuMediaAdapter:
             outputs=tuple(data.get("outputs") or ()),
             error=data.get("error"),
         )
-
-    async def stream_events(
-        self, endpoint: GpuEndpointConfig, job_id: str
-    ) -> AsyncIterator[dict[str, Any]]:
-        async with (
-            self._client(endpoint) as client,
-            client.stream("GET", f"/v1/jobs/{job_id}/events") as resp,
-        ):
-            async for line in resp.aiter_lines():
-                if line.startswith("data:"):
-                    raw = line[5:].strip()
-                    if raw:
-                        yield json.loads(raw)
 
     async def cancel(self, endpoint: GpuEndpointConfig, job_id: str) -> bool:
         try:

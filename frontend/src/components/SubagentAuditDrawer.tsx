@@ -44,7 +44,7 @@ export function SubagentAuditDrawer({ sceneIds }: { sceneIds?: string[] }) {
 
   return (
     <section className="card stack tight" aria-label="Deep subagent check">
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
+      <div className="actions row-between">
         <strong>Deep subagent check</strong>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
           Close

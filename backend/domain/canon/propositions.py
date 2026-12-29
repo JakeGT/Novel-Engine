@@ -99,3 +99,24 @@ class Proposition(BaseModel):
     subject_id: str
     predicate: str
     object: PropositionObject
+
+
+def entity_ref_id(obj: object) -> str | None:
+    """Return the referenced entity id when ``obj`` is an ``EntityRefObject``, else ``None``."""
+    return obj.entity_id if isinstance(obj, EntityRefObject) else None
+
+
+def object_value(obj: object) -> Any:
+    """Return the scalar or structured payload of a non-entity-ref object, else ``None``."""
+    if isinstance(
+        obj,
+        StringObject
+        | IntegerObject
+        | DecimalObject
+        | BooleanObject
+        | EnumObject
+        | QuantityObject
+        | StructuredObject,
+    ):
+        return obj.value
+    return None

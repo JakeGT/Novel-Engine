@@ -8,6 +8,7 @@ import { Logo } from '../components/Logo'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, EmptyState, Loading } from '../components/ui'
 import { rememberVisit, useMenu, type PageId } from '../lib/levels'
+import { pollWhile } from '../lib/polling'
 import { useWorkingWhatIf } from '../lib/whatif'
 import { displayName, useSession, useSignOut } from '../lib/session'
 import { initial, isOpenChange, roleLabel, typePlural } from '../lib/words'
@@ -120,7 +121,7 @@ export function ProjectLayout() {
   const pending = useQuery({
     queryKey: scopedKey(scope, 'mutations', 'open'),
     queryFn: () => api.listMutations(scope, { limit: 100 }),
-    refetchInterval: 30_000,
+    refetchInterval: (query) => pollWhile(query, 30_000, () => true),
   })
   const schemas = useQuery({
     queryKey: scopedKey(scope, 'schemas'),
@@ -555,7 +556,7 @@ export function ProjectLayout() {
               {access.data && <span className="muted">{roleLabel(access.data.role)}</span>}
             </span>
           </div>
-          <div className="actions" style={{ justifyContent: 'space-between', padding: '0 0.3rem' }}>
+          <div className="actions row-between sidebar-foot-actions">
             <ThemeToggle />
             {session.data?.platform_admin && (
               <Link className="btn ghost sm" to="/site">
@@ -626,7 +627,7 @@ export function ProjectLayout() {
             </div>
           )}
           {banners && (
-          <div className="stack" style={{ marginBottom: '1.25rem' }}>
+          <div className="stack mb-lg">
             {importState && importState.status !== 'completed' && (
               <p className={`notice ${importState.status === 'failed' ? 'danger' : 'warn'}`} role="alert">
                 <span>

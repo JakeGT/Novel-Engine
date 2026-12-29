@@ -214,7 +214,7 @@ const FOCUSABLE =
 
 /**
  * A modal dialog: focus moves in when it opens, stays inside while it is open,
- * Escape and the backdrop close it, and focus returns to where it came from.
+ * Escape closes it (clicking the backdrop does not), and focus returns to where it came from.
  */
 export function Dialog({
   title,

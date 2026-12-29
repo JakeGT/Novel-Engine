@@ -27,7 +27,6 @@ from backend.domain.scene_intent import INTENT_KEY
 from backend.domain.threads import thread_advances
 from backend.domain.worldtime import WorldTime
 
-TEMP_ID_PREFIX = "tmp:"
 _TEMP_ID = re.compile(r"^tmp:[A-Za-z0-9_\-]+$")
 
 
@@ -643,7 +642,6 @@ __all__ = [
     "RetireEntityOp",
     "RetireEventOp",
     "RetirePlanItemOp",
-    "TEMP_ID_PREFIX",
     "UnresolvedReferenceError",
     "UpdateEntityOp",
     "UpdatePlanItemOp",

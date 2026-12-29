@@ -153,16 +153,6 @@ class ScopedDismissal:
         return self.expires_at is None or self.expires_at > now
 
 
-def names_someone(words: str, names: tuple[str, ...] | list[str]) -> bool:
-    """Whether some words name someone, by any of their names, as whole words."""
-    folded = unicodedata.normalize("NFC", words).casefold()
-    for name in names:
-        name = " ".join(name.split()).casefold()
-        if name and re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", folded):
-            return True
-    return False
-
-
 def scope_covers(
     dismissal: ScopedDismissal,
     *,
@@ -266,7 +256,6 @@ __all__ = [
     "FindingKind",
     "ReviewDismissal",
     "ScopedDismissal",
-    "names_someone",
     "scope_covers",
     "anchor",
     "expiry",

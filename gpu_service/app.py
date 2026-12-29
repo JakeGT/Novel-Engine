@@ -2,50 +2,43 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from gpu_service.comfy_client import ComfyClient
 from gpu_service.config import GpuServiceSettings
 from gpu_service.queue import GpuQueuedJob, VramJobQueue
 from gpu_service.trainer import LoraTrainer
-from gpu_service.workflows import WorkflowParams, build_workflow, catalog_summary
+from gpu_service.workflows import CompositionSlot, WorkflowParams, build_workflow, catalog_summary
+
+logger = logging.getLogger(__name__)
+
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_BLOCKED_METADATA_HOSTS = frozenset(
+    {
+        "metadata.google.internal",
+        "metadata.goog",
+        "metadata.internal",
+        "instance-data",
+        "instance-data.ec2.internal",
+    }
+)
 
 
-def _is_safe_callback_url(url: str, *, allow_private: bool = False) -> bool:
-    parsed = urlparse((url or "").strip())
-    if parsed.scheme not in ("https", "http"):
-        return False
-    if parsed.username or parsed.password:
-        return False
-    host = (parsed.hostname or "").strip().lower().rstrip(".")
-    if not host or host in ("metadata.google.internal", "metadata.goog", "metadata.internal"):
-        return False
-    if allow_private:
-        return True
-    if parsed.scheme != "https":
-        return False
-    if host in ("localhost", "localhost.localdomain") or host.endswith((".localhost", ".internal")):
-        return False
-    try:
-        addrs = [str(ipaddress.ip_address(host))]
-    except ValueError:
-        try:
-            infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
-            addrs = [str(info[4][0]) for info in infos if info[4]]
-        except OSError:
-            return False
+def _check_callback_ips(addrs: list[str]) -> bool:
     if not addrs:
         return False
     for addr in addrs:
@@ -62,12 +55,43 @@ def _is_safe_callback_url(url: str, *, allow_private: bool = False) -> bool:
             or ip.is_multicast
             or ip.is_reserved
             or ip.is_unspecified
+            or (isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_NETWORK)
         ):
             return False
     return True
 
 
+async def _is_safe_callback_url(url: str, *, allow_private: bool = False) -> bool:
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in ("https", "http"):
+        return False
+    if parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in _BLOCKED_METADATA_HOSTS:
+        return False
+    if allow_private:
+        return True
+    if parsed.scheme != "https":
+        return False
+    if host in ("localhost", "localhost.localdomain") or host.endswith((".localhost", ".internal")):
+        return False
+    try:
+        addrs = [str(ipaddress.ip_address(host))]
+    except ValueError:
+        try:
+            infos = await asyncio.to_thread(
+                socket.getaddrinfo, host, parsed.port or 443, type=socket.SOCK_STREAM
+            )
+            addrs = [str(info[4][0]) for info in infos if info[4]]
+        except OSError:
+            return False
+    return _check_callback_ips(addrs)
+
+
 class GenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     workspace_id: str = "default"
     theme_id: str = "realism"
     task: str = "portrait"
@@ -76,19 +100,21 @@ class GenerateRequest(BaseModel):
     width: int = 64
     height: int = 64
     steps: int = 24
-    cfg: float = 5.5
+    cfg: float = Field(default=5.5, allow_inf_nan=False)
     seed: int | None = 42
     count: int = Field(default=1, ge=1, le=4)
     checkpoint: str | None = None
     loras: list[dict[str, Any]] = Field(default_factory=list)
-    composition_slots: list[dict[str, Any]] = Field(default_factory=list)
+    composition_slots: list[CompositionSlot] = Field(default_factory=list)
     inpaint_region: tuple[float, float, float, float] | None = None
-    denoise: float = 0.65
+    denoise: float = Field(default=0.65, allow_inf_nan=False)
     custom_workflow: dict[str, Any] | None = None
     callback_url: str | None = None
 
 
 class TrainLoraRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     workspace_id: str = "default"
     trigger_word: str = Field(min_length=1, max_length=120)
     base_checkpoint: str = "flux-dev-v1"
@@ -115,19 +141,23 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
     async def _send_callback(url: str | None, job: GpuQueuedJob) -> None:
         if not url or not cfg.webhook_secret:
             return
-        if not _is_safe_callback_url(url, allow_private=cfg.stand_in_mode):
+        if not await _is_safe_callback_url(url, allow_private=cfg.stand_in_mode):
             return
         raw = json.dumps(job.to_dict(), sort_keys=True).encode("utf-8")
         sig = hmac.new(cfg.webhook_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
         try:
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-                await client.post(
+                resp = await client.post(
                     url,
                     content=raw,
                     headers={"Content-Type": "application/json", "X-Gpu-Signature": sig},
                 )
-        except Exception:  # noqa: BLE001 - best-effort webhook delivery
-            pass
+                if resp.status_code >= 400:
+                    logger.warning(
+                        "gpu.webhook_rejected job_id=%s status=%d", job.job_id, resp.status_code
+                    )
+        except httpx.HTTPError:
+            logger.warning("gpu.webhook_delivery_failed job_id=%s", job.job_id, exc_info=True)
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -145,7 +175,7 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
 
     @app.post("/v1/generate", status_code=202, dependencies=[Depends(require_bearer)])
     async def generate(body: GenerateRequest) -> dict[str, Any]:
-        if body.callback_url and not _is_safe_callback_url(
+        if body.callback_url and not await _is_safe_callback_url(
             body.callback_url, allow_private=cfg.stand_in_mode
         ):
             raise HTTPException(status_code=422, detail="Unsafe callback URL.")
@@ -171,7 +201,7 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
                     seed=resolved_seed,
                     checkpoint=body.checkpoint,
                     loras=body.loras,
-                    composition_slots=body.composition_slots,  # type: ignore[arg-type]
+                    composition_slots=body.composition_slots,
                     inpaint_region=body.inpaint_region,
                     denoise=body.denoise,
                 )
@@ -179,7 +209,9 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        async def _work(_job: GpuQueuedJob, report: Any) -> list[dict[str, Any]]:
+        async def _work(
+            _job: GpuQueuedJob, report: Callable[[str, int], Awaitable[None]]
+        ) -> list[dict[str, Any]]:
             return await comfy.execute_workflow(
                 workflow,
                 count=body.count,
@@ -202,12 +234,14 @@ def create_gpu_app(settings: GpuServiceSettings | None = None) -> FastAPI:
 
     @app.post("/v1/loras/train", status_code=202, dependencies=[Depends(require_bearer)])
     async def train_lora(body: TrainLoraRequest) -> dict[str, Any]:
-        if body.callback_url and not _is_safe_callback_url(
+        if body.callback_url and not await _is_safe_callback_url(
             body.callback_url, allow_private=cfg.stand_in_mode
         ):
             raise HTTPException(status_code=422, detail="Unsafe callback URL.")
 
-        async def _work(_job: GpuQueuedJob, report: Any) -> list[dict[str, Any]]:
+        async def _work(
+            _job: GpuQueuedJob, report: Callable[[str, int], Awaitable[None]]
+        ) -> list[dict[str, Any]]:
             return await trainer.train(
                 trigger_word=body.trigger_word,
                 base_checkpoint=body.base_checkpoint,

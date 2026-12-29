@@ -106,7 +106,8 @@ class ModelCapabilityService:
 
     def lookup(self, provider: str, model: str) -> ModelCapability | None:
         """What is known of one model: the operator's table over the provider's list."""
-        listed = self._known.get(provider, {}).get(model)
+        by_provider = self._known.get(provider)
+        listed = by_provider.get(model) if by_provider is not None else None
         chosen = self._operator(provider, model)
         if chosen is None:
             return listed
@@ -124,9 +125,6 @@ class ModelCapabilityService:
             if model.startswith(prefix) and (best is None or len(prefix) > len(best.model) - 1):
                 best = entry
         return best
-
-    def has_list(self, provider: str) -> bool:
-        return provider in LISTS
 
     async def ensure(self, provider: str) -> None:
         """Make the provider's list fresh, when it publishes one. Never raises: a list

@@ -18,8 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from backend.api import mcp_tools
-from backend.api.v1.impact import _model as impact_model
-from backend.api.v1.impact import get_impact_service
+from backend.api.v1.impact import get_impact_service, impact_model
 from backend.domain.access_keys import AccessKey
 from backend.domain.agent_harness import ToolCallRequest, ToolCallResult
 from backend.domain.branching import working_in
@@ -257,77 +256,79 @@ async def _impact_preview(ctx: AgentToolContext, args: BaseModel) -> ToolCallRes
     )
 
 
+async def _collect_rule_issues(
+    ctx: AgentToolContext,
+    args: RunChecksArgs,
+    workspace_id: str,
+    project_id: str,
+) -> list[dict[str, Any]]:
+    rules_svc = getattr(ctx.container, "rule_service", None)
+    if rules_svc is None:
+        candidate = getattr(ctx.container, "rules", None)
+        if candidate is not None and callable(getattr(candidate, "rules", None)):
+            rules_svc = candidate
+    if rules_svc is None:
+        return []
+    from backend.domain.rules import RuleStatus, apply_operations, violations
+
+    issues: list[dict[str, Any]] = []
+    readings = await rules_svc.rules(ctx.scope, workspace_id, project_id)
+    for reading in readings:
+        for violation in reading.broken_by:
+            who = f"{violation.entity_name} {violation.when}".strip()
+            issues.append(
+                {
+                    "kind": "story_rule",
+                    "rule": reading.rule.title,
+                    "message": f"Breaks rule “{reading.rule.title}” for {who}.",
+                }
+            )
+    if not args.operations:
+        return issues
+    active_rules = [r.rule for r in readings if r.rule.status is RuleStatus.ON]
+    if not active_rules:
+        return issues
+    parsed_ops = [parse_operation(item) for item in args.operations]
+    before = await rules_svc.world(workspace_id, project_id, [r.body for r in active_rules])
+    after = apply_operations(before, parsed_ops)
+    for rule in active_rules:
+        already = {v.entity_id for v in violations(rule.id, rule.body, before)}
+        for violation in violations(rule.id, rule.body, after):
+            if violation.entity_id in already:
+                continue
+            who = f"{violation.entity_name} {violation.when}".strip()
+            issues.append(
+                {
+                    "kind": "operation_rule",
+                    "rule": rule.title,
+                    "message": f"Breaks rule “{rule.title}” for {who}.",
+                }
+            )
+    return issues
+
+
 async def _run_checks(ctx: AgentToolContext, args: BaseModel) -> ToolCallResult:
     assert isinstance(args, RunChecksArgs)
     workspace_id = ctx.scope.workspace_id or ""
     project_id = ctx.scope.project_id or ""
-    issues: list[dict[str, Any]] = []
+    data_extra: dict[str, Any] = {}
     with working_in(ctx.branch_id):
-        rules_svc = getattr(ctx.container, "rule_service", None)
-        if rules_svc is None:
-            candidate = getattr(ctx.container, "rules", None)
-            if candidate is not None and callable(getattr(candidate, "rules", None)):
-                rules_svc = candidate
-        if rules_svc is not None:
-            from backend.domain.rules import RuleStatus, apply_operations, violations
+        issues = await _collect_rule_issues(ctx, args, workspace_id, project_id)
+        studio_svc = getattr(ctx.container, "studio_service", None)
+        if args.plan_id and args.draft_text is not None and studio_svc is not None:
+            from backend.domain.check_passes import CheckPass
 
-            readings = await rules_svc.rules(ctx.scope, workspace_id, project_id)
-            for reading in readings:
-                for violation in reading.broken_by:
-                    who = f"{violation.entity_name} {violation.when}".strip()
-                    issues.append(
-                        {
-                            "kind": "story_rule",
-                            "rule": reading.rule.title,
-                            "message": f"Breaks rule “{reading.rule.title}” for {who}.",
-                        }
-                    )
-            if args.operations:
-                parsed_ops = [parse_operation(item) for item in args.operations]
-                active_rules = [r.rule for r in readings if r.rule.status is RuleStatus.ON]
-                if active_rules:
-                    before = await rules_svc.world(
-                        workspace_id, project_id, [r.body for r in active_rules]
-                    )
-                    after = apply_operations(before, parsed_ops)
-                    for rule in active_rules:
-                        already = {v.entity_id for v in violations(rule.id, rule.body, before)}
-                        for violation in violations(rule.id, rule.body, after):
-                            if violation.entity_id in already:
-                                continue
-                            who = f"{violation.entity_name} {violation.when}".strip()
-                            issues.append(
-                                {
-                                    "kind": "operation_rule",
-                                    "rule": rule.title,
-                                    "message": f"Breaks rule “{rule.title}” for {who}.",
-                                }
-                            )
-        if args.plan_id and args.draft_text is not None:
-            studio_svc = getattr(ctx.container, "studio_service", None)
-            if studio_svc is not None:
-                from backend.domain.check_passes import CheckPass
-
-                plan = await studio_svc.check_plan(
-                    ctx.scope,
-                    workspace_id,
-                    project_id,
-                    args.plan_id,
-                    args.draft_text,
-                    (CheckPass.CONTINUITY,),
-                )
-                if not args.draft_text.strip():
-                    issues.append(
-                        {
-                            "kind": "draft_empty",
-                            "message": "Draft text is empty.",
-                        }
-                    )
-                data_extra = {"passes_planned": len(plan.materials)}
-            else:
-                data_extra = {}
-        else:
-            data_extra = {}
+            plan = await studio_svc.check_plan(
+                ctx.scope,
+                workspace_id,
+                project_id,
+                args.plan_id,
+                args.draft_text,
+                (CheckPass.CONTINUITY,),
+            )
+            if not args.draft_text.strip():
+                issues.append({"kind": "draft_empty", "message": "Draft text is empty."})
+            data_extra = {"passes_planned": len(plan.materials)}
     data = {"story": project_id, "issue_count": len(issues), "issues": issues[:20], **data_extra}
     return ToolCallResult(
         call_id="",

@@ -199,7 +199,6 @@ _EXTRA_RESET_TABLES: tuple[str, ...] = (
     "connector_requests",
     "connector_devices",
     "connector_codes",
-    "vector_documents",
     "site_search_secrets",
     "site_search_setup",
     "workspace_research_keys",

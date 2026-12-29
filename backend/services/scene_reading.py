@@ -147,7 +147,7 @@ class SceneReadingService:
         """Callers have authorized reading the project."""
         branch_id = await self._branch_id(workspace_id, project_id)
         read = await self._read(workspace_id, project_id, branch_id, plan_id)
-        text = await self._studio._text(workspace_id, project_id, plan_id)  # noqa: SLF001
+        text = await self._studio.scene_text(workspace_id, project_id, plan_id)
         if text is None:
             return ReadingStatus(last=read.last, version_number=None, changed_since=False)
         _, current, versions = await self._sources.version(workspace_id, project_id, text.id)
@@ -159,7 +159,7 @@ class SceneReadingService:
     async def _active(self, workspace_id: str, project_id: str, plan_id: str) -> bool:
         if self._jobs is None:
             return False
-        line = await self._studio._draft_branch(workspace_id, project_id)  # noqa: SLF001
+        line = await self._studio.draft_branch_id(workspace_id, project_id)
         recent = await self._jobs.recent(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -179,11 +179,9 @@ class SceneReadingService:
         *,
         confirmed_tokens: int | None = None,
     ) -> Job:
-        await self._studio._authorize(  # noqa: SLF001
-            scope, workspace_id, project_id, Permission.PROJECT_WRITE
-        )
-        await self._studio._scene(scope, workspace_id, project_id, plan_id)  # noqa: SLF001
-        text = await self._studio._text(workspace_id, project_id, plan_id)  # noqa: SLF001
+        await self._studio.authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
+        await self._studio.require_scene(scope, workspace_id, project_id, plan_id)
+        text = await self._studio.scene_text(workspace_id, project_id, plan_id)
         if text is None:
             raise ValidationError("There is nothing written for this scene to read yet.")
         if await self._active(workspace_id, project_id, plan_id):
@@ -212,7 +210,7 @@ class SceneReadingService:
         branch = await self._journal.working_branch(
             workspace_id=workspace_id, project_id=project_id
         )
-        return await self._runner.submit(  # type: ignore[no-any-return]
+        return await self._runner.submit(
             scope,
             workspace_id,
             project_id,
@@ -300,7 +298,7 @@ class SceneReadingService:
         head = await self._canon.get_head(
             workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
         )
-        scene = await self._studio._scene(scope, workspace_id, project_id, plan_id)  # noqa: SLF001
+        scene = await self._studio.require_scene(scope, workspace_id, project_id, plan_id)
         # The scene's story time; facts read from it start then (EXT-007).
         starts = scene_time(scene.details)
         guesses = 0
@@ -412,9 +410,7 @@ class SceneReadingService:
             await ctx.step("Suggesting the threads the scene moves or opens", 96)
             async with ctx.holding():
                 # The scene as it is now, so the change adds to what the author has.
-                scene = await self._studio._scene(  # noqa: SLF001
-                    scope, workspace_id, project_id, plan_id
-                )
+                scene = await self._studio.require_scene(scope, workspace_id, project_id, plan_id)
                 proposal, suggested = await self._workflow.propose_thread_steps(
                     scope,
                     workspace_id,

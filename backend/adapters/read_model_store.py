@@ -13,11 +13,13 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import text
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
+
+VerifyOutcome = Literal["matched", "differed"]
 
 # The first key of the two-key advisory lock taken by ``check_lock``, so it never meets the
 # single-key locks used elsewhere or the journal's story lock (12_012).
@@ -39,7 +41,7 @@ class StoredView:
     verified_revision: int | None = None
     verified_builder: int | None = None
     verified_at: datetime | None = None
-    verify_outcome: str | None = None
+    verify_outcome: VerifyOutcome | None = None
     differences: int | None = None
 
     def trusted(self, builder_version: int) -> bool:
@@ -248,7 +250,7 @@ class PostgresReadModelStore:
                         "sum": checksums[view],
                     },
                 )
-                written += int(result.rowcount or 0)  # type: ignore[attr-defined]
+                written += affected_rows(result)
         return written
 
     async def record_verification(
@@ -314,7 +316,7 @@ class PostgresReadModelStore:
                 ),
                 {"w": workspace_id, "p": project_id, "b": branch_id},
             )
-        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+        return affected_rows(result)
 
 
 __all__ = ["PendingLine", "PostgresReadModelStore", "StoredView"]

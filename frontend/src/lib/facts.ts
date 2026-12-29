@@ -76,7 +76,7 @@ export const JSON_HINTS: Record<string, string> = {
   structured: 'Enter as JSON, for example {"value": {"note": "…"}}',
 }
 
-type FactLike = { subject_id: string; predicate: string; object: unknown }
+export type FactLike = { subject_id: string; predicate: string; object: unknown }
 
 /** A fact as a short sentence in plain words, with entry names. */
 export function factSentence(fact: FactLike, names: Map<string, string>): string {

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -166,8 +165,10 @@ def test_pictures_are_refused_rather_than_dropped() -> None:
 
 
 def test_the_builder_makes_the_service_adapter_from_settings() -> None:
-    settings = SimpleNamespace(
+    settings = Settings(
+        _env_file=None,
         EMBEDDING_PROVIDER="api",
+        EMBEDDING_API_PROVIDER="openai",
         EMBEDDING_API_BASE_URL="https://api.openai.com/v1",
         EMBEDDING_API_KEY="",
         EMBEDDING_API_MODEL="text-embedding-3-small",

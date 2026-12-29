@@ -159,10 +159,10 @@ def purge_expired(dsn: str, *, days: int = DEFAULT_DAYS, dry_run: bool = False) 
         for rule in RULES:
             try:
                 if dry_run:
-                    row = connection.execute(rule.count_sql(), params).fetchone()  # type: ignore[arg-type]
+                    row = connection.execute(rule.count_sql(), params).fetchone()
                     counts[rule.name] = int(row[0]) if row else 0
                 else:
-                    counts[rule.name] = connection.execute(rule.apply_sql(), params).rowcount  # type: ignore[arg-type]
+                    counts[rule.name] = connection.execute(rule.apply_sql(), params).rowcount
             except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
                 counts[rule.name] = 0
     return counts

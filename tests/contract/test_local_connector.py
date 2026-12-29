@@ -257,7 +257,7 @@ class Sheet(BaseModel):
     count: int
 
 
-def _relay_in_thread(container, call):
+def _relay_in_thread(call):
     """Run a gateway call on its own event loop, as a request on the site would."""
     outcome: dict[str, Any] = {}
 
@@ -272,14 +272,27 @@ def _relay_in_thread(container, call):
     return thread, outcome
 
 
+def _wait_for_queued_request(fake_container, device_id: str, *, timeout: float = 2.0) -> None:
+    deadline = time.monotonic() + timeout
+    waiter = threading.Event()
+    while time.monotonic() < deadline:
+        if any(
+            req.device_id == device_id for req in fake_container.connector_store.requests.values()
+        ):
+            return
+        waiter.wait(0.01)
+    raise AssertionError(f"no request was queued for device {device_id}")
+
+
 def _take(device_http, credential, *, attempts: int = 100):
+    waiter = threading.Event()
     for _ in range(attempts):
         polled = _poll(device_http, credential)
         assert polled.status_code == 200, polled.text
         request = polled.json()["request"]
         if request is not None:
             return request
-        time.sleep(0.02)
+        waiter.wait(0.02)
     raise AssertionError("no request reached the device")
 
 
@@ -313,7 +326,6 @@ def test_a_structured_request_goes_to_the_computer_and_its_answer_comes_back(
     assert not capabilities.sees_images
 
     thread, outcome = _relay_in_thread(
-        fake_container,
         lambda: gateway.generate_structured(
             messages=[{"role": "user", "content": "Name the harbour."}],
             response_format=Sheet,
@@ -361,7 +373,6 @@ def test_a_computer_whose_server_ignores_schemas_is_asked_in_words(
     _poll(device_http, credential, capabilities={**CAPABILITIES, "structured_output": False})
     gateway = OpenAIGateway(api_key="", devices=fake_container.connector_service)
     thread, outcome = _relay_in_thread(
-        fake_container,
         lambda: gateway.generate_structured(
             messages=[{"role": "user", "content": "Name it."}],
             response_format=Sheet,
@@ -384,7 +395,6 @@ def test_a_failure_on_the_computer_is_said_in_plain_words(auth_client, device_ht
     _poll(device_http, credential, capabilities=CAPABILITIES)
     gateway = OpenAIGateway(api_key="", devices=fake_container.connector_service)
     thread, outcome = _relay_in_thread(
-        fake_container,
         lambda: gateway.generate_text(
             messages=[{"role": "user", "content": "Write the scene."}],
             max_tokens=100,
@@ -451,14 +461,13 @@ def test_one_computer_cannot_take_or_answer_another_computers_request(
     _poll(device_http, first_credential, capabilities=CAPABILITIES)
     gateway = OpenAIGateway(api_key="", devices=fake_container.connector_service)
     thread, outcome = _relay_in_thread(
-        fake_container,
         lambda: gateway.generate_text(
             messages=[{"role": "user", "content": "x"}],
             max_tokens=10,
             base_url=c.device_address(LOCAL, first),
         ),
     )
-    time.sleep(0.1)
+    _wait_for_queued_request(fake_container, first)
     assert _poll(device_http, second_credential).json()["request"] is None
     request = _take(device_http, first_credential)
     stolen = device_http.post(

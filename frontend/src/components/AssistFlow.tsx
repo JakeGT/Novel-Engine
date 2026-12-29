@@ -140,7 +140,8 @@ export function AssistFlow({ entity, initialType, types, onClose, onManual, resu
       lastKept.current = JSON.stringify(current)
       setKept('saved')
       void refreshWaiting()
-    } catch {
+    } catch (err) {
+      console.warn('Could not auto-save assistant answers.', err)
       setKept('failed')
     }
   }
@@ -295,7 +296,7 @@ export function AssistFlow({ entity, initialType, types, onClose, onManual, resu
             })}
           </div>
           {choices.length < types.length && (
-            <div style={{ marginTop: '0.6rem' }}>
+            <div className="mt-sm">
               <Button size="sm" variant="ghost" onClick={() => setShowAllTypes(true)}>
                 Show all {types.length} types
               </Button>

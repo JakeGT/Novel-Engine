@@ -1,4 +1,3 @@
-import time
 import uuid
 
 import pytest
@@ -15,9 +14,10 @@ def test_uuid7_has_rfc_version_and_variant() -> None:
     assert value.variant == uuid.RFC_4122
 
 
-def test_uuid7_is_time_ordered() -> None:
+def test_uuid7_is_time_ordered(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = iter([1_700_000_000_000_000_000, 1_700_000_000_005_000_000])
+    monkeypatch.setattr("backend.adapters.system.time.time_ns", lambda: next(ticks))
     first = uuid7()
-    time.sleep(0.005)
     second = uuid7()
 
     assert second > first

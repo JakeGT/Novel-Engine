@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -13,10 +17,29 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase
 
 from backend.core.config import Settings
+from backend.core.logging import log_event
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
     """Declarative base for infrastructure metadata and future domain tables."""
+
+
+def affected_rows(result: Any) -> int:
+    """Return the integer affected row count for an executed SQLAlchemy DML result."""
+    if isinstance(result, CursorResult):
+        return int(result.rowcount or 0)
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+def decode_json(value: Any, default: Any = None) -> Any:
+    """Decode a JSON/JSONB database value that may arrive as a JSON string or parsed object."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return json.loads(value) if value else default
+    return value
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
@@ -56,5 +79,11 @@ async def check_database_ready(engine: AsyncEngine) -> bool:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
         return True
-    except Exception:
+    except Exception as error:  # noqa: BLE001 - health probe reports readiness as bool
+        log_event(
+            logger,
+            "database.health_check_failed",
+            level=logging.WARNING,
+            error_type=type(error).__name__,
+        )
         return False

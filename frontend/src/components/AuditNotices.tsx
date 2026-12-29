@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { api, type AuthorNotice } from '../api/client'
+import { api, isApiError, type AuthorNotice } from '../api/client'
 import { auditPath } from '../lib/studio'
 import { fullDate } from '../lib/time'
 import { scopedKey, useProject } from '../project'
@@ -30,11 +30,13 @@ export function AuditNotices({ jobId }: { jobId?: string }) {
     onSuccess: () => client.invalidateQueries({ queryKey: scopedKey(scope, 'notices') }),
   })
   const items = notices.data?.items ?? []
-  if (items.length === 0) return null
+  const loadFailed = notices.isError && !(isApiError(notices.error) && notices.error.status === 404)
+  if (items.length === 0 && !loadFailed) return null
   const headingId = jobId ? 'audit-notice-heading' : 'notices-heading'
   return (
     <section className="card stack tight audit-notices" aria-labelledby={headingId}>
       <h2 id={headingId}>{jobId ? 'Your scheduled audit' : 'Audits you scheduled'}</h2>
+      {loadFailed && <ErrorNotice error={notices.error} prefix="Could not load scheduled audit notices" />}
       <ul className="rows">
         {items.map((item) => {
           const status = STATUS[item.status]

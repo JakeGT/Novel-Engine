@@ -22,7 +22,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["manuscript"])
 
 
 def get_manuscript_service(container: Container = Depends(get_container)) -> ManuscriptService:
-    return container.manuscript_service  # type: ignore[no-any-return]
+    return container.manuscript_service
 
 
 class ManuscriptTkModel(BaseModel):

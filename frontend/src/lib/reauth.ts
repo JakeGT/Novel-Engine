@@ -42,6 +42,11 @@ async function signedInNow(): Promise<boolean> {
   }
 }
 
+/** Touch the current session so an open tab does not time out from disuse. */
+export function pingSession(): Promise<boolean> {
+  return signedInNow()
+}
+
 /** Look now, rather than at the next interval (the author says they have signed in). */
 export async function checkSignedIn(): Promise<boolean> {
   if (!(await signedInNow())) return false

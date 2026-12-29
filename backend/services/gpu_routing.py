@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -57,10 +58,14 @@ class GpuRoutingService:
         webhook_secret: str | None = None,
         updated_by: str | None = None,
     ) -> dict[str, Any]:
-        url = self.validate_endpoint_url(base_url) if (enabled or base_url.strip()) else ""
+        url = (
+            await asyncio.to_thread(self.validate_endpoint_url, base_url)
+            if (enabled or base_url.strip())
+            else ""
+        )
         if daily_image_quota < 0 or daily_lora_quota < 0:
             raise ValidationError("Daily quotas cannot be negative.")
-        return await self._store.save_site_setup(  # type: ignore[no-any-return]
+        result: dict[str, Any] = await self._store.save_site_setup(
             base_url=url,
             enabled=enabled,
             daily_image_quota=daily_image_quota,
@@ -69,6 +74,7 @@ class GpuRoutingService:
             webhook_secret=webhook_secret,
             updated_by=updated_by,
         )
+        return result
 
     async def save_workspace_endpoint(
         self,
@@ -80,8 +86,12 @@ class GpuRoutingService:
         bearer_token: str | None = None,
         webhook_secret: str | None = None,
     ) -> dict[str, Any]:
-        url = self.validate_endpoint_url(base_url) if (enabled or base_url.strip()) else ""
-        return await self._store.save_workspace_endpoint(  # type: ignore[no-any-return]
+        url = (
+            await asyncio.to_thread(self.validate_endpoint_url, base_url)
+            if (enabled or base_url.strip())
+            else ""
+        )
+        result: dict[str, Any] = await self._store.save_workspace_endpoint(
             workspace_id,
             base_url=url,
             enabled=enabled,
@@ -89,6 +99,7 @@ class GpuRoutingService:
             bearer_token=bearer_token,
             webhook_secret=webhook_secret,
         )
+        return result
 
     async def resolve(
         self,
@@ -122,21 +133,27 @@ class GpuRoutingService:
                 "Custom workflows are only allowed on your workspace's own picture server."
             )
         day = today_utc()
-        img_used, lora_used = await self._store.get_usage(workspace_id, day)
         img_cap = int(site_row.get("daily_image_quota") or 0)
         lora_cap = int(site_row.get("daily_lora_quota") or 0)
-        if reserve_images > 0 and img_used + reserve_images > img_cap:
-            raise RateLimitedError(
-                f"Daily site picture quota reached ({img_used}/{img_cap}). Connect your own GPU server to continue."
-            )
-        if reserve_loras > 0 and lora_used + reserve_loras > lora_cap:
-            raise RateLimitedError(
-                f"Daily site LoRA training quota reached ({lora_used}/{lora_cap}). Connect your own GPU server to continue."
-            )
         if reserve_images > 0 or reserve_loras > 0:
-            await self._store.record_usage(
-                workspace_id, day, images=reserve_images, loras=reserve_loras
+            allowed, img_used, lora_used = await self._store.reserve_usage(
+                workspace_id,
+                day,
+                images=reserve_images,
+                loras=reserve_loras,
+                image_cap=img_cap,
+                lora_cap=lora_cap,
             )
+            if not allowed:
+                if reserve_images > 0 and img_used + reserve_images > img_cap:
+                    raise RateLimitedError(
+                        f"Daily site picture quota reached ({img_used}/{img_cap}). "
+                        "Connect your own GPU server to continue."
+                    )
+                raise RateLimitedError(
+                    f"Daily site LoRA training quota reached ({lora_used}/{lora_cap}). "
+                    "Connect your own GPU server to continue."
+                )
         return GpuEndpointConfig(
             tier="site",
             base_url=str(site_row["base_url"]),

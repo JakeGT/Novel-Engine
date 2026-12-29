@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { nextRowKey } from '../lib/keys'
 import { api, type CanonEntity, type Fact, type KnowsCheck, type PlanItem, type SceneCondition } from '../api/client'
 import { factSentence } from '../lib/facts'
 import { emptyPattern, KINDS, type CheckKind } from '../lib/rules'
@@ -92,13 +93,19 @@ export function SceneConditionsDialog({
   const active = entries.filter((entry) => entry.lifecycle === 'active')
   const characters = active.filter((entry) => entry.type === 'Character')
   const allFacts = (facts.data?.items ?? []).filter((fact) => !fact.closed_revision)
-  const [rows, setRows] = useState<SceneCondition[]>(scene.conditions)
+  const [rows, setRows] = useState<Array<SceneCondition & { _key: string }>>(() =>
+    scene.conditions.map((row) => ({ ...row, _key: nextRowKey('cond') })),
+  )
   const [tried, setTried] = useState(false)
 
+  const strippedRows = rows.map(({ _key: _unused, ...rest }) => {
+    void _unused
+    return rest
+  })
   const save = useCanonWrite(
     (expectedRevision) =>
       api.setSceneConditions(scope, scene.id, {
-        conditions: rows.map((row) =>
+        conditions: strippedRows.map((row) =>
           row.words !== undefined && row.words !== null
             ? { when: row.when, strength: row.strength, words: row.words.trim() }
             : row,
@@ -107,15 +114,19 @@ export function SceneConditionsDialog({
       }),
     onClose,
   )
-  const change = (index: number, next: SceneCondition) => setRows(rows.map((row, at) => (at === index ? next : row)))
+  const change = (index: number, next: SceneCondition) =>
+    setRows(rows.map((row, at) => (at === index ? { ...next, _key: row._key } : row)))
   const add = (when: When) =>
     setRows([
       ...rows,
-      active.length > 0 ? structured(when, 'hard', active[0].id, predicates[0] ?? '') : inWords(when, 'hard'),
+      {
+        ...(active.length > 0 ? structured(when, 'hard', active[0].id, predicates[0] ?? '') : inWords(when, 'hard')),
+        _key: nextRowKey('cond'),
+      },
     ])
   const blank = (row: SceneCondition) => row.words !== undefined && row.words !== null && !row.words.trim()
   const full = rows.length >= MAX_CONDITIONS
-  const unchanged = JSON.stringify(rows) === JSON.stringify(scene.conditions)
+  const unchanged = JSON.stringify(strippedRows) === JSON.stringify(scene.conditions)
 
   const group = (when: When, heading: string, hint: string) => (
     <section className="stack tight" aria-label={heading}>
@@ -131,7 +142,7 @@ export function SceneConditionsDialog({
         const number = rows.slice(0, index + 1).filter((other) => other.when === when).length
         const name = `${heading}, condition ${number}`
         return (
-          <fieldset className="rule-builder stack tight" key={index}>
+          <fieldset className="rule-builder stack tight" key={row._key}>
             <legend className="sr-only">{name}</legend>
             <div className="rule-line">
               <select

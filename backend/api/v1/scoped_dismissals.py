@@ -26,7 +26,7 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["checks"])
 
 
 def get_scoped(container: Container = Depends(get_container)) -> ScopedDismissalService:
-    return container.scoped_dismissals  # type: ignore[no-any-return]
+    return container.scoped_dismissals
 
 
 class ScopedDismissalModel(BaseModel):
@@ -72,9 +72,9 @@ def scoped_model(view: ScopedView) -> ScopedDismissalModel:
     item = view.dismissal
     return ScopedDismissalModel(
         id=item.id,
-        kind=item.kind.value,  # type: ignore[arg-type]
+        kind=item.kind.value,
         code=item.code,
-        applies=item.scope.value,  # type: ignore[arg-type]
+        applies=item.scope.value,
         applies_to=view.applies_to,
         entity_id=item.entity_id,
         from_plan_id=item.from_plan_id,

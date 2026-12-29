@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-import contextlib
+import logging
 from datetime import datetime
 from typing import Any
 
@@ -43,6 +43,7 @@ from backend.api.v1.canon_assist import (
 from backend.api.v1.canon_characters import DiscardedItemModel, ProposalIssueModel
 from backend.api.v1.router import _provider_context
 from backend.core.config import Settings
+from backend.core.logging import log_event
 from backend.domain.assist import AssistAnswer, AssistKind, AssistQuestion
 from backend.domain.conversations import (
     RunKind,
@@ -72,6 +73,7 @@ from backend.services.conversation_service import (
 from backend.services.credential_service import CredentialService
 from backend.services.usage_service import ProviderUsageService
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/projects/{project_id}/assist", tags=["canon-assist"])
 
 
@@ -372,8 +374,16 @@ async def premise_round(
         )
     except Exception:
         # Nothing came of it: the words are not kept.
-        with contextlib.suppress(Exception):
+        try:
             await sessions.close(scope, workspace_id, project_id, session.id)
+        except Exception as cleanup_error:  # noqa: BLE001 - preserve the original failure
+            log_event(
+                logger,
+                "conversations.session_close_failed",
+                level=logging.WARNING,
+                exc_info=True,
+                error_type=type(cleanup_error).__name__,
+            )
         raise
     finally:
         spent = guard.used

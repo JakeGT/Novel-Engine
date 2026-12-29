@@ -177,7 +177,7 @@ async def impact_preview(call: ToolCall) -> dict[str, Any]:
             impact = await svc.for_entry(scope, ws, prj, args.entity_id)
         else:
             raise ValidationError("Provide either mutation_id or entity_id.")
-    return {"story": prj, **impact_api._model(impact).model_dump(mode="json")}
+    return {"story": prj, **impact_api.impact_model(impact).model_dump(mode="json")}
 
 
 async def list_comments(call: ToolCall) -> dict[str, Any]:

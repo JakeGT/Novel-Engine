@@ -58,7 +58,7 @@ class ComfyClient:
                 outputs.append(
                     {
                         "index": idx,
-                        "png_b64_sha256": hashlib.sha256(png).hexdigest(),
+                        "sha256": hashlib.sha256(png).hexdigest(),
                         "width": min(width, 256),
                         "height": min(height, 256),
                         "seed": seed + idx,

@@ -317,7 +317,7 @@ def _model(item: PlanItem) -> PlanItemModel:
         intent=scene_intent(item.details),
         conditions=scene_conditions(item.details),
         reveals=scene_reveals(item.details),
-        when=scene_time(item.details),  # type: ignore[arg-type]
+        when=scene_time(item.details),
         path=arc_path(item.details),
         created_revision=item.created_revision,
     )
