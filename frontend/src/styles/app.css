@@ -50,11 +50,6 @@ h4 {
 }
 
 h1,
-.display {
-  font-weight: 420;
-  letter-spacing: -0.025em;
-}
-
 h1 {
   font-size: clamp(2.2rem, 4.2vw, 3.1rem);
   line-height: 1.04;
@@ -235,12 +230,12 @@ ol {
 .btn.danger {
   background: var(--danger-solid);
   border-color: var(--danger-solid);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 .btn.danger:hover:not([disabled]) {
   filter: brightness(0.93);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 .btn.danger-quiet {
@@ -757,7 +752,7 @@ h2.eyebrow {
   place-items: start center;
   padding: 8vh 1rem 2rem;
   overflow-y: auto;
-  background: rgba(26, 20, 12, 0.55);
+  background: var(--backdrop-bg);
   animation: fade 0.15s ease-out;
 }
 
@@ -1122,7 +1117,7 @@ h2.eyebrow {
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgba(26, 20, 12, 0.5);
+    background: var(--scrim-bg);
     border: 0;
   }
 
@@ -5156,10 +5151,10 @@ textarea.mono {
 }
 
 .tk-highlight {
-  background: rgba(234, 179, 8, 0.28);
-  border-radius: 3px;
+  background: var(--warn-soft);
+  border-radius: var(--radius-s);
   padding: 0 0.2em;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
 }
 
@@ -5241,4 +5236,183 @@ textarea.mono {
     break-before: auto;
     page-break-before: auto;
   }
+}
+
+/* Reusable compact layout helpers (SLOP-063) */
+.panel-compact {
+  padding: 0.75rem;
+}
+
+.panel-sm {
+  padding: 0.5rem 0.75rem;
+}
+
+.panel-inset {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.panel-subtle {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+
+.list-reset {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.row-wrap {
+  flex-wrap: wrap;
+}
+
+.row-center {
+  align-items: center;
+}
+
+.row-baseline {
+  align-items: baseline;
+}
+
+.row-end {
+  align-items: flex-end;
+}
+
+.gap-xs {
+  gap: 0.25rem;
+}
+
+.gap-sm {
+  gap: 0.5rem;
+}
+
+.gap-md {
+  gap: 0.75rem;
+}
+
+.gap-lg {
+  gap: 1rem;
+}
+
+.stack-xs {
+  gap: 0.25rem;
+}
+
+.stack-sm {
+  gap: 0.5rem;
+}
+
+.stack-md {
+  gap: 0.75rem;
+}
+
+.grid-auto-fit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+}
+
+.grid-auto-fit-sm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem;
+}
+
+.grid-auto-fit-lg {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+
+.block {
+  display: block;
+}
+
+.flex-grow {
+  flex: 1 1 auto;
+}
+
+.field-grow {
+  flex: 1 1 12rem;
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+}
+
+.mt-xs {
+  margin-top: 0.25rem;
+}
+
+.mt-sm {
+  margin-top: 0.5rem;
+}
+
+.mt-md {
+  margin-top: 0.75rem;
+}
+
+.mt-lg {
+  margin-top: 1rem;
+}
+
+.mb-sm {
+  margin-bottom: 0.5rem;
+}
+
+.divider-top {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.preview-img {
+  width: 100%;
+  border-radius: var(--radius-m);
+  display: block;
+}
+
+.preview-img-contain {
+  width: 100%;
+  max-height: 22rem;
+  object-fit: contain;
+  border-radius: var(--radius-m);
+  display: block;
+}
+
+.patch-ins {
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.comment-quote {
+  margin: 0;
+  padding-left: 0.6rem;
+  border-left: 2px solid currentColor;
+}
+
+.comment-reply {
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line);
+}
+
+.ordered-list {
+  padding-left: 1.25rem;
+}
+
+.stat-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0.2rem 0 0;
+}
+
+.progress-track {
+  height: 8px;
+  background: var(--line);
+  border-radius: var(--radius-m);
+  overflow: hidden;
 }

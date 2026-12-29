@@ -364,8 +364,16 @@ class InMemoryGraphRepository:
         ]
         return True
 
-    def delete_edge(self, edge_id: str) -> None:
-        self.edges = [edge for edge in self.edges if getattr(edge, "id", None) != edge_id]
+    def delete_edge(self, edge_id: str, *, workspace_id: str, project_id: str) -> None:
+        self.edges = [
+            edge
+            for edge in self.edges
+            if not (
+                getattr(edge, "id", None) == edge_id
+                and edge.workspace_id == workspace_id
+                and edge.project_id == project_id
+            )
+        ]
 
     def close(self) -> None:
         self.close_calls += 1

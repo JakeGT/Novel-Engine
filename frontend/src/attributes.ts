@@ -1,8 +1,15 @@
 // Helpers for turning schema-governed attribute definitions into form state and back.
 
+import { nextRowKey } from './lib/keys'
+
 export interface AttributeRow {
+  id?: string
   key: string
   value: string
+}
+
+export function emptyAttributeRow(): AttributeRow {
+  return { id: nextRowKey('attr'), key: '', value: '' }
 }
 
 type JsonSchema = Record<string, unknown>
@@ -129,6 +136,7 @@ export function parseSchemaValues(
 
 export function toRows(attributes: Record<string, unknown> | undefined): AttributeRow[] {
   return Object.entries(attributes ?? {}).map(([key, value]) => ({
+    id: nextRowKey('attr'),
     key,
     value: typeof value === 'string' ? value : JSON.stringify(value),
   }))

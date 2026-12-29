@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 /**
  * Renders an image fetched with workspace/branch headers as an object URL,
@@ -21,11 +21,16 @@ export function ScopedImage({
     key: cacheKey,
     url: null,
   })
+  const loadRef = useRef(load)
+  useEffect(() => {
+    loadRef.current = load
+  }, [load])
 
   useEffect(() => {
     let active = true
     let created: string | null = null
-    void load()
+    void loadRef
+      .current()
       .then((nextUrl) => {
         if (!active) {
           if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(nextUrl)
@@ -34,15 +39,16 @@ export function ScopedImage({
         created = nextUrl
         setLoaded({ key: cacheKey, url: nextUrl })
       })
-      .catch(() => {
-        if (active) setLoaded({ key: cacheKey, url: null })
+      .catch((err: unknown) => {
+        if (active) {
+          console.warn('Could not load scoped image.', err)
+          setLoaded({ key: cacheKey, url: null })
+        }
       })
     return () => {
       active = false
       if (created && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(created)
     }
-    // `cacheKey` encodes all scope and resource identifiers for `load`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey])
 
   const url = loaded.key === cacheKey ? loaded.url : null

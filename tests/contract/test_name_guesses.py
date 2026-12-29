@@ -131,7 +131,12 @@ def test_limited_names_read_only_each_texts_newest_words(auth_client, fake_conta
     store = fake_container.sources
     listed: list[str] = []
     fetched: list[str] = []
-    list_versions, get_version = store.list_versions, store.get_version
+    batched: list[list[str]] = []
+    list_versions, get_version, latest_versions_for = (
+        store.list_versions,
+        store.get_version,
+        store.latest_versions_for,
+    )
 
     async def counting_list(**kwargs):
         listed.append(kwargs["source_id"])
@@ -141,7 +146,13 @@ def test_limited_names_read_only_each_texts_newest_words(auth_client, fake_conta
         fetched.append(kwargs["version_id"])
         return await get_version(**kwargs)
 
-    store.list_versions, store.get_version = counting_list, counting_get
+    async def counting_batch(**kwargs):
+        batched.append(list(kwargs["source_ids"]))
+        return await latest_versions_for(**kwargs)
+
+    store.list_versions = counting_list
+    store.get_version = counting_get
+    store.latest_versions_for = counting_batch
     workspace_id, project_id, _ = next(iter(store.sources))
     found = asyncio.run(
         fake_container.context_service._with_limited_phrases(  # noqa: SLF001
@@ -150,5 +161,6 @@ def test_limited_names_read_only_each_texts_newest_words(auth_client, fake_conta
     )
 
     assert listed == []
-    assert fetched == [latest]
+    assert fetched == []
+    assert batched == [[text]]
     assert found and all(passage.version_id == latest for passage in found)

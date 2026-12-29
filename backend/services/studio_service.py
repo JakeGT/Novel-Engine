@@ -14,6 +14,7 @@ import logging
 import math
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -712,6 +713,45 @@ class StudioService:
             workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
         )
         return {source_id: plan_id for plan_id, source_id in links}
+
+    async def linked_elsewhere(self, workspace_id: str, project_id: str, source_id: str) -> bool:
+        """Return True when ``source_id`` is linked to a scene in another branch."""
+        branch_id = await self._branch_id(workspace_id, project_id)
+        return bool(
+            await self._store.linked_elsewhere(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                branch_id=branch_id,
+                source_id=source_id,
+            )
+        )
+
+    async def current_prose_by_scene(
+        self, workspace_id: str, project_id: str, scene_ids: Sequence[str] | None = None
+    ) -> dict[str, str]:
+        """Batch-load latest scene prose text by plan_id for the working branch."""
+        branch_id = await self._branch_id(workspace_id, project_id)
+        links = dict(
+            await self._store.manuscripts_for(
+                workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
+            )
+        )
+        wanted = set(scene_ids) if scene_ids is not None else None
+        selected = {
+            plan_id: source_id
+            for plan_id, source_id in links.items()
+            if wanted is None or plan_id in wanted
+        }
+        if not selected:
+            return {}
+        latest = await self._sources.latest_versions_for(
+            workspace_id, project_id, list(dict.fromkeys(selected.values()))
+        )
+        return {
+            plan_id: (latest[source_id].content or "")
+            for plan_id, source_id in selected.items()
+            if source_id in latest
+        }
 
     async def _draft_branch(self, workspace_id: str, project_id: str) -> str | None:
         branch = await self._journal.working_branch(
@@ -2026,8 +2066,14 @@ class StudioService:
                                                 found_issues.append(
                                                     f"Double-check story rule “{reading.rule.title}” for {v.entity_name}."
                                                 )
-                            except Exception:  # noqa: BLE001 - deterministic hint best-effort
-                                pass
+                            except Exception as error:  # noqa: BLE001 - deterministic hint best-effort
+                                log_event(
+                                    logger,
+                                    "studio.verify_rule_hints_failed",
+                                    level=logging.WARNING,
+                                    exc_info=True,
+                                    error_type=type(error).__name__,
+                                )
                         return found_issues
 
                     async with ctx.holding():

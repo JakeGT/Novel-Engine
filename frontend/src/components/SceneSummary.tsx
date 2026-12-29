@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, type PlanItem, type SceneSummaries, type SceneSummary } from '../api/client'
+import { pollWhile } from '../lib/polling'
 import { isFinished } from '../lib/studio'
 import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
@@ -23,8 +24,12 @@ const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
  */
 export function SceneSummaryPanel({ scene }: { scene: PlanItem }) {
   const { scope, canWrite } = useProject()
+  const { workspaceId, projectId, branchId } = scope
   const client = useQueryClient()
-  const key = scopedKey(scope, 'scene-summary', scene.id)
+  const key = useMemo(
+    () => scopedKey({ workspaceId, projectId, branchId }, 'scene-summary', scene.id),
+    [workspaceId, projectId, branchId, scene.id],
+  )
   const summary = useQuery({ queryKey: key, queryFn: () => api.sceneSummary(scope, scene.id) })
   const [jobId, setJobId] = useState<string | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
@@ -33,13 +38,12 @@ export function SceneSummaryPanel({ scene }: { scene: PlanItem }) {
     queryKey: scopedKey(scope, 'scene-summary-job', jobId),
     queryFn: () => api.job(scope, jobId as string),
     enabled: Boolean(jobId),
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data) ? false : JOB_EVERY),
+    refetchInterval: (query) => pollWhile(query, JOB_EVERY, (data) => !(data && isFinished(data))),
   })
   const done = isFinished(job.data)
   useEffect(() => {
     if (done) void client.invalidateQueries({ queryKey: key })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [done])
+  }, [done, client, key])
   const refresh = (next: SceneSummaries) => {
     client.setQueryData(key, next)
     // Later scenes' contexts read the kept summary.
@@ -74,6 +78,7 @@ export function SceneSummaryPanel({ scene }: { scene: PlanItem }) {
     <section className="stack tight scene-summary" aria-labelledby={`summary-${scene.id}`}>
       <h3 id={`summary-${scene.id}`}>Summary for later scenes</h3>
       <ErrorNotice error={summary.error} prefix="Could not find this scene’s summary" />
+      <ErrorNotice error={job.error} prefix="Could not check summary progress" />
       {data && !data.has_prose && (
         <p className="muted small">
           When this scene is written, you can keep a short summary of it here. Until then, later

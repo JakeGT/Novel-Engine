@@ -16,10 +16,6 @@ class HistoryError(RuntimeError):
     """Raised when a history or inspection request cannot be satisfied."""
 
 
-class CanonTagError(HistoryError):
-    """Raised when a tag operation is invalid."""
-
-
 class RevisionSummary(BaseModel):
     """A committed revision, without exposing raw operation payloads."""
 

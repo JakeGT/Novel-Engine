@@ -67,7 +67,7 @@ def event_times(events: list[Event]) -> dict[str, Resolved]:
 
 
 def _bound(value: float) -> float | None:
-    return None if math.isinf(value) else value
+    return value if math.isfinite(value) else None
 
 
 @dataclass(frozen=True)

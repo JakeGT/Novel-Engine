@@ -21,6 +21,7 @@ from backend.api.dependencies import (
     get_usage_service,
 )
 from backend.api.v1.assistant_settings import confirmed_tokens, get_assist_budget
+from backend.api.v1.canon_mutations import ValidationIssueModel
 from backend.api.v1.router import _provider_context
 from backend.core.config import Settings
 from backend.domain.identity import AccessScope
@@ -82,11 +83,8 @@ class DiscardedItemModel(BaseModel):
     reason: str
 
 
-class ProposalIssueModel(BaseModel):
-    ordinal: int
-    code: str
-    message: str
-    severity: str
+class ProposalIssueModel(ValidationIssueModel):
+    pass
 
 
 class CharacterProposalModel(BaseModel):

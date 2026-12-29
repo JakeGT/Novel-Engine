@@ -106,7 +106,8 @@ class ModelCapabilityService:
 
     def lookup(self, provider: str, model: str) -> ModelCapability | None:
         """What is known of one model: the operator's table over the provider's list."""
-        listed = self._known.get(provider, {}).get(model)
+        by_provider = self._known.get(provider)
+        listed = by_provider.get(model) if by_provider is not None else None
         chosen = self._operator(provider, model)
         if chosen is None:
             return listed

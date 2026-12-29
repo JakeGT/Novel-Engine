@@ -8,6 +8,7 @@ import {
   type SchemaVersion,
 } from '../api/client'
 import { schemaFields } from '../attributes'
+import { nextRowKey } from '../lib/keys'
 import { RoleRoutesCard } from '../components/AiRoutingPanels'
 import { Icon } from '../components/icons'
 import {
@@ -71,6 +72,7 @@ const OBJECT_KINDS: { value: string; label: string }[] = [
 ]
 
 interface FieldRow {
+  id: string
   label: string
   kind: string
   values: string
@@ -192,6 +194,7 @@ function TypeDialog({
   const [description, setDescription] = useState(String(existing?.description ?? ''))
   const [rows, setRows] = useState<FieldRow[]>(
     ((existing?.fields as Record<string, unknown>[] | undefined) ?? []).map((field) => ({
+      id: nextRowKey('field'),
       label: words(String(field.name)),
       kind: String(field.field_type),
       values: ((field.values as string[] | undefined) ?? []).join(', '),
@@ -276,7 +279,7 @@ function TypeDialog({
             harder once entries use it.
           </p>
           {rows.map((row, index) => (
-            <div key={index} className="card quiet stack tight" style={{ padding: '0.8rem' }}>
+            <div key={row.id} className="card quiet stack tight panel-compact">
               <div className="grid-2">
                 <label className="mini">
                   <span>Name</span>
@@ -337,7 +340,7 @@ function TypeDialog({
             <Button
               size="sm"
               icon="plus"
-              onClick={() => setRows((current) => [...current, { label: '', kind: 'string', values: '', required: false }])}
+              onClick={() => setRows((current) => [...current, { id: nextRowKey('field'), label: '', kind: 'string', values: '', required: false }])}
             >
               Add a field
             </Button>

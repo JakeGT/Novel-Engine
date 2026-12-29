@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
@@ -23,6 +23,9 @@ from backend.domain.ai_routing import (
 )
 from backend.domain.errors import CapabilityUnavailableError
 from backend.domain.identity import utcnow
+
+if TYPE_CHECKING:
+    from backend.adapters.credentials import RekeyReport, VerifyReport
 
 
 def _hint(secret: str) -> str:
@@ -624,7 +627,7 @@ class PostgresAiRoutingStore:
         dry_run: bool = True,
         include_revoked: bool = False,
         audit_actor: str = "operator:rekey",
-    ) -> Any:
+    ) -> RekeyReport:
         del include_revoked, audit_actor
         from backend.adapters.credentials import RekeyedCredential, RekeyReport
 
@@ -694,7 +697,7 @@ class PostgresAiRoutingStore:
                     )
         return report
 
-    async def verify(self, *, include_revoked: bool = False) -> Any:
+    async def verify(self, *, include_revoked: bool = False) -> VerifyReport:
         del include_revoked
         from backend.adapters.credentials import VerifyReport
 

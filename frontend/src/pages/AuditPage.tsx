@@ -8,8 +8,9 @@ import { JobProgress } from '../components/StudioWork'
 import { SubagentAuditDrawer } from '../components/SubagentAuditDrawer'
 import { Badge, Button, ErrorNotice, Loading } from '../components/ui'
 import { AUDIT_STATUS, NOTE_KINDS, PASS_NAMES, isFinished, scenePath, tokenCount } from '../lib/studio'
+import { pollWhile } from '../lib/polling'
 import { fullDate } from '../lib/time'
-import { plural } from '../lib/words'
+import { formatPercent, plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 
 /**
@@ -27,7 +28,8 @@ export function AuditPage() {
   const audit = useQuery({
     queryKey: key,
     queryFn: () => api.audit(scope, jobId),
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data.job) ? false : REPORT_EVERY),
+    refetchInterval: (query) =>
+      pollWhile(query, REPORT_EVERY, (data) => !(data && isFinished(data.job))),
   })
   const running = Boolean(audit.data && !isFinished(audit.data.job))
   const jobKey = scopedKey(scope, 'audit-job', jobId)
@@ -35,7 +37,7 @@ export function AuditPage() {
     queryKey: jobKey,
     queryFn: () => api.job(scope, jobId),
     enabled: running,
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data) ? false : JOB_EVERY),
+    refetchInterval: (query) => pollWhile(query, JOB_EVERY, (data) => !(data && isFinished(data))),
   })
   const ended = Boolean(running && live.data && isFinished(live.data))
   useEffect(() => {
@@ -88,6 +90,7 @@ export function AuditPage() {
         </p>
       </header>
 
+      <ErrorNotice error={live.error} prefix="Could not check audit progress" />
       {!finished && !isFinished(job) && (
         <JobProgress job={job} stopping={stop.isPending} error={stop.error} onStop={() => stop.mutate()} />
       )}
@@ -253,9 +256,7 @@ function Quote({ text, to }: { text: string; to: string | null }) {
 
 // --- across the scenes: voice and relationships (CON-018, CON-011) -------------------
 
-function percent(value: number | null | undefined): string {
-  return value == null ? '—' : `${Math.round(value * 100)}%`
-}
+const percent = formatPercent
 
 /** How voice and relationships move across the scenes the audit read. Free, no model. */
 function Drift({ jobId }: { jobId: string }) {
@@ -379,7 +380,8 @@ function Corrections({ jobId }: { jobId: string }) {
   const plans = useQuery({
     queryKey: key,
     queryFn: () => api.corrections(scope, jobId),
-    refetchInterval: (query) => (query.state.data?.jobs.some((job) => !isFinished(job)) ? 2_000 : false),
+    refetchInterval: (query) =>
+      pollWhile(query, 2_000, (data) => Boolean(data?.jobs.some((job) => !isFinished(job)))),
   })
   const estimate = useQuery({
     queryKey: scopedKey(scope, 'corrections-estimate', jobId),

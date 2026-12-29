@@ -1933,6 +1933,8 @@
         "properties": {
           "confidence": {
             "default": 1.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Confidence",
             "type": "number"
           },
@@ -3218,6 +3220,8 @@
         "properties": {
           "confidence": {
             "default": 1.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Confidence",
             "type": "number"
           },
@@ -7752,6 +7756,44 @@
           }
         },
         "title": "CreateInvitationRequest",
+        "type": "object"
+      },
+      "CreateLinkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Version Id"
+          },
+          "expected_revision": {
+            "default": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "role": {
+            "default": "EVIDENCE_FOR",
+            "title": "Role",
+            "type": "string"
+          },
+          "target_id": {
+            "default": "",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_record_type": {
+            "default": "entity",
+            "title": "Target Record Type",
+            "type": "string"
+          }
+        },
+        "title": "CreateLinkRequest",
         "type": "object"
       },
       "CreateLoraDatasetRequest": {
@@ -12310,9 +12352,11 @@
         "type": "object"
       },
       "InpaintVisualDraftRequest": {
+        "additionalProperties": false,
         "properties": {
           "extra_prompt": {
             "default": "",
+            "maxLength": 1000,
             "title": "Extra Prompt",
             "type": "string"
           },
@@ -19519,6 +19563,85 @@
         "title": "RegionRequest",
         "type": "object"
       },
+      "RegisterAssetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "RegisterAssetRequest",
+        "type": "object"
+      },
+      "RegisterVersionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "attribution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution"
+          },
+          "authority": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authority"
+          },
+          "licence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence"
+          },
+          "object_key": {
+            "default": "",
+            "title": "Object Key",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          }
+        },
+        "title": "RegisterVersionRequest",
+        "type": "object"
+      },
       "Relative": {
         "additionalProperties": false,
         "description": "So long before or after an event: \"three years before the war\".",
@@ -20102,6 +20225,18 @@
           "id"
         ],
         "title": "RetireEventOp",
+        "type": "object"
+      },
+      "RetireLinkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "default": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "title": "RetireLinkRequest",
         "type": "object"
       },
       "RetirePlanItemOp": {
@@ -24503,6 +24638,29 @@
           "expected_revision"
         ],
         "title": "SetSceneTimeRequest",
+        "type": "object"
+      },
+      "SetTagRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "title": "SetTagRequest",
         "type": "object"
       },
       "SetWorkspaceKeptRequest": {
@@ -33663,9 +33821,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
-                "title": "Payload",
-                "type": "object"
+                "$ref": "#/components/schemas/RegisterAssetRequest"
               }
             }
           },
@@ -33948,9 +34104,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
-                "title": "Payload",
-                "type": "object"
+                "$ref": "#/components/schemas/CreateLinkRequest"
               }
             }
           },
@@ -34117,9 +34271,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
-                "title": "Payload",
-                "type": "object"
+                "$ref": "#/components/schemas/RegisterVersionRequest"
               }
             }
           },
@@ -42291,9 +42443,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
-                "title": "Payload",
-                "type": "object"
+                "$ref": "#/components/schemas/RetireLinkRequest"
               }
             }
           },
@@ -51189,9 +51339,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
-                "title": "Body",
-                "type": "object"
+                "$ref": "#/components/schemas/SetTagRequest"
               }
             }
           },

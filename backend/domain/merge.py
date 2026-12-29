@@ -35,7 +35,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from backend.domain.canon.assertions import Belief, Fact
+from backend.domain.canon.assertions import Belief, Fact, FactVisibility
 from backend.domain.canon.entities import CanonEntity
 from backend.domain.canon.events import Event, EventParticipant
 from backend.domain.canon.marks import (
@@ -427,7 +427,9 @@ def expand(
                 valid_until=fact.valid_until,
                 starts=fact.starts,
                 ends=fact.ends,
-                visibility=fact.visibility if fact.visibility.value != "ordinary" else None,
+                visibility=fact.visibility
+                if fact.visibility is not FactVisibility.ORDINARY
+                else None,
                 evidence=evidence,
             )
         )

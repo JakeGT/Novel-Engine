@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import json
 import re
@@ -32,21 +31,12 @@ from backend.domain.visuals import (
     VisualTask,
 )
 from backend.services.job_runner import JobContext, JobSubmission
+from backend.services.object_io import decode_bytes as _decode_bytes
+from backend.services.object_io import object_open, object_put
 from backend.services.provider_route import resolve_provider
 
 LORA_TRAIN_JOB = "lora_train"
 CAPTION_PROMPT_VERSION = prompt_version("lora-training-caption")
-
-
-def _decode_bytes(raw: Any) -> bytes:
-    if isinstance(raw, (bytes, bytearray)):
-        return bytes(raw)
-    if isinstance(raw, str) and raw:
-        try:
-            return base64.b64decode(raw, validate=True)
-        except ValueError:
-            return b""
-    return b""
 
 
 class LoraCaptionSheet(BaseModel):
@@ -301,7 +291,8 @@ class LoraService:
             },
             sort_keys=True,
         ).encode("utf-8")
-        stat = self._objects.put(
+        stat = await object_put(
+            self._objects,
             manifest_bytes,
             workspace_id=workspace_id,
             project_id=project_id,
@@ -444,7 +435,8 @@ class LoraService:
             )
             if not weights_bytes:
                 raise ValidationError("Training returned empty or invalid model weights.")
-            w_stat = self._objects.put(
+            w_stat = await object_put(
+                self._objects,
                 weights_bytes,
                 workspace_id=ws,
                 project_id=prj,
@@ -461,8 +453,12 @@ class LoraService:
                 clean_grid = await asyncio.to_thread(strip_metadata, grid_bytes, "image/png")
                 if self._processor is not None:
                     await self._processor.process(clean_grid)
-                g_stat = self._objects.put(
-                    clean_grid, workspace_id=ws, project_id=prj, content_type="image/png"
+                g_stat = await object_put(
+                    self._objects,
+                    clean_grid,
+                    workspace_id=ws,
+                    project_id=prj,
+                    content_type="image/png",
                 )
                 grid_key = g_stat.key
         except Exception:
@@ -500,8 +496,11 @@ class LoraService:
         if adapter is None or not adapter.validation_grid_key:
             raise NotFoundError("Validation grid not found.")
         return bytes(
-            self._objects.open(
-                adapter.validation_grid_key, workspace_id=workspace_id, project_id=project_id
+            await object_open(
+                self._objects,
+                adapter.validation_grid_key,
+                workspace_id=workspace_id,
+                project_id=project_id,
             )
         )
 

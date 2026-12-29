@@ -12,6 +12,15 @@ from backend.graph.schema import Edge, Node
 logger = logging.getLogger(__name__)
 
 
+def validate_cypher_identifier(identifier: str) -> str:
+    """Validate a Neo4j label or relationship type to prevent Cypher injection."""
+    if not re.match(r"^[a-zA-Z0-9_]+$", identifier):
+        raise ValueError(
+            f"Invalid identifier: {identifier}. Only alphanumeric characters and underscores are allowed."
+        )
+    return identifier
+
+
 class GraphManager:
     """Neo4j persistence with mandatory workspace + project scoping.
 
@@ -32,11 +41,7 @@ class GraphManager:
 
     def _validate_identifier(self, identifier: str) -> str:
         """Validate a label or relationship type to prevent Cypher injection."""
-        if not re.match(r"^[a-zA-Z0-9_]+$", identifier):
-            raise ValueError(
-                f"Invalid identifier: {identifier}. Only alphanumeric characters and underscores are allowed."
-            )
-        return identifier
+        return validate_cypher_identifier(identifier)
 
     def add_node(self, node: Node):  # noqa: D401
         label = self._validate_identifier(node.type)
@@ -82,14 +87,21 @@ class GraphManager:
                 project_id=edge.project_id,
             )
 
-    def delete_edge(self, edge_id: str):
+    def delete_edge(self, edge_id: str, *, workspace_id: str, project_id: str) -> None:
         query = """
         MATCH ()-[r]->()
         WHERE id(r) = $edge_id
+          AND r.workspace_id = $workspace_id
+          AND r.project_id = $project_id
         DELETE r
         """
         with self.driver.session() as session:
-            session.run(query, edge_id=edge_id)
+            session.run(
+                query,
+                edge_id=edge_id,
+                workspace_id=workspace_id,
+                project_id=project_id,
+            )
 
     def get_node(
         self, node_id: str, *, workspace_id: str, project_id: str
@@ -394,6 +406,7 @@ class GraphManager:
                 logger,
                 "graph.semantic_search_failed",
                 level=logging.ERROR,
+                exc_info=True,
                 error_type=type(e).__name__,
             )
         return anchor_ids

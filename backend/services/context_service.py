@@ -13,6 +13,7 @@ scene and changed through the ordinary reviewed path.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections import OrderedDict
@@ -21,6 +22,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from backend.adapters.system import uuid7
+from backend.core.logging import log_event
 from backend.domain.acquisition import held_at
 from backend.domain.arcs import moves_in_scene
 from backend.domain.branching import working_branch_id
@@ -96,6 +98,8 @@ from backend.services.story_time_service import (
     read_story,
     time_of,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_PASSAGES = 40
 # Whole-story continuity findings and the rules' world, kept for this many lines of the
@@ -1414,7 +1418,13 @@ class ContextService:
                             items=items,
                         )
                     )
-                except Exception:  # noqa: BLE001 - ranking is extra; the context stands without it
+                except Exception as error:  # noqa: BLE001 - ranking is extra; the context stands without it
+                    log_event(
+                        logger,
+                        "context.continuity_ranking_failed",
+                        level=logging.WARNING,
+                        error_type=type(error).__name__,
+                    )
                     wide.findings = []
             for finding in wide.findings:
                 if finding.severity != "warning" or not near & set(finding.scene_ids):
@@ -1469,7 +1479,13 @@ class ContextService:
 
                 _, how_long_version = await how_long_of(self._clocks, workspace_id, project_id)
                 clock = (await unit_of(self._clocks, workspace_id, project_id), how_long_version)
-        except Exception:  # noqa: BLE001 - nothing kept; worked out afresh
+        except Exception as error:  # noqa: BLE001 - nothing kept; worked out afresh
+            log_event(
+                logger,
+                "context.story_wide_cache_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return _StoryWide()
         key = (workspace_id, project_id, str(branch.id), int(head), *clock)
         wide = self._story_wide.get(key)
@@ -1715,7 +1731,13 @@ class ContextService:
                 gate=SearchGate(point_of_view=True, point_of_view_id=pov),
                 limit=MAX_SIMILAR_PICTURES + len(linked),
             )
-        except Exception:  # noqa: BLE001 - search by meaning is extra; links stand alone
+        except Exception as error:  # noqa: BLE001 - search by meaning is extra; links stand alone
+            log_event(
+                logger,
+                "context.picture_search_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return {}
         secret = {
             link.asset_id
@@ -2259,6 +2281,22 @@ class ContextService:
                     seen.add(passage.key)
                     passages.append(passage)
         out: list[ContextItem] = []
+        if hasattr(self._sources, "latest_versions_for"):
+            missing_ids = list(
+                dict.fromkeys(
+                    passage.source_id
+                    for passage in passages
+                    if passage.source_id not in texts and passage.source_id in source_by_id
+                )
+            )
+            if missing_ids:
+                batched = await self._sources.latest_versions_for(
+                    workspace_id, project_id, missing_ids
+                )
+                for source_id, version in batched.items():
+                    cached_source = source_by_id.get(source_id)
+                    if cached_source is not None:
+                        texts[source_id] = (cached_source, version)
         has_latest = hasattr(self._sources, "latest_version")
         for passage in passages:
             if passage.source_id not in texts:
@@ -2396,14 +2434,26 @@ class ContextService:
             if all_texts is not None
             else await self._sources.all_texts(workspace_id, project_id)
         )
-        for source in sources_list:
+        usable_sources = [
+            source
+            for source in sources_list
+            if source.removed_at is None and _usable(source, usable)
+        ]
+        batched_versions: dict[str, Any] | None = None
+        if usable_sources and hasattr(self._sources, "latest_versions_for"):
+            batched_versions = await self._sources.latest_versions_for(
+                workspace_id, project_id, [s.id for s in usable_sources]
+            )
+        for source in usable_sources:
             if len(out) >= MAX_PASSAGES * 6:
                 break
-            if source.removed_at is not None or not _usable(source, usable):
-                continue
             # Only the newest version's words are read: every older one would be loaded
             # whole for nothing, once per text, every time a context is built.
-            version = await self._sources.latest_version(workspace_id, project_id, source)
+            version = (
+                batched_versions.get(source.id)
+                if batched_versions is not None
+                else await self._sources.latest_version(workspace_id, project_id, source)
+            )
             if version is None:
                 continue
             content = normalize_name(version.content)

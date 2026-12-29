@@ -140,7 +140,8 @@ export function AssistFlow({ entity, initialType, types, onClose, onManual, resu
       lastKept.current = JSON.stringify(current)
       setKept('saved')
       void refreshWaiting()
-    } catch {
+    } catch (err) {
+      console.warn('Could not auto-save assistant answers.', err)
       setKept('failed')
     }
   }

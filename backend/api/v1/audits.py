@@ -44,6 +44,7 @@ from backend.domain.audit_plans import (
 from backend.domain.check_passes import PASS_DESCRIPTIONS, PASS_LABELS, CheckPass
 from backend.domain.identity import AccessScope
 from backend.services.audit_schedules import AuditScheduleService
+from backend.services.consistency_runs import quoted_excerpt
 from backend.services.correction_plans import CorrectionPlanService
 from backend.services.story_audit import (
     MAX_AUDIT_SCENES,
@@ -96,12 +97,6 @@ class AuditNoteModel(AssistantNoteModel):
 
 class AuditCheckModel(CheckModel):
     quoted: str = ""
-
-
-def _quoted(content: str, start: int | None, end: int | None) -> str:
-    if start is None or end is None or not 0 <= start < end <= len(content):
-        return ""
-    return content[start:end][:MAX_QUOTED]
 
 
 class AuditSceneModel(BaseModel):
@@ -265,7 +260,9 @@ async def audit(
                 checks=[
                     AuditCheckModel(
                         **_check(item).model_dump(),
-                        quoted=_quoted(scene.content, item.start, item.end),
+                        quoted=quoted_excerpt(
+                            scene.content, item.start, item.end, max_chars=MAX_QUOTED
+                        ),
                     )
                     for item in scene.checks
                 ],
@@ -273,7 +270,9 @@ async def audit(
                 notes=[
                     AuditNoteModel(
                         **_note(item).model_dump(),
-                        quoted=_quoted(scene.content, item.start, item.end),
+                        quoted=quoted_excerpt(
+                            scene.content, item.start, item.end, max_chars=MAX_QUOTED
+                        ),
                     )
                     for item in scene.notes
                 ],
@@ -508,11 +507,14 @@ class ScheduleRequest(BaseModel):
     max_tokens: int = Field(ge=0, le=MAX_SCHEDULE_TOKENS)
 
 
+_VALID_PASS_VALUES = frozenset(member.value for member in CheckPass)
+
+
 def _schedule_model(item: AuditSchedule) -> ScheduleModel:
     return ScheduleModel(
         id=item.id,
         plan_id=item.plan_id,
-        passes=[CheckPass(value) for value in item.passes if value in CheckPass._value2member_map_],
+        passes=[CheckPass(value) for value in item.passes if value in _VALID_PASS_VALUES],
         every_days=item.every_days,
         max_tokens=item.max_tokens,
         enabled=item.enabled,

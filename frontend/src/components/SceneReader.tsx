@@ -2,12 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type PlanItem, type ReaderStep, type Reveal, type WorldTime } from '../api/client'
 import { useStoryClock, whenText } from '../lib/storytime'
-import { factSentence } from '../lib/facts'
+import { factSentence, type FactLike } from '../lib/facts'
 import { scopedKey, useCanonWrite, useEntries, useProject } from '../project'
 import { Button, Dialog, ErrorNotice, Loading, WriteProblem } from './ui'
 import { WhenField } from './WhenField'
-
-type FactLike = { subject_id: string; predicate: string; object: unknown }
 
 
 /** What the reader learns in a scene, the irony it creates, and when it is set. */

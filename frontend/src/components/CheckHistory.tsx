@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type CheckPass, type CheckRun, type CheckRunFinding, type CheckRunScene } from '../api/client'
+import { api, isApiError, type CheckPass, type CheckRun, type CheckRunFinding, type CheckRunScene } from '../api/client'
 import { findingStatus, passTimingText, profileText, runLabel, secondsText, tallyText, workText } from '../lib/checkRuns'
 import { AUDIT_STATUS, PASS_NAMES } from '../lib/studio'
 import { fullDate, timeAgo } from '../lib/time'
@@ -112,6 +112,7 @@ function Timings({ run, part }: { run: CheckRun; part?: CheckRunScene }) {
       <summary>How long it took: {secondsText(total)}</summary>
       <div className="table-wrap">
         <table className="diff-table run-timings">
+          <caption className="sr-only">How long each check took</caption>
           <thead>
             <tr>
               <th scope="col">Step</th>
@@ -239,12 +240,15 @@ function WiderDismissals() {
   // One that covers nothing now (a scene it names left the plan) is shown too, so it
   // can be undone; it says so in its own words.
   const standing = (found.data?.items ?? []).filter((item) => item.standing || item.lapsed)
-  if (standing.length === 0) return null
+  const loadFailed = found.isError && !(isApiError(found.error) && found.error.status === 404)
+  if (standing.length === 0 && !loadFailed) return null
   return (
     <section className="stack tight" aria-labelledby="wider-dismissals-heading">
       <h3 id="wider-dismissals-heading" className="check-calibration-title">
         Dismissed beyond one scene
       </h3>
+      {loadFailed && <p className="muted small">Could not load wider dismissals right now.</p>}
+      <ErrorNotice error={withdraw.error} prefix="Could not withdraw dismissal" />
       <ul className="check-calibration">
         {standing.map((item) => (
           <li key={item.id}>
@@ -423,7 +427,12 @@ export function AuditRecord({ jobId, refresh }: { jobId: string; refresh: string
     queryFn: () => api.checkRunForJob(scope, jobId),
     retry: false,
   })
-  if (run.isPending || !run.data) return null
+  if (run.isPending) return null
+  if (run.isError) {
+    if (isApiError(run.error) && run.error.status === 404) return null
+    return <p className="muted small">Could not load what changed since this audit.</p>
+  }
+  if (!run.data) return null
   const found = run.data
   return (
     <section className="stack tight" aria-labelledby="audit-record-heading">
@@ -437,6 +446,7 @@ export function AuditRecord({ jobId, refresh }: { jobId: string; refresh: string
       </p>
       <div className="table-wrap">
         <table className="diff-table audit-record">
+          <caption className="sr-only">Scenes read by this audit and what changed since</caption>
           <thead>
             <tr>
               <th scope="col">Scene</th>

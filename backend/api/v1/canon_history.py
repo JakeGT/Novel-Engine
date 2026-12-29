@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_canon_history_service
@@ -282,21 +282,27 @@ async def list_tags(
     }
 
 
+class SetTagRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = ""
+    revision: int | None = None
+
+
 @router.post("/tags", status_code=201)
 async def set_tag(
     project_id: str,
-    body: dict,
+    body: SetTagRequest,
     scope: AccessScope = Depends(require_project_scope),
     history: CanonHistoryService = Depends(get_canon_history_service),
 ) -> dict:
-    name = str(body.get("name", "")).strip()
-    revision = body.get("revision")
+    name = body.name.strip()
     tag = await history.set_tag(
         scope,
         scope.workspace_id or "",
         project_id,
         name=name,
-        revision=int(revision) if revision is not None else None,
+        revision=body.revision,
     )
     return {
         "name": tag.name,

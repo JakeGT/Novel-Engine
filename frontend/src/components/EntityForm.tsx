@@ -9,6 +9,7 @@ import {
   splitAliases,
   toFieldText,
   toRows,
+  emptyAttributeRow,
   type AttributeRow,
 } from '../attributes'
 import { COMMON_TYPES, typeLabel, typeLook, words } from '../lib/words'
@@ -284,7 +285,7 @@ export function EntityForm({ entity, initialType, initialName, onSaved, onCancel
             whenever you know them.
           </p>
           {rows.map((row, index) => (
-            <div className="pair" key={index}>
+            <div className="pair" key={row.id ?? index}>
               <label className="mini">
                 <span>Detail</span>
                 <input
@@ -323,7 +324,7 @@ export function EntityForm({ entity, initialType, initialName, onSaved, onCancel
             <Button
               size="sm"
               icon="plus"
-              onClick={() => setRows((current) => [...current, { key: '', value: '' }])}
+              onClick={() => setRows((current) => [...current, emptyAttributeRow()])}
             >
               Add a detail
             </Button>

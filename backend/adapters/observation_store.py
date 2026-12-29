@@ -4,7 +4,6 @@ stored here and archived, never logged."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -213,10 +212,6 @@ class PostgresObservationStore:
                 {"w": workspace_id, "p": project_id, "id": asset_id, "choice": choice.value},
             )
         return bool(getattr(result, "rowcount", 0))
-
-
-def dumps(value: Any) -> str:
-    return json.dumps(value)
 
 
 __all__ = ["PostgresObservationStore"]

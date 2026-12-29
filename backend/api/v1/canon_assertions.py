@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api.auth import get_project_scope, require_project_scope
 from backend.api.dependencies import get_canon_assertion_service
@@ -39,7 +39,7 @@ class AssertFactRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     proposition: PropositionRequest
     expected_revision: int
-    confidence: float = 1.0
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
     valid_from: datetime | None = None
     valid_until: datetime | None = None
     starts: WorldTime | None = None
@@ -76,7 +76,7 @@ class BeliefRequest(BaseModel):
     proposition: PropositionRequest
     source_ref: str
     expected_revision: int
-    confidence: float = 1.0
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
 
 
 class EventRequest(BaseModel):

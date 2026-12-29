@@ -796,7 +796,7 @@ class ReadModelService:
 
 
 def _finite(value: float) -> float | None:
-    return None if math.isinf(value) else value
+    return value if math.isfinite(value) else None
 
 
 def _in_reveal_order(fact_ids: Iterable[str], reveals: Sequence[Any]) -> list[str]:

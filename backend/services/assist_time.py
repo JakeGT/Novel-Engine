@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, ValidationError
 
-from backend.domain.worldtime import WORLD_TIME, At, Between, Direction, Relative, Unknown
+from backend.domain.worldtime import At, Between, Direction, Relative, Unknown
 
 MAX_WORDS = 120
 
@@ -68,11 +68,6 @@ def to_world_time(
     except (ValidationError, ValueError) as error:
         return None, str(error).splitlines()[0][:200]
     return None, f"{value.kind!r} is not a kind of time"
-
-
-def round_trip(value: object) -> object:
-    """A time exactly as it would be stored, for comparisons."""
-    return WORLD_TIME.validate_python(value)
 
 
 __all__ = ["StoryTime", "to_world_time"]

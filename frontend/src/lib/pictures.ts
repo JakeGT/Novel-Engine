@@ -54,6 +54,33 @@ export function usePortraits(scope: Scope): Map<string, AssetLink> {
 // While a small copy is still being made the server sends the full picture; ask again
 // after this long so the small copy takes its place once it exists.
 const FALLBACK_STALE_MS = 20_000
+const MAX_CACHED_BLOB_URLS = 200
+const blobUrlCache = new Map<string, string>()
+
+function revokeBlobUrl(url: string | undefined): void {
+  if (url && url.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url)
+  }
+}
+
+function trackBlobUrl(cacheKey: string, nextUrl: string): string {
+  const previous = blobUrlCache.get(cacheKey)
+  if (previous && previous !== nextUrl) {
+    revokeBlobUrl(previous)
+    blobUrlCache.delete(cacheKey)
+  } else if (previous === nextUrl) {
+    blobUrlCache.delete(cacheKey)
+  }
+  blobUrlCache.set(cacheKey, nextUrl)
+  while (blobUrlCache.size > MAX_CACHED_BLOB_URLS) {
+    const oldest = blobUrlCache.entries().next()
+    if (oldest.done) break
+    const [oldKey, oldUrl] = oldest.value
+    blobUrlCache.delete(oldKey)
+    revokeBlobUrl(oldUrl)
+  }
+  return nextUrl
+}
 
 /**
  * A stored picture as a local address the page can show. Lists ask for the small copy
@@ -65,11 +92,20 @@ export function usePictureUrl(
   picture: { assetId: string; versionId: string | null } | undefined,
   size: PictureSize = 'original',
 ) {
+  const assetId = picture?.assetId
+  const versionId = picture?.versionId ?? undefined
   return useQuery({
-    queryKey: scopedKey(scope, 'picture', picture?.assetId, picture?.versionId, size),
-    queryFn: () => api.pictureUrl(scope, picture!.assetId, picture!.versionId as string, size),
+    queryKey: scopedKey(scope, 'picture', assetId, versionId, size),
+    queryFn: async () => {
+      if (!assetId || !versionId) {
+        throw new Error('Picture identifier is required.')
+      }
+      const fetched = await api.pictureUrl(scope, assetId, versionId, size)
+      const cacheKey = `${scope.workspaceId ?? ''}:${scope.projectId}:${assetId}:${versionId}:${size}`
+      return { ...fetched, url: trackBlobUrl(cacheKey, fetched.url) }
+    },
     select: (fetched) => fetched.url,
-    enabled: Boolean(picture?.versionId),
+    enabled: Boolean(assetId && versionId),
     staleTime: (query) => (query.state.data?.served === size ? Infinity : FALLBACK_STALE_MS),
     gcTime: Infinity,
   })

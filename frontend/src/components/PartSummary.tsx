@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, type PartSummaries, type PartSummary, type PlanItem } from '../api/client'
+import { pollWhile } from '../lib/polling'
 import { isFinished } from '../lib/studio'
 import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
@@ -24,8 +25,12 @@ const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
  */
 export function PartSummaryPanel({ part }: { part: PlanItem }) {
   const { scope, canWrite } = useProject()
+  const { workspaceId, projectId, branchId } = scope
   const client = useQueryClient()
-  const key = scopedKey(scope, 'part-summary', part.id)
+  const key = useMemo(
+    () => scopedKey({ workspaceId, projectId, branchId }, 'part-summary', part.id),
+    [workspaceId, projectId, branchId, part.id],
+  )
   const summary = useQuery({ queryKey: key, queryFn: () => api.partSummary(scope, part.id) })
   const [jobId, setJobId] = useState<string | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
@@ -34,13 +39,12 @@ export function PartSummaryPanel({ part }: { part: PlanItem }) {
     queryKey: scopedKey(scope, 'part-summary-job', jobId),
     queryFn: () => api.job(scope, jobId as string),
     enabled: Boolean(jobId),
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data) ? false : JOB_EVERY),
+    refetchInterval: (query) => pollWhile(query, JOB_EVERY, (data) => !(data && isFinished(data))),
   })
   const done = isFinished(job.data)
   useEffect(() => {
     if (done) void client.invalidateQueries({ queryKey: key })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [done])
+  }, [done, client, key])
   const refresh = (next: PartSummaries) => {
     client.setQueryData(key, next)
     // Later scenes' contexts read the kept summary.
@@ -81,6 +85,7 @@ export function PartSummaryPanel({ part }: { part: PlanItem }) {
       </h3>
       <p className="muted small">Scenes after this {kind} are given this summary of it.</p>
       <ErrorNotice error={summary.error} prefix={`Could not find this ${kind}’s summary`} />
+      <ErrorNotice error={job.error} prefix="Could not check summary progress" />
       {data && (
         <>
           {data.kept ? (

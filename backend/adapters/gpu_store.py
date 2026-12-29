@@ -16,7 +16,7 @@ from backend.adapters.credentials import (
     VerifyReport,
 )
 from backend.core.crypto import CryptoError, Envelope, envelope_decrypt, envelope_encrypt
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.errors import CapabilityUnavailableError
 from backend.domain.identity import utcnow
 from backend.domain.visuals import (
@@ -483,15 +483,15 @@ class PostgresGpuStore:
 
     async def delete_workspace(self, workspace_id: str) -> int:
         async with session_scope(self._sf) as s:
-            r1: Any = await s.execute(
+            r1 = await s.execute(
                 text("DELETE FROM workspace_gpu_endpoints WHERE workspace_id = :ws"),
                 {"ws": workspace_id},
             )
-            r2: Any = await s.execute(
+            r2 = await s.execute(
                 text("DELETE FROM gpu_usage_ledger WHERE workspace_id = :ws"),
                 {"ws": workspace_id},
             )
-        return int(r1.rowcount or 0) + int(r2.rowcount or 0)
+        return affected_rows(r1) + affected_rows(r2)
 
     async def get_usage(self, workspace_id: str, day: date) -> tuple[int, int]:
         async with session_scope(self._sf) as s:

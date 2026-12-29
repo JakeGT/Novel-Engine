@@ -99,7 +99,9 @@ export function KeptPage() {
     api
       .markKeptSeen(story)
       .then(() => client.invalidateQueries({ queryKey: scopedKey(story, 'kept-settings') }))
-      .catch(() => undefined)
+      .catch((err: unknown) => {
+        console.warn('Could not mark kept suggestions as seen.', err)
+      })
   }, [workspaceId, projectId, branchId, canWrite, client])
   const items = kept.data?.items ?? []
 

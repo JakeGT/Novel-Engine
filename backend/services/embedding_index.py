@@ -254,7 +254,13 @@ class EmbeddingIndexService:
     def configured_ready(self) -> bool:
         try:
             return self._embedder is not None and bool(self._embedder.available())
-        except Exception:  # noqa: BLE001 - an unavailable model is simply not ready
+        except Exception as error:  # noqa: BLE001 - an unavailable model is simply not ready
+            log_event(
+                logger,
+                "embedding.readiness_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
     def _matches(self, generation: Generation | None) -> bool:

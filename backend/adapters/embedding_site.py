@@ -23,7 +23,7 @@ import logging
 import threading
 import time
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from backend.adapters.embedding import api_embedder
@@ -42,6 +42,10 @@ from backend.domain.embedding import (
 )
 from backend.domain.embedding_providers import embedding_provider
 
+if TYPE_CHECKING:
+    from backend.core.config import Settings
+    from backend.ports import MultimodalEmbeddingPort
+
 REFRESH_SECONDS = 10.0
 
 logger = logging.getLogger(__name__)
@@ -58,13 +62,20 @@ _OFF_SPACE = EmbeddingSpace(
 
 
 class SiteEmbedder:
-    def __init__(self, *, settings: Any, store: Any, built_in: Any, transport: Any = None) -> None:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        store: Any,
+        built_in: MultimodalEmbeddingPort | None,
+        transport: Any = None,
+    ) -> None:
         self._settings = settings
         self._store = store
         self._built_in = built_in
         # A test seam: the HTTP transport for embedders built from the page setup.
         self._transport = transport
-        self._current: Any = None
+        self._current: MultimodalEmbeddingPort | None = None
         self._source = "off"
         self._version = -1
         self._resolved = False
@@ -77,13 +88,13 @@ class SiteEmbedder:
 
     # --- which embedder is in use ------------------------------------------------
 
-    def _server_embedder(self) -> Any | None:
-        provider = str(getattr(self._settings, "EMBEDDING_PROVIDER", "minilm")).lower()
+    def _server_embedder(self) -> MultimodalEmbeddingPort | None:
+        provider = self._settings.EMBEDDING_PROVIDER.lower()
         if provider == "api" and self._built_in is not None and self._built_in.available():
             return self._built_in
         return None
 
-    def _page_embedder(self) -> Any | None:
+    def _page_embedder(self) -> MultimodalEmbeddingPort | None:
         setup = self._store.get_setup()
         if setup is None:
             return None
@@ -106,21 +117,14 @@ class SiteEmbedder:
             transport=self._transport,
         )
 
-    def _choose(self) -> tuple[Any | None, str]:
+    def _choose(self, *, include_page: bool = True) -> tuple[MultimodalEmbeddingPort | None, str]:
         server = self._server_embedder()
         if server is not None:
             return server, "server"
-        page = self._page_embedder()
-        if page is not None:
-            return page, "page"
-        if self._built_in is not None and self._built_in.available():
-            return self._built_in, "built_in"
-        return None, "off"
-
-    def _choose_without_page(self) -> tuple[Any | None, str]:
-        server = self._server_embedder()
-        if server is not None:
-            return server, "server"
+        if include_page:
+            page = self._page_embedder()
+            if page is not None:
+                return page, "page"
         if self._built_in is not None and self._built_in.available():
             return self._built_in, "built_in"
         return None, "off"
@@ -137,7 +141,7 @@ class SiteEmbedder:
                 self._checked_at = time.monotonic()
                 self._unreadable_logged = False
                 return
-        current, source = self._choose()
+        current, source = self._choose(include_page=True)
         with self._lock:
             self._current = current
             self._source = source
@@ -166,10 +170,10 @@ class SiteEmbedder:
                 self._unreadable_logged = True
             with self._lock:
                 if not self._resolved:
-                    self._current, self._source = self._choose_without_page()
+                    self._current, self._source = self._choose(include_page=False)
                 self._checked_at = time.monotonic()
 
-    def _current_embedder(self) -> Any | None:
+    def _current_embedder(self) -> MultimodalEmbeddingPort | None:
         if time.monotonic() - self._checked_at >= REFRESH_SECONDS:
             self._refresh_periodic()
         return self._current
@@ -179,12 +183,12 @@ class SiteEmbedder:
         self._current_embedder()
         return self._source
 
-    def current(self) -> Any | None:
+    def current(self) -> MultimodalEmbeddingPort | None:
         """The embedder in use now (or None when off); for building and checking."""
         return self._current_embedder()
 
     def built_in_info(self) -> dict[str, Any] | None:
-        provider = str(getattr(self._settings, "EMBEDDING_PROVIDER", "minilm")).lower()
+        provider = self._settings.EMBEDDING_PROVIDER.lower()
         # Only a model that can run: otherwise turning a service off means off.
         if (
             provider in ("minilm", "embeddinggemma", "fake")
@@ -216,7 +220,7 @@ class SiteEmbedder:
         current = self._current_embedder()
         if current is None:
             reason = "search by meaning is switched off"
-            provider = str(getattr(self._settings, "EMBEDDING_PROVIDER", "minilm")).lower()
+            provider = self._settings.EMBEDDING_PROVIDER.lower()
             if provider != "none" and self._built_in is not None:
                 reason = self._built_in.health().reason or reason
             return EmbeddingHealth(

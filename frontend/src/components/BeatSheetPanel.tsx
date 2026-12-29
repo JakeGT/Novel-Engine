@@ -184,16 +184,16 @@ export function BeatSheetPanel({
           {beats.length === 0 ? (
             <p className="muted small">No beats yet. Generate one or add your first beat below.</p>
           ) : (
-            <ol className="stack tight" style={{ paddingLeft: '1.25rem' }}>
+            <ol className="stack tight ordered-list">
               {beats.map((beat, idx) => (
                 <li key={beat.id} className="stack tight">
-                  <div className="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
+                  <div className="row row-center gap-sm">
                     <input
                       aria-label={`Beat ${idx + 1}`}
                       maxLength={600}
                       value={beat.text}
                       readOnly={locked}
-                      style={{ flex: 1 }}
+                      className="flex-grow"
                       placeholder="Describe what happens in this beat…"
                       onChange={(e) => updateBeat(idx, { text: e.target.value })}
                     />

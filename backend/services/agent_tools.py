@@ -18,8 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from backend.api import mcp_tools
-from backend.api.v1.impact import _model as impact_model
-from backend.api.v1.impact import get_impact_service
+from backend.api.v1.impact import get_impact_service, impact_model
 from backend.domain.access_keys import AccessKey
 from backend.domain.agent_harness import ToolCallRequest, ToolCallResult
 from backend.domain.branching import working_in

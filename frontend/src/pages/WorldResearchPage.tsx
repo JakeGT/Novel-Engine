@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api/client'
+import { api, type WorldDossier, type WorldDossierContent } from '../api/client'
 import type { components } from '../api/schema'
 import { Badge, Button, EmptyState, ErrorNotice, Loading } from '../components/ui'
 import { DossierViewer } from '../components/world-research/DossierViewer'
@@ -13,8 +13,6 @@ import { newRequestKey } from '../lib/studio'
 import { scopedKey, useProject } from '../project'
 
 type Schemas = components['schemas']
-type WorldDossier = Schemas['WorldDossierModel']
-type WorldDossierContent = Schemas['WorldDossierContent']
 
 /**
  * Guided Real-World Research & Parallel Worldbuilding workspace (ADR-032, WLD-001).

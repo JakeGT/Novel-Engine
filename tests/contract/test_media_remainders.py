@@ -248,7 +248,15 @@ def test_how_many_uploads_may_be_on_their_way_is_counted_per_person(auth_client,
 
 def test_the_one_step_upload_still_works(auth_client, fake_container):
     base, mara, _ = _story(auth_client, fake_container)
-    assert _add(auth_client, base, mara, "Portrait", "teal").status_code == 201
+    resp = _add(auth_client, base, mara, "Portrait", "teal")
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["version"]["id"]
+    assert body["link"]["target_record_id"] == mara
+    assert body["received"]["bytes"] > 0
+    listed = auth_client.get(f"{base}/pictures")
+    assert listed.status_code == 200, listed.text
+    assert [item["name"] for item in listed.json()["items"]] == ["Portrait"]
 
 
 # ------------------------------------------------------------------- AST-001

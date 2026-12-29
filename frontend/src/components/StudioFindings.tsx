@@ -14,7 +14,7 @@ import {
 import { readingScenes } from '../lib/plan'
 import { excerpt, NOTE_KINDS, orderChecks, orderNotes, tokenCount, type Span } from '../lib/studio'
 import { fullDate } from '../lib/time'
-import { plural } from '../lib/words'
+import { formatPercent as percent, plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 import { Badge, Button, ErrorNotice, Loading } from './ui'
 import { NotePicture } from './PictureMark'
@@ -668,10 +668,6 @@ const TENSE: Record<string, string> = {
   present: 'present',
   mixed: 'past and present',
   unclear: 'not clear',
-}
-
-function percent(value: number | null | undefined): string {
-  return value == null ? '—' : `${Math.round(value * 100)}%`
 }
 
 function round(value: number | null | undefined): string {

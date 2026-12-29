@@ -90,6 +90,10 @@ class ReviewDismissalService:
         self._mutations = mutations
         self._rules = rules
 
+    @property
+    def store(self) -> Any:
+        return self._store
+
     async def _versions(self, scope: AccessScope) -> dict[str, int]:
         if self._rules is None:
             return {}

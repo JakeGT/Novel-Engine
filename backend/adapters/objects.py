@@ -2,21 +2,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from datetime import datetime
 from pathlib import Path
 
+from backend.adapters.storage_paths import safe_storage_component
 from backend.adapters.system import uuid7
 from backend.domain.identity import utcnow
 from backend.domain.objects import ObjectNotFound, ObjectStat, ObjectStoreError
 
-_SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9._-]+$")
-
 
 def _safe_component(value: str) -> str:
-    if not value or value in {".", ".."} or not _SAFE_COMPONENT.match(value):
-        raise ValueError(f"unsafe object path component: {value!r}")
-    return value
+    return safe_storage_component(value, label="object")
 
 
 def _rmtree_count(path: Path) -> int:

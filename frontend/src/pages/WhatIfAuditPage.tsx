@@ -204,7 +204,8 @@ export function WhatIfAuditPage() {
                   <li className="row stack tight" key={scene.plan_id}>
                     <Link to={scenePath(scope.projectId, scene.plan_id)}>{scene.title}</Link>
                     <span className="small muted">
-                      {scene.main_words.toLocaleString('en-GB')} words in your story,{' '}
+                      {scene.main_words.toLocaleString('en-GB')}{' '}
+                      {scene.main_words === 1 ? 'word' : 'words'} in your story,{' '}
                       {scene.what_if_words.toLocaleString('en-GB')} in the what-if
                     </span>
                     {scene.voice.map((line) => (

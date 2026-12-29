@@ -277,7 +277,13 @@ class PgVectorStore:
             return False
         try:
             return self.searchable() is not None or self._may_start_fresh()
-        except Exception:  # noqa: BLE001 - unreachable is simply down
+        except Exception as error:  # noqa: BLE001 - unreachable is simply down
+            log_event(
+                logger,
+                "vectors.health_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
 

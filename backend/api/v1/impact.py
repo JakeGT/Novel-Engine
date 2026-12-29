@@ -114,7 +114,7 @@ def _dependent(item: Dependent) -> DependentModel:
     )
 
 
-def _model(impact: Impact) -> ImpactModel:
+def impact_model(impact: Impact) -> ImpactModel:
     return ImpactModel(
         about=impact.about,
         affected=[_dependent(item) for item in impact.affected],
@@ -143,7 +143,7 @@ async def mutation_impact(
     service: ImpactService = Depends(get_impact_service),
 ) -> ImpactModel:
     """What the changes still included in a proposal touch, in the proposal's line of the story."""
-    return _model(await service.for_mutation(scope, mutation_id))
+    return impact_model(await service.for_mutation(scope, mutation_id))
 
 
 @router.get("/entities/{entity_id}/impact", response_model=ImpactModel)
@@ -154,4 +154,6 @@ async def entry_impact(
     service: ImpactService = Depends(get_impact_service),
 ) -> ImpactModel:
     """What depends on one entry, so an edit can be weighed before it is saved."""
-    return _model(await service.for_entry(scope, scope.workspace_id or "", project_id, entity_id))
+    return impact_model(
+        await service.for_entry(scope, scope.workspace_id or "", project_id, entity_id)
+    )

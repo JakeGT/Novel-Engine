@@ -63,3 +63,10 @@ async def test_cost_limits_are_opt_in() -> None:
         )
     )
     await service.ensure_within_limits(workspace_id="w", actor_user_id="a", idempotency_key="job1")
+
+    # A positive cost limit is enforced against the same recorded spend.
+    enforced = ProviderUsageService(store, limit=UsageLimit(per_job_cost_limit=1.0))
+    with pytest.raises(UsageLimitExceeded):
+        await enforced.ensure_within_limits(
+            workspace_id="w", actor_user_id="a", idempotency_key="job1"
+        )

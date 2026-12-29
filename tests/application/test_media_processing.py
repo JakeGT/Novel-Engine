@@ -372,17 +372,26 @@ async def test_copies_of_a_retired_picture_are_removed_and_its_original_kept() -
 
 
 @pytest.mark.asyncio
-async def test_a_failing_cleanup_hook_never_undoes_a_retirement() -> None:
+async def test_a_failing_cleanup_hook_never_undoes_a_retirement(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     stack = Stack()
     await stack.entry()
-    link, version = await stack.upload()
+    _link, version = await stack.upload()
+    hook_calls: list[tuple[object, ...]] = []
 
-    async def broken(*_args: object) -> None:
+    async def broken(*args: object) -> None:
+        hook_calls.append(args)
         raise RuntimeError("vector store down")
 
     stack.service.on_versions_removed(broken)
-    retired = await stack.service.retire_version(SCOPE, WS, PR, version.id)
+    with caplog.at_level("WARNING"):
+        retired = await stack.service.retire_version(SCOPE, WS, PR, version.id)
     assert retired.retired_revision is not None
+    assert len(hook_calls) == 1
+    assert any("media.removed_hook_failed" in rec.getMessage() for rec in caplog.records)
+    persisted = await stack.service.get_version(SCOPE, WS, PR, version.id)
+    assert persisted.retired_revision == retired.retired_revision
 
 
 @pytest.mark.asyncio

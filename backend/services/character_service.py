@@ -97,8 +97,13 @@ class CharacterService:
             return None
         try:
             return model_class.model_validate_json(payload)
-        except Exception as e:
-            logger.warning(f"Failed to load cache {filename}: {e}")
+        except Exception as e:  # noqa: BLE001 - corrupted debug cache falls back to live call
+            logger.warning(
+                "Failed to load cache %s (%s)",
+                filename,
+                type(e).__name__,
+                exc_info=True,
+            )
             return None
 
     def init_character_anchor(

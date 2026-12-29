@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Sequence
 from typing import Any
 
@@ -19,6 +20,7 @@ from backend.adapters.delegation_store import settings_from_row
 from backend.adapters.journal import apply_transition
 from backend.adapters.system import uuid7
 from backend.core.database import session_scope
+from backend.core.logging import log_event
 from backend.domain.archive import ArchiveImport, ImportStatus
 from backend.domain.branching import working_branch_id
 from backend.domain.canon.assertions import Belief, Fact, FactStatus, FactVisibility
@@ -91,6 +93,7 @@ from backend.domain.validation import (
 from backend.domain.worldtime import Unknown, parse_world_time
 from backend.services.schema_compiler import compile_definition
 
+logger = logging.getLogger(__name__)
 _DEFAULT_VALIDATOR = AuthoritativeValidator()
 
 
@@ -2908,5 +2911,11 @@ class PostgresCanonRepository:
             async with session_scope(self._session_factory) as session:
                 await session.execute(text("SELECT 1 FROM canon_entities LIMIT 1"))
             return True
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - health probe reports readiness as bool
+            log_event(
+                logger,
+                "canon_repository.health_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False

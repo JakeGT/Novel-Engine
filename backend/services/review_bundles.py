@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import Any
 
+from backend.core.logging import log_event
 from backend.domain.canon.plans import PlanKind
 from backend.domain.identity import AccessScope
 from backend.domain.subagent_bundles import (
@@ -16,6 +18,8 @@ from backend.domain.subagent_bundles import (
     build_review_bundles,
 )
 from backend.domain.tenancy import Permission
+
+logger = logging.getLogger(__name__)
 
 
 class ReviewBundleService:
@@ -61,18 +65,41 @@ class ReviewBundleService:
             raw_items = [item for item in items if item.kind is PlanKind.SCENE]
 
         wanted = set(scene_ids) if scene_ids else None
+        selected_items = [
+            (idx, item) for idx, item in enumerate(raw_items) if wanted is None or item.id in wanted
+        ]
+        batched_prose: dict[str, str] | None = None
+        if self._studio is not None and hasattr(self._studio, "current_prose_by_scene"):
+            try:
+                batched_prose = await self._studio.current_prose_by_scene(
+                    workspace_id, project_id, [item.id for _, item in selected_items]
+                )
+            except Exception as error:  # noqa: BLE001 - fall back to per-scene state or summary
+                log_event(
+                    logger,
+                    "review_bundles.batch_prose_failed",
+                    level=logging.WARNING,
+                    error_type=type(error).__name__,
+                )
         scenes: list[BundleSceneInput] = []
         prose_by_scene: dict[str, str] = {}
-        for idx, item in enumerate(raw_items):
-            if wanted is not None and item.id not in wanted:
-                continue
+        for idx, item in selected_items:
             text = ""
-            if self._studio is not None:
+            if batched_prose is not None:
+                text = batched_prose.get(item.id, "")
+            elif self._studio is not None:
                 try:
                     state = await self._studio.state(scope, workspace_id, project_id, item.id)
                     if state.current is not None:
                         text = state.current.content or ""
-                except Exception:  # noqa: BLE001 - preview works even without prose
+                except Exception as error:  # noqa: BLE001 - preview works even without prose
+                    log_event(
+                        logger,
+                        "review_bundles.scene_prose_failed",
+                        level=logging.WARNING,
+                        scene_id=item.id,
+                        error_type=type(error).__name__,
+                    )
                     text = ""
             prose_by_scene[item.id] = text
             refs = tuple(dict.fromkeys(r.entity_id for r in (item.refs or ())))

@@ -322,6 +322,19 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
+export function formatPercent(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${Math.round(value * 100)}%`
+}
+
+export function formatBytes(bytes: number, { roundKb = false } = {}): string {
+  if (roundKb && bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  if (bytes < 1024) return `${bytes} bytes`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
+}
+
 export function changeSetTitle(change: { intent: string; origin: string }): string {
   if (change.intent === 'revert') return 'Restore an earlier version'
   return `Changes from ${originLabel(change.origin)}`

@@ -127,7 +127,13 @@ def test_nothing_is_proposed_twice_and_an_old_contrary_belief_is_named():
 def test_the_same_story_always_gives_the_same_proposals():
     args = dict(speaker_id="mara", trust={"ines": TrustPolicy("doubts")}, beliefs=[], names=NAMES)
     hearers = [Hearer("tobin", "told"), Hearer("ines", "overheard")]
-    assert propose_beliefs(_prop(), hearers, **args) == propose_beliefs(_prop(), hearers, **args)
+    first = propose_beliefs(_prop(), hearers, **args)
+    second = propose_beliefs(_prop(), hearers, **args)
+    assert first == second
+    assert len(first) == 2
+    assert first[0].holder_id == "tobin" and first[0].confidence == 1.0
+    assert first[1].holder_id == "ines" and first[1].confidence is not None
+    assert first[1].confidence < first[0].confidence
 
 
 def test_a_suggestion_is_believed_less_firmly():

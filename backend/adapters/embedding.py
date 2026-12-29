@@ -26,9 +26,14 @@ import logging
 import time
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from backend.core.logging import log_event
+
+if TYPE_CHECKING:
+    from backend.adapters.embedding_api import ApiTextEmbedding
+    from backend.core.config import Settings
+    from backend.ports import EmbeddingPort, MultimodalEmbeddingPort
 from backend.domain.embedding import (
     GEMMA_DIMENSIONS,
     GEMMA_TASK_SET,
@@ -171,7 +176,7 @@ class MiniLMTextEmbedding:
     ``EmbeddingPort`` can be wrapped the same way (tests wrap a fake).
     """
 
-    def __init__(self, base: Any) -> None:
+    def __init__(self, base: EmbeddingPort) -> None:
         self._base = base
         self._space = EmbeddingSpace(
             model=str(base.model),
@@ -356,8 +361,13 @@ class EmbeddingGemmaEmbedding:
 
             if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
                 return "bfloat16"
-        except Exception:  # noqa: BLE001 - no accelerator means float32
-            pass
+        except (ImportError, RuntimeError, OSError) as error:
+            log_event(
+                logger,
+                "embedding.bf16_probe_skipped",
+                level=logging.DEBUG,
+                error_type=type(error).__name__,
+            )
         return "float32"
 
     def _get_model(self) -> Any:
@@ -434,8 +444,8 @@ def api_embedder(
     send_dimension: bool = True,
     timeout_seconds: float = 30.0,
     transport: Any = None,
-    sleep: Any = time.sleep,
-) -> Any:
+    sleep: Callable[[float], None] = time.sleep,
+) -> ApiTextEmbedding:
     """An ``ApiTextEmbedding`` for a provider, with that provider's request fields.
 
     Used both for the server's settings and for a setup saved on the page, so the
@@ -461,7 +471,9 @@ def api_embedder(
     )
 
 
-def build_multimodal_embedder(settings: Any, legacy: SentenceTransformerEmbedding) -> Any:
+def build_multimodal_embedder(
+    settings: Settings, legacy: SentenceTransformerEmbedding
+) -> MultimodalEmbeddingPort | None:
     """The typed embedder an install is configured for (``EMBEDDING_PROVIDER``).
 
     ``minilm`` (the default) reuses the legacy model; ``embeddinggemma`` builds the
@@ -469,7 +481,7 @@ def build_multimodal_embedder(settings: Any, legacy: SentenceTransformerEmbeddin
     over HTTP (``embedding_api.py``); ``fake`` is the deterministic stand-in
     for tests and the evaluation harness; ``none`` turns search by meaning off.
     """
-    provider = str(getattr(settings, "EMBEDDING_PROVIDER", "minilm")).lower()
+    provider = settings.EMBEDDING_PROVIDER.lower()
     if provider == "none":
         return None
     if provider == "embeddinggemma":
@@ -486,22 +498,22 @@ def build_multimodal_embedder(settings: Any, legacy: SentenceTransformerEmbeddin
             embedding_provider,
         )
 
-        provider_id = str(getattr(settings, "EMBEDDING_API_PROVIDER", "openai") or "openai")
+        provider_id = (settings.EMBEDDING_API_PROVIDER or "openai").strip() or "openai"
         spec = embedding_provider(provider_id)
-        base_url = str(getattr(settings, "EMBEDDING_API_BASE_URL", "") or "").strip()
+        base_url = settings.EMBEDDING_API_BASE_URL.strip()
         if not base_url and spec is not None:
             base_url = spec.base_url or ""
-        model = str(getattr(settings, "EMBEDDING_API_MODEL", "") or "").strip()
+        model = settings.EMBEDDING_API_MODEL.strip()
         if not model and spec is not None and spec.models:
             model = spec.models[0].id
-        dimension = int(getattr(settings, "EMBEDDING_API_DIMENSION", 0) or 0)
+        dimension = int(settings.EMBEDDING_API_DIMENSION or 0)
         if dimension == 0:
             dimension = default_dimension(model) or 0
         if not 1 <= dimension <= MAX_DIMENSION:
             raise EmbeddingError(
                 "EMBEDDING_API_DIMENSION must resolve to a size between 1 and 2000"
             )
-        name = str(getattr(settings, "EMBEDDING_API_NAME", "") or "").strip()
+        name = settings.EMBEDDING_API_NAME.strip()
         if not name and spec is not None:
             name = spec.label
         return api_embedder(

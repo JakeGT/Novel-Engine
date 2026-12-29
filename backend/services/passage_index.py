@@ -108,7 +108,13 @@ class PassageIndex:
                 and self._vectors is not None
                 and self._embeddings.available()
             )
-        except Exception:  # noqa: BLE001 - an unavailable provider is simply no signal
+        except Exception as error:  # noqa: BLE001 - an unavailable provider is simply no signal
+            log_event(
+                logger,
+                "passages.semantic_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
     async def _head(self, workspace_id: str, project_id: str) -> int:

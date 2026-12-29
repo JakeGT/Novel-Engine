@@ -47,7 +47,7 @@ class CheckPass(StrEnum):
     PLAN = "plan"
     VOICE = "voice"
     CLARITY = "clarity"
-    # Optional passes (CON-008, batch 10; ADR-030): each is chosen by the author, never by default.
+    # Optional passes (CON-008; ADR-030): each is chosen by the author, never by default.
     MOTIVATION = "motivation"
     PHYSICAL = "physical"
     WORLD = "world"

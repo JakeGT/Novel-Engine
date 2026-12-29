@@ -49,7 +49,7 @@ class ResearchService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_workspace(scope, workspace_id, permission)
+        await self._tenancy.require_permission(scope, workspace_id, permission)
 
     async def _auth_project(
         self, scope: AccessScope, workspace_id: str, project_id: str, permission: Permission

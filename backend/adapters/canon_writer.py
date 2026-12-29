@@ -12,12 +12,15 @@ complex values are stored as JSON strings.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
+from backend.core.logging import log_event
 from backend.domain.canon.assertions import Belief, Fact, FactStatus, FactVisibility
 from backend.domain.canon.entities import CanonEntity, EntityLifecycle
 from backend.domain.canon.events import Event, EventClaim, EventParticipant
@@ -46,6 +49,8 @@ from backend.domain.operations import (
 )
 from backend.domain.worldtime import Unknown, parse_world_time
 from backend.graph.manager import GraphManager
+
+logger = logging.getLogger(__name__)
 
 # A predicate becomes a relationship type only when it is a plain identifier, so
 # no project-supplied text is ever interpolated into Cypher unchecked.
@@ -79,6 +84,30 @@ class Neo4jCanonWriter:
         return f"prov_{commit_id}"
 
     async def apply_commit(
+        self,
+        *,
+        commit_id: str,
+        revision: int,
+        checksum: str,
+        workspace_id: str,
+        project_id: str,
+        branch_id: str,
+        operations: Sequence[CanonOperation],
+        schema_version_id: str | None = None,
+    ) -> ApplyOutcome:
+        return await asyncio.to_thread(
+            self._apply_commit_sync,
+            commit_id=commit_id,
+            revision=revision,
+            checksum=checksum,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            branch_id=branch_id,
+            operations=operations,
+            schema_version_id=schema_version_id,
+        )
+
+    def _apply_commit_sync(
         self,
         *,
         commit_id: str,
@@ -498,19 +527,22 @@ class Neo4jCanonWriter:
             raise CanonWriteError(f"operation target {target_id!r} was not found")
 
     async def get_marker(self, commit_id: str) -> CommitMarker | None:
-        with self._manager.driver.session() as session:
-            record = session.run(
-                """
-                MATCH (m:CommitMarker {commit_id: $commit_id})
-                RETURN m.commit_id AS commit_id, m.workspace_id AS workspace_id,
-                       m.project_id AS project_id, m.branch_id AS branch_id,
-                       m.revision AS revision, m.checksum AS checksum
-                """,
-                commit_id=commit_id,
-            ).single()
-        if record is None:
-            return None
-        return CommitMarker(**dict(record))
+        def _run() -> CommitMarker | None:
+            with self._manager.driver.session() as session:
+                record = session.run(
+                    """
+                    MATCH (m:CommitMarker {commit_id: $commit_id})
+                    RETURN m.commit_id AS commit_id, m.workspace_id AS workspace_id,
+                           m.project_id AS project_id, m.branch_id AS branch_id,
+                           m.revision AS revision, m.checksum AS checksum
+                    """,
+                    commit_id=commit_id,
+                ).single()
+            if record is None:
+                return None
+            return CommitMarker(**dict(record))
+
+        return await asyncio.to_thread(_run)
 
     _ENTITY_RETURN = (
         "n.id AS id, n.workspace_id AS workspace_id, n.project_id AS project_id, "
@@ -543,39 +575,51 @@ class Neo4jCanonWriter:
         self, *, workspace_id: str, project_id: str
     ) -> list[tuple[str, str, str, str]]:
         """Projected ``(fact_id, subject_id, predicate, object_id)`` relationship shortcuts."""
-        with self._manager.driver.session() as session:
-            records = session.run(
-                """
-                MATCH (s:CanonEntity {workspace_id: $workspace_id, project_id: $project_id})
-                      -[r]->(o:CanonEntity {workspace_id: $workspace_id, project_id: $project_id})
-                WHERE r.projection = 'fact'
-                RETURN r.fact_id AS fact_id, s.id AS subject_id, type(r) AS predicate,
-                       o.id AS object_id
-                ORDER BY fact_id
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-            )
-            return [
-                (record["fact_id"], record["subject_id"], record["predicate"], record["object_id"])
-                for record in records
-            ]
+
+        def _run() -> list[tuple[str, str, str, str]]:
+            with self._manager.driver.session() as session:
+                records = session.run(
+                    """
+                    MATCH (s:CanonEntity {workspace_id: $workspace_id, project_id: $project_id})
+                          -[r]->(o:CanonEntity {workspace_id: $workspace_id, project_id: $project_id})
+                    WHERE r.projection = 'fact'
+                    RETURN r.fact_id AS fact_id, s.id AS subject_id, type(r) AS predicate,
+                           o.id AS object_id
+                    ORDER BY fact_id
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                )
+                return [
+                    (
+                        record["fact_id"],
+                        record["subject_id"],
+                        record["predicate"],
+                        record["object_id"],
+                    )
+                    for record in records
+                ]
+
+        return await asyncio.to_thread(_run)
 
     async def get_entity(
         self, *, workspace_id: str, project_id: str, entity_id: str
     ) -> CanonEntity | None:
-        with self._manager.driver.session() as session:
-            record = session.run(
-                f"""
-                MATCH (n:CanonEntity {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
-                WHERE n.kind = 'entity'
-                RETURN {self._ENTITY_RETURN}
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                id=entity_id,
-            ).single()
-        return self._to_entity(record) if record is not None else None
+        def _run() -> CanonEntity | None:
+            with self._manager.driver.session() as session:
+                record = session.run(
+                    f"""
+                    MATCH (n:CanonEntity {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
+                    WHERE n.kind = 'entity'
+                    RETURN {self._ENTITY_RETURN}
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    id=entity_id,
+                ).single()
+            return self._to_entity(record) if record is not None else None
+
+        return await asyncio.to_thread(_run)
 
     async def list_entities(
         self,
@@ -589,22 +633,26 @@ class Neo4jCanonWriter:
     ) -> list[CanonEntity]:
         type_clause = "AND n.type = $type" if entity_type else ""
         retired_clause = "" if include_retired else "AND coalesce(n.lifecycle, 'active') = 'active'"
-        with self._manager.driver.session() as session:
-            records = session.run(
-                f"""
-                MATCH (n:CanonEntity {{workspace_id: $workspace_id, project_id: $project_id}})
-                WHERE n.kind = 'entity' {type_clause} {retired_clause}
-                RETURN {self._ENTITY_RETURN}
-                ORDER BY n.name, n.id
-                SKIP $offset LIMIT $limit
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                type=entity_type,
-                offset=offset,
-                limit=limit,
-            )
-            return [self._to_entity(record) for record in records]
+
+        def _run() -> list[CanonEntity]:
+            with self._manager.driver.session() as session:
+                records = session.run(
+                    f"""
+                    MATCH (n:CanonEntity {{workspace_id: $workspace_id, project_id: $project_id}})
+                    WHERE n.kind = 'entity' {type_clause} {retired_clause}
+                    RETURN {self._ENTITY_RETURN}
+                    ORDER BY n.name, n.id
+                    SKIP $offset LIMIT $limit
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    type=entity_type,
+                    offset=offset,
+                    limit=limit,
+                )
+                return [self._to_entity(record) for record in records]
+
+        return await asyncio.to_thread(_run)
 
     async def search_entities(
         self,
@@ -618,71 +666,88 @@ class Neo4jCanonWriter:
     ) -> list[CanonEntity]:
         type_clause = "AND n.type = $type" if entity_type else ""
         retired_clause = "" if include_retired else "AND coalesce(n.lifecycle, 'active') = 'active'"
-        with self._manager.driver.session() as session:
-            records = session.run(
-                f"""
-                MATCH (n:CanonEntity {{workspace_id: $workspace_id, project_id: $project_id}})
-                WHERE n.kind = 'entity' AND toLower(n.name) CONTAINS toLower($needle)
-                      {type_clause} {retired_clause}
-                RETURN {self._ENTITY_RETURN}
-                ORDER BY n.name, n.id
-                LIMIT $limit
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                type=entity_type,
-                needle=query,
-                limit=limit,
-            )
-            return [self._to_entity(record) for record in records]
+
+        def _run() -> list[CanonEntity]:
+            with self._manager.driver.session() as session:
+                records = session.run(
+                    f"""
+                    MATCH (n:CanonEntity {{workspace_id: $workspace_id, project_id: $project_id}})
+                    WHERE n.kind = 'entity' AND toLower(n.name) CONTAINS toLower($needle)
+                          {type_clause} {retired_clause}
+                    RETURN {self._ENTITY_RETURN}
+                    ORDER BY n.name, n.id
+                    LIMIT $limit
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    type=entity_type,
+                    needle=query,
+                    limit=limit,
+                )
+                return [self._to_entity(record) for record in records]
+
+        return await asyncio.to_thread(_run)
 
     async def discard(self, *, workspace_id: str, project_id: str, branch_id: str) -> int:
-        with self._manager.driver.session() as session:
-            record = session.run(
-                """
-                MATCH (n) WHERE n.workspace_id = $w AND n.project_id = $p
-                      AND coalesce(n.branch_id, '') = $b
-                      AND (n:CanonEntity OR n:CanonFact OR n:CanonBelief OR n:CanonEvent OR n:CanonProvenance)
-                WITH collect(n) AS nodes, count(n) AS deleted
-                FOREACH (x IN nodes | DETACH DELETE x)
-                RETURN deleted
-                """,
-                w=workspace_id,
-                p=project_id,
-                b=branch_id,
-            ).single()
-            session.run(
-                """
-                MATCH (m:CommitMarker {workspace_id: $w, project_id: $p, branch_id: $b})
-                DELETE m
-                """,
-                w=workspace_id,
-                p=project_id,
-                b=branch_id,
-            )
-        return int(record["deleted"]) if record is not None else 0
+        def _run() -> int:
+            with self._manager.driver.session() as session:
+                record = session.run(
+                    """
+                    MATCH (n) WHERE n.workspace_id = $w AND n.project_id = $p
+                          AND coalesce(n.branch_id, '') = $b
+                          AND (n:CanonEntity OR n:CanonFact OR n:CanonBelief OR n:CanonEvent OR n:CanonProvenance)
+                    WITH collect(n) AS nodes, count(n) AS deleted
+                    FOREACH (x IN nodes | DETACH DELETE x)
+                    RETURN deleted
+                    """,
+                    w=workspace_id,
+                    p=project_id,
+                    b=branch_id,
+                ).single()
+                session.run(
+                    """
+                    MATCH (m:CommitMarker {workspace_id: $w, project_id: $p, branch_id: $b})
+                    DELETE m
+                    """,
+                    w=workspace_id,
+                    p=project_id,
+                    b=branch_id,
+                )
+            return int(record["deleted"]) if record is not None else 0
+
+        return await asyncio.to_thread(_run)
 
     async def purge(self, *, workspace_id: str, project_id: str | None = None) -> int:
         """Erase every projected canon node for a deleted project or workspace."""
         project_clause = "AND n.project_id = $p" if project_id is not None else ""
-        with self._manager.driver.session() as session:
-            result = session.run(
-                f"""
-                MATCH (n) WHERE n.workspace_id = $w {project_clause}
-                      AND (n:CanonEntity OR n:CanonFact OR n:CanonBelief OR n:CanonEvent OR n:CanonProvenance
-                           OR n:CanonAsset OR n:CommitMarker)
-                DETACH DELETE n
-                """,
-                w=workspace_id,
-                p=project_id,
-            )
-            return int(result.consume().counters.nodes_deleted)
+
+        def _run() -> int:
+            with self._manager.driver.session() as session:
+                result = session.run(
+                    f"""
+                    MATCH (n) WHERE n.workspace_id = $w {project_clause}
+                          AND (n:CanonEntity OR n:CanonFact OR n:CanonBelief OR n:CanonEvent OR n:CanonProvenance
+                               OR n:CanonAsset OR n:CommitMarker)
+                    DETACH DELETE n
+                    """,
+                    w=workspace_id,
+                    p=project_id,
+                )
+                return int(result.consume().counters.nodes_deleted)
+
+        return await asyncio.to_thread(_run)
 
     async def health(self) -> bool:
         try:
-            self._manager.driver.verify_connectivity()
+            await asyncio.to_thread(self._manager.driver.verify_connectivity)
             return True
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - health probe reports readiness as bool
+            log_event(
+                logger,
+                "canon_writer.health_check_failed",
+                level=logging.WARNING,
+                error_type=type(error).__name__,
+            )
             return False
 
     _FACT_RETURN = (
@@ -719,17 +784,20 @@ class Neo4jCanonWriter:
         )
 
     async def get_fact(self, *, workspace_id: str, project_id: str, fact_id: str) -> Fact | None:
-        with self._manager.driver.session() as session:
-            record = session.run(
-                f"""
-                MATCH (f:CanonFact {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
-                RETURN {self._FACT_RETURN}
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                id=fact_id,
-            ).single()
-        return self._to_fact(record) if record is not None else None
+        def _run() -> Fact | None:
+            with self._manager.driver.session() as session:
+                record = session.run(
+                    f"""
+                    MATCH (f:CanonFact {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
+                    RETURN {self._FACT_RETURN}
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    id=fact_id,
+                ).single()
+            return self._to_fact(record) if record is not None else None
+
+        return await asyncio.to_thread(_run)
 
     async def list_facts(
         self,
@@ -745,23 +813,27 @@ class Neo4jCanonWriter:
         closed_clause = "" if include_closed else "AND coalesce(f.status, 'asserted') = 'asserted'"
         subject_clause = "AND f.subject_id = $subject_id" if subject_id else ""
         predicate_clause = "AND f.predicate = $predicate" if predicate else ""
-        with self._manager.driver.session() as session:
-            records = session.run(
-                f"""
-                MATCH (f:CanonFact {{workspace_id: $workspace_id, project_id: $project_id}})
-                WHERE true {closed_clause} {subject_clause} {predicate_clause}
-                RETURN {self._FACT_RETURN}
-                ORDER BY f.created_revision, f.id
-                SKIP $offset LIMIT $limit
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                subject_id=subject_id,
-                predicate=predicate,
-                offset=offset,
-                limit=limit,
-            )
-            return [self._to_fact(record) for record in records]
+
+        def _run() -> list[Fact]:
+            with self._manager.driver.session() as session:
+                records = session.run(
+                    f"""
+                    MATCH (f:CanonFact {{workspace_id: $workspace_id, project_id: $project_id}})
+                    WHERE true {closed_clause} {subject_clause} {predicate_clause}
+                    RETURN {self._FACT_RETURN}
+                    ORDER BY f.created_revision, f.id
+                    SKIP $offset LIMIT $limit
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    subject_id=subject_id,
+                    predicate=predicate,
+                    offset=offset,
+                    limit=limit,
+                )
+                return [self._to_fact(record) for record in records]
+
+        return await asyncio.to_thread(_run)
 
     _BELIEF_RETURN = (
         "b.id AS id, b.workspace_id AS workspace_id, b.project_id AS project_id, "
@@ -791,17 +863,20 @@ class Neo4jCanonWriter:
     async def get_belief(
         self, *, workspace_id: str, project_id: str, belief_id: str
     ) -> Belief | None:
-        with self._manager.driver.session() as session:
-            record = session.run(
-                f"""
-                MATCH (b:CanonBelief {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
-                RETURN {self._BELIEF_RETURN}
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                id=belief_id,
-            ).single()
-        return self._to_belief(record) if record is not None else None
+        def _run() -> Belief | None:
+            with self._manager.driver.session() as session:
+                record = session.run(
+                    f"""
+                    MATCH (b:CanonBelief {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
+                    RETURN {self._BELIEF_RETURN}
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    id=belief_id,
+                ).single()
+            return self._to_belief(record) if record is not None else None
+
+        return await asyncio.to_thread(_run)
 
     async def list_beliefs(
         self,
@@ -815,22 +890,26 @@ class Neo4jCanonWriter:
     ) -> list[Belief]:
         closed_clause = "" if include_closed else "AND coalesce(b.status, 'asserted') = 'asserted'"
         holder_clause = "AND b.holder_entity_id = $holder_entity_id" if holder_entity_id else ""
-        with self._manager.driver.session() as session:
-            records = session.run(
-                f"""
-                MATCH (b:CanonBelief {{workspace_id: $workspace_id, project_id: $project_id}})
-                WHERE true {closed_clause} {holder_clause}
-                RETURN {self._BELIEF_RETURN}
-                ORDER BY b.created_revision, b.id
-                SKIP $offset LIMIT $limit
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                holder_entity_id=holder_entity_id,
-                offset=offset,
-                limit=limit,
-            )
-            return [self._to_belief(record) for record in records]
+
+        def _run() -> list[Belief]:
+            with self._manager.driver.session() as session:
+                records = session.run(
+                    f"""
+                    MATCH (b:CanonBelief {{workspace_id: $workspace_id, project_id: $project_id}})
+                    WHERE true {closed_clause} {holder_clause}
+                    RETURN {self._BELIEF_RETURN}
+                    ORDER BY b.created_revision, b.id
+                    SKIP $offset LIMIT $limit
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    holder_entity_id=holder_entity_id,
+                    offset=offset,
+                    limit=limit,
+                )
+                return [self._to_belief(record) for record in records]
+
+        return await asyncio.to_thread(_run)
 
     _EVENT_RETURN = (
         "e.id AS id, e.workspace_id AS workspace_id, e.project_id AS project_id, "
@@ -874,17 +953,20 @@ class Neo4jCanonWriter:
         )
 
     async def get_event(self, *, workspace_id: str, project_id: str, event_id: str) -> Event | None:
-        with self._manager.driver.session() as session:
-            record = session.run(
-                f"""
-                MATCH (e:CanonEvent {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
-                RETURN {self._EVENT_RETURN}
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                id=event_id,
-            ).single()
-        return self._to_event(record) if record is not None else None
+        def _run() -> Event | None:
+            with self._manager.driver.session() as session:
+                record = session.run(
+                    f"""
+                    MATCH (e:CanonEvent {{workspace_id: $workspace_id, project_id: $project_id, id: $id}})
+                    RETURN {self._EVENT_RETURN}
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    id=event_id,
+                ).single()
+            return self._to_event(record) if record is not None else None
+
+        return await asyncio.to_thread(_run)
 
     async def list_events(
         self,
@@ -896,18 +978,22 @@ class Neo4jCanonWriter:
         offset: int = 0,
     ) -> list[Event]:
         retired_clause = "" if include_retired else "AND coalesce(e.lifecycle, 'active') = 'active'"
-        with self._manager.driver.session() as session:
-            records = session.run(
-                f"""
-                MATCH (e:CanonEvent {{workspace_id: $workspace_id, project_id: $project_id}})
-                WHERE true {retired_clause}
-                RETURN {self._EVENT_RETURN}
-                ORDER BY e.created_revision, e.id
-                SKIP $offset LIMIT $limit
-                """,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                offset=offset,
-                limit=limit,
-            )
-            return [self._to_event(record) for record in records]
+
+        def _run() -> list[Event]:
+            with self._manager.driver.session() as session:
+                records = session.run(
+                    f"""
+                    MATCH (e:CanonEvent {{workspace_id: $workspace_id, project_id: $project_id}})
+                    WHERE true {retired_clause}
+                    RETURN {self._EVENT_RETURN}
+                    ORDER BY e.created_revision, e.id
+                    SKIP $offset LIMIT $limit
+                    """,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    offset=offset,
+                    limit=limit,
+                )
+                return [self._to_event(record) for record in records]
+
+        return await asyncio.to_thread(_run)

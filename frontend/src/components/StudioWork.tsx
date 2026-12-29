@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type SceneDraft, type StudioJob } from '../api/client'
+import { api, isApiError, type SceneDraft, type StudioJob } from '../api/client'
 import {
   JOB_DOING,
   LENGTHS,
@@ -238,6 +238,9 @@ export function DraftForm({
         )}
         {found?.sending && <SendPreview sending={found.sending} compact />}
         {estimate.error ? <span className="muted">It could not work out the cost just now.</span> : null}
+        {beatSheetQuery.isError && !(isApiError(beatSheetQuery.error) && beatSheetQuery.error.status === 404) && (
+          <span className="muted">Could not load the scene beat sheet just now.</span>
+        )}
         {onShowContext && (
           <button type="button" className="link-button small" onClick={onShowContext}>
             See exactly what it would read

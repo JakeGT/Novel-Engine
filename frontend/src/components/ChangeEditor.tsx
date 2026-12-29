@@ -8,6 +8,7 @@ import {
   splitAliases,
   toFieldText,
   toRows,
+  emptyAttributeRow,
   type AttributeRow,
 } from '../attributes'
 import { buildObject, enteredFrom, type Entered } from '../lib/facts'
@@ -236,7 +237,7 @@ function EntryChangeForm({ operation, busy, onSave, onCancel }: Props) {
         <fieldset className="stack tight">
           <legend>Details</legend>
           {rows.map((row, index) => (
-            <div className="pair" key={index}>
+            <div className="pair" key={row.id ?? index}>
               <label className="mini">
                 <span>Detail</span>
                 <input
@@ -270,7 +271,7 @@ function EntryChangeForm({ operation, busy, onSave, onCancel }: Props) {
             </div>
           ))}
           <div>
-            <Button size="sm" icon="plus" onClick={() => setRows((list) => [...list, { key: '', value: '' }])}>
+            <Button size="sm" icon="plus" onClick={() => setRows((list) => [...list, emptyAttributeRow()])}>
               Add a detail
             </Button>
           </div>

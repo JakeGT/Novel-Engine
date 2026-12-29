@@ -14,8 +14,10 @@ import { Logo } from '../components/Logo'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { SiteGpuCard } from '../components/VisualStudioPanel'
 import { Button, ConfirmDialog, ErrorNotice, Field, Loading } from '../components/ui'
+import { pollWhile } from '../lib/polling'
 import { displayName, useSession, useSignOut } from '../lib/session'
 import { timeAgo } from '../lib/time'
+import { safeExternalHref } from '../lib/urls'
 import { initial } from '../lib/words'
 
 // The groups a provider can belong to, in the order they are shown.
@@ -275,17 +277,27 @@ function SetupForm({
         </Field>
 
         <p className="hint">
-          {selectedProvider.key_url && (
+          {safeExternalHref(selectedProvider.key_url) && (
             <span>
-              <a href={selectedProvider.key_url} target="_blank" rel="noopener noreferrer">
+              <a
+                href={safeExternalHref(selectedProvider.key_url)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Get a key from {selectedProvider.label}
               </a>{' '}
               (opens in a new tab).
             </span>
           )}
-          <a href={selectedProvider.docs} target="_blank" rel="noopener noreferrer">
-            How it works
-          </a>
+          {safeExternalHref(selectedProvider.docs) && (
+            <a
+              href={safeExternalHref(selectedProvider.docs)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              How it works
+            </a>
+          )}
         </p>
 
         {modelList.length > 0 && (
@@ -540,7 +552,7 @@ function SearchMeaningSection() {
     queryKey: ['site-search-setup'],
     queryFn: () => api.searchSetup(),
     // While the index is being built, keep an eye on its progress.
-    refetchInterval: (query) => (query.state.data?.index.building ? 2000 : false),
+    refetchInterval: (query) => pollWhile(query, 2000, (data) => Boolean(data?.index.building)),
   })
   const build = useMutation({
     mutationFn: () => api.buildSearchIndex(),
@@ -576,6 +588,8 @@ function SearchMeaningSection() {
           <p className="notice plain" role="note">
             {inUseLine(data)}
           </p>
+          <ErrorNotice error={build.error} prefix="Could not start building the search index" />
+          <ErrorNotice error={cancel.error} prefix="Could not stop the search index build" />
           <SearchIndex
             index={data.index}
             destination={buildDestination(data)}

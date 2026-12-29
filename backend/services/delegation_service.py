@@ -693,7 +693,16 @@ class DelegationService:
                 try:
                     undo = await self._mutation.review(story, record.undo_mutation_id)
                     undo_status = undo.mutation.status.value
-                except Exception:  # noqa: BLE001 - an undo removed with its story is just gone
+                except NotFoundError:
+                    undo_status = None
+                except Exception as error:  # noqa: BLE001 - an unreadable undo must not hide kept items
+                    log_event(
+                        logger,
+                        "delegation.undo_status_failed",
+                        level=logging.WARNING,
+                        exc_info=True,
+                        error_type=type(error).__name__,
+                    )
                     undo_status = None
             items.append(
                 KeptItem(
@@ -731,8 +740,16 @@ class DelegationService:
                     MutationStatus.COMMITTED,
                 }:
                     return record.undo_mutation_id
-            except Exception:  # noqa: BLE001 - suggest a fresh undo instead
+            except NotFoundError:
                 pass
+            except Exception as error:  # noqa: BLE001 - suggest a fresh undo instead
+                log_event(
+                    logger,
+                    "delegation.existing_undo_lookup_failed",
+                    level=logging.WARNING,
+                    exc_info=True,
+                    error_type=type(error).__name__,
+                )
         if self._history is None or record.revision is None:
             raise ValidationError("This cannot be undone from here.")
         from backend.services.mutation_service import ReviewRequiredError

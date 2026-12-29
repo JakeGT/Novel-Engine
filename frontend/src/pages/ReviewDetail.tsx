@@ -4,6 +4,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   api,
   errorMessage,
+  isApiError,
   isStaleHead,
   type MutationDetail as Detail,
   type MutationOperation,
@@ -58,13 +59,11 @@ import {
 } from '../lib/words'
 import { actorLabel, scopedKey, useEntries, useInvalidateProject, useProject } from '../project'
 import { ChangeIssues } from '../components/ReviewFindings'
-import { useReviewFindings, type ReviewFindings } from '../lib/reviewFindings'
+import { useReviewFindings, type Issue, type ReviewFindings } from '../lib/reviewFindings'
 
 const OPEN = new Set(['draft', 'validating', 'needs_review', 'approved'])
 // ``why`` is shown as its own line under the change, not as a field.
 const HIDDEN_KEYS = new Set(['op', 'id', 'evidence', 'proposition', 'project_id', 'only_fills', 'base', 'why'])
-
-type Issue = MutationValidation['issues'][number]
 
 /** Changes of one kind are reviewed together, in the order they will be applied. */
 const GROUPS: { label: string; one: string; types: string[] }[] = [
@@ -532,6 +531,7 @@ function ChangeCard({
       {!form && rows.length > 0 && (
         <div className="table-wrap">
           <table className="diff-table">
+            <caption className="sr-only">Fields changed in change {number}</caption>
             <thead>
               <tr>
                 <th scope="col">
@@ -942,6 +942,13 @@ export function ReviewDetail() {
             longer be changed.
           </p>
         ) : null}
+
+        {checked.isError && !(isApiError(checked.error) && checked.error.status === 404) && (
+          <p className="notice warn small">
+            Could not preview checks against your story just now. You can still check them when
+            adding.
+          </p>
+        )}
 
         {change.is_stale && (
           <div className="notice warn" role="alert">

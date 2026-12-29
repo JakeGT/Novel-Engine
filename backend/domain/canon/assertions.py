@@ -48,7 +48,7 @@ class Fact(BaseModel):
     provenance_id: str
     created_revision: int
     closed_revision: int | None = None
-    # Reserved in Phase 2 and never used; story time is ``starts``/``ends``.
+    # Optional wall-clock validity bounds; story time uses ``starts``/``ends``.
     valid_from: datetime | None = None
     valid_until: datetime | None = None
     starts: WorldTime | None = None

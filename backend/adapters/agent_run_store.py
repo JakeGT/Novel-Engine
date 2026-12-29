@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.core.database import session_scope
 from backend.domain.agent_harness import (
@@ -67,11 +68,11 @@ _EVT_COLS = (
 
 
 class PostgresAgentRunStore:
-    def __init__(self, session_factory: object) -> None:
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._factory = session_factory
 
     async def save_run(self, run: AgentRunRecord) -> None:
-        async with session_scope(self._factory) as session:  # type: ignore[arg-type]
+        async with session_scope(self._factory) as session:
             await session.execute(
                 text(
                     """
@@ -122,7 +123,7 @@ class PostgresAgentRunStore:
             )
 
     async def append_event(self, event: AgentRunEvent) -> None:
-        async with session_scope(self._factory) as session:  # type: ignore[arg-type]
+        async with session_scope(self._factory) as session:
             await session.execute(
                 text(
                     """
@@ -154,7 +155,7 @@ class PostgresAgentRunStore:
     async def get_run(
         self, workspace_id: str, project_id: str, run_id: str
     ) -> AgentRunRecord | None:
-        async with session_scope(self._factory) as session:  # type: ignore[arg-type]
+        async with session_scope(self._factory) as session:
             row = (
                 await session.execute(
                     text(
@@ -169,7 +170,7 @@ class PostgresAgentRunStore:
     async def list_events(
         self, workspace_id: str, project_id: str, run_id: str
     ) -> list[AgentRunEvent]:
-        async with session_scope(self._factory) as session:  # type: ignore[arg-type]
+        async with session_scope(self._factory) as session:
             rows = (
                 await session.execute(
                     text(
@@ -195,7 +196,7 @@ class PostgresAgentRunStore:
         if job_id is not None:
             clause += " AND job_id = :job_id"
             params["job_id"] = job_id
-        async with session_scope(self._factory) as session:  # type: ignore[arg-type]
+        async with session_scope(self._factory) as session:
             rows = (
                 await session.execute(
                     text(

@@ -129,40 +129,34 @@ export function PacingPage() {
       ) : (
         <>
           <section className="card" aria-label="Manuscript totals">
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                gap: '1rem',
-              }}
-            >
+            <div className="grid-auto-fit-sm gap-lg">
               <div>
                 <span className="eyebrow">Total words</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {data.total_words.toLocaleString()}
                 </p>
               </div>
               <div>
                 <span className="eyebrow">Scenes written</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {data.written_scenes} / {data.total_scenes}
                 </p>
               </div>
               <div>
                 <span className="eyebrow">Average scene</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
-                  {data.avg_scene_words.toLocaleString()} words
+                <p className="stat-value">
+                  {data.avg_scene_words.toLocaleString()} {data.avg_scene_words === 1 ? 'word' : 'words'}
                 </p>
               </div>
               <div>
                 <span className="eyebrow">Dialogue share</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {Math.round(data.overall_dialogue_share * 100)}%
                 </p>
               </div>
               <div>
                 <span className="eyebrow">[TK] placeholders</span>
-                <p style={{ fontSize: '1.5rem', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                <p className="stat-value">
                   {data.total_tk_markers}
                 </p>
               </div>
@@ -196,7 +190,7 @@ export function PacingPage() {
                           <strong>{pov.name}</strong>{' '}
                           <span className="muted small">
                             ({plural(pov.scene_count, 'scene')} · {pov.word_count.toLocaleString()}{' '}
-                            words · {pct}%)
+                            {pov.word_count === 1 ? 'word' : 'words'} · {pct}%)
                           </span>
                         </span>
                         {pov.gap_warning && (
@@ -209,12 +203,7 @@ export function PacingPage() {
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-label={`${pov.name} share of words: ${pct}%`}
-                        style={{
-                          height: '8px',
-                          background: 'var(--line)',
-                          borderRadius: '4px',
-                          overflow: 'hidden',
-                        }}
+className="progress-track"
                       >
                         <div
                           style={{

@@ -1,17 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type ResearchHit, type ResearchNote } from '../api/client'
+import { safeExternalHref } from '../lib/urls'
 import { scopedKey, useProject } from '../project'
 import { Button, ErrorNotice } from './ui'
 
-function isSafeHttpUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url.trim())
-}
-
 function CitationTitle({ url, title }: { url: string; title: string }) {
-  if (isSafeHttpUrl(url)) {
+  const safeUrl = safeExternalHref(url)
+  if (safeUrl) {
     return (
-      <a href={url} target="_blank" rel="noreferrer noopener" className="small">
+      <a href={safeUrl} target="_blank" rel="noreferrer noopener" className="small">
         <strong>{title || url}</strong>
       </a>
     )
@@ -75,9 +73,9 @@ export function ResearchPanel({
   const enabled = Boolean(settings.data?.enabled)
 
   return (
-    <section className="card stack" aria-label="Web research" style={{ gap: '0.75rem' }}>
-      <div className="row spread" style={{ alignItems: 'center', gap: '0.5rem' }}>
-        <h2 style={{ margin: 0 }}>Research notes</h2>
+    <section className="card stack stack-md" aria-label="Web research">
+      <div className="row spread row-center gap-sm">
+        <h2>Research notes</h2>
         {canWrite && (
           <label className="check small">
             <input
@@ -98,8 +96,7 @@ export function ResearchPanel({
 
       {enabled && canWrite && (
         <form
-          className="row"
-          style={{ gap: '0.5rem' }}
+          className="row gap-sm"
           onSubmit={(event) => {
             event.preventDefault()
             if (query.trim()) search.mutate()
@@ -129,11 +126,11 @@ export function ResearchPanel({
       <ErrorNotice error={save.error} prefix="Could not save note" />
 
       {hits.length > 0 && (
-        <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0, gap: '0.5rem' }}>
+        <ul className="stack stack-sm list-reset">
           {hits.map((hit, idx) => (
-            <li key={`${hit.url}:${idx}`} className="panel stack" style={{ padding: '0.6rem', gap: '0.25rem' }}>
+            <li key={`${hit.url}:${idx}`} className="panel panel-sm stack stack-xs">
               <CitationTitle url={hit.url} title={hit.title} />
-              <p className="small muted" style={{ margin: 0 }}>{hit.snippet}</p>
+              <p className="small muted">{hit.snippet}</p>
               {canWrite && (
                 <div>
                   <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate(hit)}>
@@ -147,10 +144,10 @@ export function ResearchPanel({
       )}
 
       {(notes.data?.items ?? []).length > 0 && (
-        <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0, gap: '0.5rem' }}>
+        <ul className="stack stack-sm list-reset">
           {(notes.data?.items ?? []).map((note: ResearchNote) => (
-            <li key={note.id} className="panel stack" style={{ padding: '0.6rem', gap: '0.25rem' }}>
-              <div className="row spread" style={{ alignItems: 'baseline', gap: '0.5rem' }}>
+            <li key={note.id} className="panel panel-sm stack stack-xs">
+              <div className="row spread row-baseline gap-sm">
                 <CitationTitle url={note.url} title={note.title} />
                 {canWrite && (
                   <Button
@@ -163,7 +160,7 @@ export function ResearchPanel({
                   </Button>
                 )}
               </div>
-              <p className="small" style={{ margin: 0 }}>{note.excerpt}</p>
+              <p className="small">{note.excerpt}</p>
             </li>
           ))}
         </ul>
@@ -176,7 +173,7 @@ export function ResearchPanel({
 export function ResearchDrawer({ targetKind, targetId }: { targetKind?: string; targetId?: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="stack" style={{ gap: '0.5rem' }}>
+    <div className="stack stack-sm">
       <div>
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {open ? 'Hide research notes' : 'Research notes'}
@@ -223,12 +220,10 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
 
   return (
     <section className="card stack" aria-labelledby="ws-research-heading">
-      <div className="row spread" style={{ alignItems: 'center', gap: '0.5rem' }}>
+      <div className="row spread row-center gap-sm">
         <div>
-          <h2 id="ws-research-heading" style={{ margin: 0 }}>
-            Web research
-          </h2>
-          <p className="muted small" style={{ margin: 0 }}>
+          <h2 id="ws-research-heading">Web research</h2>
+          <p className="muted small">
             Optional search provider for world-building notes. Stories stay offline unless enabled.
           </p>
         </div>
@@ -238,15 +233,14 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
       </div>
       {open && (
         <form
-          className="stack"
-          style={{ gap: '0.5rem' }}
+          className="stack stack-sm"
           onSubmit={(event) => {
             event.preventDefault()
             setSavedMsg('')
             save.mutate()
           }}
         >
-          <label className="stack" style={{ gap: '0.25rem' }}>
+          <label className="stack stack-xs">
             <span className="small">Search service</span>
             <select
               value={provider}
@@ -263,7 +257,7 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
             </select>
           </label>
           {provider !== 'none' && provider !== 'native' && (
-            <label className="stack" style={{ gap: '0.25rem' }}>
+            <label className="stack stack-xs">
               <span className="small">
                 Search key{settings.data?.has_key ? ` (saved ending in ${settings.data.key_hint})` : ''}
               </span>
@@ -290,10 +284,8 @@ export function WorkspaceResearchCard({ workspaceId }: { workspaceId: string }) 
             />
             <span>Allow model built-in web search when enabled on a story</span>
           </label>
-          <ErrorNotice
-            error={settings.error ?? save.error}
-            prefix="Could not save web research settings"
-          />
+          <ErrorNotice error={settings.error} prefix="Could not load web research settings" />
+          <ErrorNotice error={save.error} prefix="Could not save web research settings" />
           {savedMsg && <p className="small muted" role="status">{savedMsg}</p>}
           <div className="actions">
             <Button type="submit" size="sm" variant="primary" disabled={save.isPending}>

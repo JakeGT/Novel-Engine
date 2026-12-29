@@ -96,7 +96,7 @@ def _recorded(plan_id: str, found: list[DraftFinding]) -> list[RecordedCheck]:
     ]
 
 
-def _finding(check: RecordedCheck) -> DraftFinding:
+def recorded_to_finding(check: RecordedCheck) -> DraftFinding:
     try:
         severity = Severity(check.severity)
     except ValueError:
@@ -245,7 +245,8 @@ class SceneCheckRunner:
             started = time.perf_counter()
             if (check.name, fingerprint) in kept:
                 by_check[check.name] = [
-                    _finding(item) for item in kept[(check.name, fingerprint)]["findings"]
+                    recorded_to_finding(item)
+                    for item in kept[(check.name, fingerprint)]["findings"]
                 ]
                 work.reused.add(check.name)
                 work.ms[check.name] = (time.perf_counter() - started) * 1000

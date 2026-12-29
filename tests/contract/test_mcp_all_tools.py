@@ -7,7 +7,21 @@ import json
 import pytest
 
 from backend.api.mcp_tools import ALL_TOOLS
+from backend.domain.beta_reader import (
+    BetaSceneReaction,
+    BetaTakeawayReport,
+    ReaderMentalModel,
+)
 from backend.domain.research import ResearchHit
+from backend.domain.visuals import (
+    LoraAdapter,
+    LoraScopeKind,
+    LoraStatus,
+    ThemeId,
+    VisualDraft,
+    VisualDraftStatus,
+    VisualTask,
+)
 from backend.domain.world_research import (
     SourceReliabilityTier,
     SynthesizedPlace,
@@ -44,6 +58,23 @@ async def test_all_59_mcp_tools_and_all_resources_against_non_empty_fixtures(
     assert unmet.status_code == 201, unmet.text
     head = 2
 
+    assert auth_client.put(f"{base}/timeline/unit", json={"unit": "hour"}).status_code == 200
+    north = auth_client.post(
+        f"{base}/entities",
+        json={"type": "Location", "name": "North Pier", "expected_revision": head},
+    )
+    assert north.status_code == 201, north.text
+    north_id = north.json()["id"]
+    head += 1
+
+    south = auth_client.post(
+        f"{base}/entities",
+        json={"type": "Location", "name": "South Lighthouse", "expected_revision": head},
+    )
+    assert south.status_code == 201, south.text
+    south_id = south.json()["id"]
+    head += 1
+
     scene = auth_client.post(
         f"{base}/plan",
         json={
@@ -52,12 +83,47 @@ async def test_all_59_mcp_tools_and_all_resources_against_non_empty_fixtures(
             "refs": [
                 {"entity_id": ines_id, "role": "point_of_view"},
                 {"entity_id": rooke_id, "role": "participant"},
+                {"entity_id": north_id, "role": "place"},
             ],
             "expected_revision": head,
         },
     )
     assert scene.status_code == 201, scene.text
     scene_id = scene.json()["id"]
+    head += 1
+
+    assert (
+        auth_client.put(
+            f"{base}/plan/{scene_id}/when",
+            json={"when": {"kind": "at", "at": 10}, "expected_revision": head},
+        ).status_code
+        == 200
+    )
+    head += 1
+
+    scene_conflict = auth_client.post(
+        f"{base}/plan",
+        json={
+            "kind": "scene",
+            "title": "South Watch",
+            "refs": [
+                {"entity_id": ines_id, "role": "participant"},
+                {"entity_id": south_id, "role": "place"},
+            ],
+            "expected_revision": head,
+        },
+    )
+    assert scene_conflict.status_code == 201, scene_conflict.text
+    scene_conflict_id = scene_conflict.json()["id"]
+    head += 1
+
+    assert (
+        auth_client.put(
+            f"{base}/plan/{scene_conflict_id}/when",
+            json={"when": {"kind": "at", "at": 10}, "expected_revision": head},
+        ).status_code
+        == 200
+    )
     head += 1
 
     rule = auth_client.post(
@@ -386,9 +452,36 @@ async def test_all_59_mcp_tools_and_all_resources_against_non_empty_fixtures(
     assert readback_started["job_id"]
     run_tool("cancel_job", {"job_id": readback_started["job_id"]})
 
+    fake_container.ai.queue(
+        BetaSceneReaction(
+            summary_reaction="Atmospheric harbor opening; Ines watches the tide closely.",
+            emotional_arc="Rising suspicion",
+            questions_raised=["What is the mooring bell warning about?"],
+            predictions=["A patrol ship will arrive before low tide."],
+            confusion_points=[],
+            highlights=["Brass mooring bell"],
+            engagement_score=4,
+            updated_mental_model=ReaderMentalModel(
+                known_characters=["Ines Varga", "Captain Rooke"],
+                believed_facts=["Ines expects trouble at the quay."],
+                open_questions=["What is the mooring bell warning about?"],
+                suspected_twists=[],
+                emotional_state="Intrigued",
+            ),
+        )
+    )
+    fake_container.ai.queue(
+        BetaTakeawayReport(
+            missed_reveals=[],
+            telegraphed_twists=[],
+            landed_reveals=[],
+            unintended_confusions=[],
+            overall_verdict="Tense, economical harbor opening.",
+        )
+    )
     beta_started = run_tool("run_beta_reader", {"scope_kind": "whole", "lens": "skeptic"})
     beta_run_id = beta_started["run_id"]
-    run_tool("cancel_job", {"job_id": beta_started["job_id"]})
+    assert await fake_container.job_runner.run_once() is not None
 
     what_if_agent = run_tool(
         "run_what_if_agent",
@@ -409,6 +502,34 @@ async def test_all_59_mcp_tools_and_all_resources_against_non_empty_fixtures(
     )
     assert visual_started["job_id"]
     run_tool("cancel_job", {"job_id": visual_started["job_id"]})
+    await fake_container.gpu_store.save_draft(
+        VisualDraft(
+            workspace_id="local-workspace",
+            project_id=project_id,
+            id="vd_ines_1",
+            target_kind="entity",
+            target_id=ines_id,
+            task=VisualTask.PORTRAIT,
+            theme_id=ThemeId.PAINTERLY,
+            status=VisualDraftStatus.READY,
+            prompt_text="Portrait of Ines Varga on a foggy quay",
+        )
+    )
+    await fake_container.gpu_store.save_adapter(
+        LoraAdapter(
+            workspace_id="local-workspace",
+            project_id=project_id,
+            id="lora_ines_1",
+            dataset_id=None,
+            entity_id=ines_id,
+            scope_kind=LoraScopeKind.CHARACTER,
+            name="Ines Portrait",
+            trigger_word="ne_ines_01",
+            theme_id=ThemeId.PAINTERLY,
+            base_checkpoint="sdxl",
+            status=LoraStatus.ACTIVE,
+        )
+    )
 
     # --- 4. Project / What-If / Manuscript admin tools ---
     # create_story cleanly refuses in single-story local mode (no crash)
@@ -438,20 +559,29 @@ async def test_all_59_mcp_tools_and_all_resources_against_non_empty_fixtures(
     assert run_tool("get_scene_context", {"scene_id": scene_id})["budget"] >= 0
     assert run_tool("search_passages", {"query": "customs ledger"})["hits"]
     assert run_tool("list_rules")["rules"]
-    assert "findings" in run_tool("run_checks", {"scene_id": scene_id})
+    checks = run_tool("run_checks", {"scene_id": scene_id})
+    assert checks["count"] >= 1 and checks["findings"]
     assert run_tool("list_comments")["comments"]
     assert run_tool("list_comments", {"target_kind": "scene", "target_id": scene_id})["comments"]
     assert run_tool("get_revision_inbox")["counts"]["tk_markers"] >= 1
     assert run_tool("get_pacing")["pov_balance"] is not None
     assert run_tool("list_what_ifs")["what_ifs"]
     assert run_tool("list_research_notes")["notes"]
-    assert run_tool("get_world_dossier", {"dossier_id": dossier_id})["dossier"]["id"] == dossier_id
-    assert "mappings" in run_tool("get_parallel_map")
+    dossier_one = run_tool("get_world_dossier", {"dossier_id": dossier_id})
+    assert dossier_one["dossier"]["id"] == dossier_id
+    assert dossier_one["dossier"]["content"]["places"]
+    dossier_list = run_tool("get_world_dossier", {})
+    assert dossier_list["dossiers"] and dossier_list["dossiers"][0]["places"] >= 1
+    pmap = run_tool("get_parallel_map")
+    assert pmap["mappings"] and pmap["mappings"][0]["fictional_name"] == "Tidestone Quay"
     assert run_tool("get_character_voice", {"entity_id": ines_id})["profile_id"]
     assert run_tool("get_beat_sheet", {"scene_id": scene_id})["sheet"]["beats"]
     assert run_tool("list_beta_runs")["runs"]
-    assert run_tool("get_beta_run", {"run_id": beta_run_id})["run"]["id"] == beta_run_id
-    assert "style" in run_tool("list_visuals_and_loras")
+    beta_detail = run_tool("get_beta_run", {"run_id": beta_run_id})
+    assert beta_detail["run"]["id"] == beta_run_id
+    assert beta_detail["notes"] and beta_detail["run"]["takeaway"]
+    visuals = run_tool("list_visuals_and_loras")
+    assert visuals["style"] and visuals["drafts"] and visuals["loras"]
     assert run_tool("list_jobs")["jobs"]
     assert run_tool("get_job_status", {"job_id": dossier_job_id})["job"]["id"] == dossier_job_id
 

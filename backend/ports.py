@@ -690,6 +690,8 @@ class IdentityProviderPort(Protocol):
         state: str | None = None,
     ) -> str: ...
 
+    async def aclose(self) -> None: ...
+
 
 @runtime_checkable
 class IdentityStorePort(Protocol):
@@ -1427,6 +1429,22 @@ class CanonRepositoryPort(Protocol):
         offset: int = 0,
         target_record_id: str | None = None,
     ) -> list[AssetLink]: ...
+
+    async def fork_branch(
+        self,
+        *,
+        workspace_id: str,
+        project_id: str,
+        parent_branch_id: str,
+        branch_id: str,
+        name: str,
+        description: str | None,
+        actor_user_id: str | None,
+    ) -> int: ...
+
+    async def set_branch_status(
+        self, *, workspace_id: str, project_id: str, branch_id: str, status: str
+    ) -> None: ...
 
     async def health(self) -> bool: ...
 

@@ -354,14 +354,18 @@ def test_gpu_secret_box_refuses_empty_kek_for_non_empty_secret() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_gpu_callback_ssrf_and_tenant_lora_cache_isolation(tmp_path: Any) -> None:
-    assert _is_safe_callback_url("http://example.com/hook", allow_private=False) is False
-    assert _is_safe_callback_url("https://127.0.0.1/hook", allow_private=False) is False
-    assert _is_safe_callback_url("https://169.254.169.254/latest", allow_private=False) is False
+@pytest.mark.asyncio
+async def test_gpu_callback_ssrf_and_tenant_lora_cache_isolation(tmp_path: Any) -> None:
+    assert await _is_safe_callback_url("http://example.com/hook", allow_private=False) is False
+    assert await _is_safe_callback_url("https://127.0.0.1/hook", allow_private=False) is False
     assert (
-        _is_safe_callback_url("https://metadata.google.internal/hook", allow_private=True) is False
+        await _is_safe_callback_url("https://169.254.169.254/latest", allow_private=False) is False
     )
-    assert _is_safe_callback_url("http://127.0.0.1:8000/hook", allow_private=True) is True
+    assert (
+        await _is_safe_callback_url("https://metadata.google.internal/hook", allow_private=True)
+        is False
+    )
+    assert await _is_safe_callback_url("http://127.0.0.1:8000/hook", allow_private=True) is True
 
     cache = TenantLoraCache(tmp_path / "loras", max_bytes=1024)
     cache.put("ws_1", "sharedhash", b"tenant-one")

@@ -60,14 +60,18 @@ from backend.domain.consistency_runs import (
     story_change_touches,
 )
 from backend.domain.dismissals import DismissReason, FindingDismissal, FindingKind
-from backend.domain.drafting import DraftFinding, Severity
+from backend.domain.drafting import DraftFinding
 from backend.domain.errors import NotFoundError, ValidationError
 from backend.domain.identity import AccessScope
 from backend.domain.jobs import Job
 from backend.domain.knowledge import SCENE_TIME_KEY
 from backend.domain.studio import AssistantFinding
 from backend.domain.tenancy import Permission
-from backend.services.incremental_checks import CheckWork, SceneCheckRunner
+from backend.services.incremental_checks import (
+    CheckWork,
+    SceneCheckRunner,
+    recorded_to_finding,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -262,10 +266,12 @@ class _Now:
         return {**self.dismissed, key: covering}
 
 
-def _quoted(content: str, start: int | None, end: int | None) -> str:
+def quoted_excerpt(
+    content: str, start: int | None, end: int | None, *, max_chars: int = MAX_QUOTED
+) -> str:
     if start is None or end is None or not 0 <= start < end <= len(content):
         return ""
-    return content[start:end][:MAX_QUOTED]
+    return content[start:end][:max_chars]
 
 
 def _recorded(plan_id: str, found: list[DraftFinding]) -> tuple[RecordedCheck, ...]:
@@ -280,16 +286,6 @@ def _recorded(plan_id: str, found: list[DraftFinding]) -> tuple[RecordedCheck, .
             subject=item.subject,
         )
         for item in found
-    )
-
-
-def _as_finding(check: RecordedCheck) -> DraftFinding:
-    try:
-        severity = Severity(check.severity)
-    except ValueError:
-        severity = Severity.NOTE
-    return DraftFinding(
-        check.code, severity, check.message, check.start, check.end, subject=check.subject
     )
 
 
@@ -651,7 +647,7 @@ class ConsistencyRunService:
             if words is None:
                 continue
             keys |= {
-                check_key(words, _as_finding(check))
+                check_key(words, recorded_to_finding(check))
                 for check in run.findings
                 if check.plan_id == plan_id
             }
@@ -969,7 +965,7 @@ class ConsistencyRunService:
             for check in run.findings:
                 if check.plan_id != item.plan_id:
                     continue
-                finding = _as_finding(check)
+                finding = recorded_to_finding(check)
                 key = check_key(words, finding)
                 judged = (
                     judge_check(
@@ -1000,7 +996,7 @@ class ConsistencyRunService:
                         code=check.code,
                         severity=check.severity,
                         message=check.message,
-                        quoted=_quoted(words, check.start, check.end),
+                        quoted=quoted_excerpt(words, check.start, check.end),
                         status=status,
                         fixed_by=judged.fixed_by if judged else None,
                         dismissal=judged.dismissal if judged else None,
@@ -1046,7 +1042,7 @@ class ConsistencyRunService:
                         code=note.category,
                         severity="note",
                         message=note.message,
-                        quoted=_quoted(words, note.start, note.end),
+                        quoted=quoted_excerpt(words, note.start, note.end),
                         status=status,
                         fixed_by=judged_note.fixed_by,
                         dismissal=judged_note.dismissal,

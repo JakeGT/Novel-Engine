@@ -108,6 +108,8 @@ class WorldOpenDataPort(Protocol):
         self, lat: float, lon: float, *, radius_m: int = 2500, limit: int = 12
     ) -> list[LandmarkResult]: ...
 
+    async def aclose(self) -> None: ...
+
 
 class HttpWorldOpenDataAdapter:
     """SSRF-guarded, host-allowlisted, rate-limited, cached open-data client."""
@@ -386,6 +388,9 @@ class FakeWorldOpenDataAdapter:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
+
+    async def aclose(self) -> None:
+        return None
 
     async def lookup_place(self, anchor: str, *, limit: int = 5) -> list[GeoPlaceResult]:
         clean = validate_research_query(anchor)

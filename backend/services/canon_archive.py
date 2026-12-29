@@ -49,10 +49,15 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from backend.adapters.system import uuid7
 from backend.core.logging import log_event
+
+if TYPE_CHECKING:
+    from backend.services.canon_equivalence import CanonEquivalenceService
+    from backend.services.projection_service import GraphProjectionService
+    from backend.services.tenancy_service import TenancyService
 from backend.core.metrics import metrics
 from backend.domain.archive import ArchiveImport, ArchiveImportError, ImportStatus
 from backend.domain.assist import AssistSession
@@ -89,9 +94,11 @@ from backend.domain.validation import (
 from backend.ports import (
     CanonJournalPort,
     CanonRepositoryPort,
+    CanonWriterPort,
     MediaStorePort,
     ObjectStorePort,
     SchemaVersionStorePort,
+    TenancyStorePort,
 )
 from backend.services.archive_v5 import (
     collect_excluded_keys,
@@ -99,6 +106,7 @@ from backend.services.archive_v5 import (
     restore_v5_sections,
     validate_v5_sections,
 )
+from backend.services.object_io import object_delete, object_list, object_open, object_put
 
 ARCHIVE_FORMAT = "novel-engine/canon-archive"
 FORMAT_VERSION = "6"
@@ -315,17 +323,17 @@ class CanonArchiveService:
         schemas: SchemaVersionStorePort,
         media: MediaStorePort,
         objects: ObjectStorePort,
-        projector: object | None = None,
-        equivalence: object | None = None,
-        tenancy: object | None = None,
-        audit: object | None = None,
-        canon_writer: object | None = None,
+        projector: GraphProjectionService | None = None,
+        equivalence: CanonEquivalenceService | None = None,
+        tenancy: TenancyService | None = None,
+        audit: TenancyStorePort | None = None,
+        canon_writer: CanonWriterPort | None = None,
         local_mode: bool = False,
-        sources: object | None = None,
-        rules: object | None = None,
-        clocks: object | None = None,
-        studio: object | None = None,
-        assists: object | None = None,
+        sources: Any = None,
+        rules: Any = None,
+        clocks: Any = None,
+        studio: Any = None,
+        assists: Any = None,
     ) -> None:
         self._canon = canon
         self._assists = assists
@@ -372,7 +380,7 @@ class CanonArchiveService:
         """Full-history archive operations need project administration (owners only)."""
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(  # type: ignore[attr-defined]
+        await self._tenancy.require_project(
             scope, workspace_id, project_id, Permission.PROJECT_ADMIN
         )
 
@@ -387,7 +395,7 @@ class CanonArchiveService:
         """Durable security-audit record: who did what, with counts, never content."""
         if self._audit is None:
             return
-        await self._audit.record_audit(  # type: ignore[attr-defined]
+        await self._audit.record_audit(
             workspace_id=workspace_id,
             actor_user_id=scope.actor_user_id,
             action=action,
@@ -469,7 +477,7 @@ class CanonArchiveService:
         self, scope: AccessScope, workspace_id: str, project_id: str
     ) -> list[ArchiveImport]:
         if not self._local_mode and self._tenancy is not None:
-            await self._tenancy.require_project(  # type: ignore[attr-defined]
+            await self._tenancy.require_project(
                 scope, workspace_id, project_id, Permission.PROJECT_READ
             )
         return await self._canon.list_imports(workspace_id=workspace_id, project_id=project_id)
@@ -551,16 +559,18 @@ class CanonArchiveService:
                     )
         if self._assists is not None:
             for session_id in record.created_records.get("assist_sessions", []):
-                await self._assists.delete(  # type: ignore[attr-defined]
+                await self._assists.delete(
                     workspace_id=workspace_id, project_id=project_id, session_id=session_id
                 )
         if self._rules is not None:
             for rule_id in record.created_records.get("story_rules", []):
-                await self._rules.remove_rule(  # type: ignore[attr-defined]
+                await self._rules.remove_rule(
                     workspace_id=workspace_id, project_id=project_id, rule_id=rule_id
                 )
         for key in record.object_keys:
-            self._objects.delete(key, workspace_id=workspace_id, project_id=project_id)
+            await object_delete(
+                self._objects, key, workspace_id=workspace_id, project_id=project_id
+            )
         # Only what this import created is removed: a schema version or asset the
         # project already had before the import stays.
         await self._canon.purge_import(
@@ -569,9 +579,7 @@ class CanonArchiveService:
             created_records=record.created_records,
         )
         if self._canon_writer is not None:
-            await self._canon_writer.purge(  # type: ignore[attr-defined]
-                workspace_id=workspace_id, project_id=project_id
-            )
+            await self._canon_writer.purge(workspace_id=workspace_id, project_id=project_id)
         metrics.increment(
             "archive_operations_total",
             "Archive operations by kind and outcome.",
@@ -751,10 +759,14 @@ class CanonArchiveService:
             version_keys=version_keys,
             include_loras=include_loras,
         )
-        for stat in self._objects.list_objects(workspace_id=workspace_id, project_id=project_id):
+        for stat in await object_list(
+            self._objects, workspace_id=workspace_id, project_id=project_id
+        ):
             if stat.key in copies or stat.key in excluded_v5:
                 continue
-            payload = self._objects.open(stat.key, workspace_id=workspace_id, project_id=project_id)
+            payload = await object_open(
+                self._objects, stat.key, workspace_id=workspace_id, project_id=project_id
+            )
             objects.append(
                 {
                     "key": stat.key,
@@ -838,9 +850,7 @@ class CanonArchiveService:
         if story_rules:
             body["story_rules"] = story_rules
         if self._clocks is not None:
-            unit = await self._clocks.get_unit(  # type: ignore[attr-defined]
-                workspace_id=workspace_id, project_id=project_id
-            )
+            unit = await self._clocks.get_unit(workspace_id=workspace_id, project_id=project_id)
             if unit:
                 body["story_time"] = {"unit": unit}
             if hasattr(self._clocks, "get_how_long"):
@@ -883,7 +893,7 @@ class CanonArchiveService:
         if self.check_runs is not None:
             # The history of checks in every line of the story; left out when there is none.
             lines = {}
-            main = await self._journal.working_branch(  # type: ignore[attr-defined]
+            main = await self._journal.working_branch(
                 workspace_id=workspace_id, project_id=project_id
             )
             lines[str(main.id)] = "main"
@@ -895,7 +905,7 @@ class CanonArchiveService:
         if self.dismissal_archive is not None:
             # Dismissals on saved changes' review screens, and beyond one scene in every
             # line of the story (CON-016); each left out when there are none.
-            main = await self._journal.working_branch(  # type: ignore[attr-defined]
+            main = await self._journal.working_branch(
                 workspace_id=workspace_id, project_id=project_id
             )
             lines = {str(main.id): "main"}
@@ -1013,7 +1023,7 @@ class CanonArchiveService:
         """
         if self._studio is None:
             return []
-        readings = await self._studio.readings_in(  # type: ignore[attr-defined]
+        readings = await self._studio.readings_in(
             workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
         )
         return [
@@ -1062,7 +1072,7 @@ class CanonArchiveService:
                 # Only when kept, so older archives read the same (CON-016).
                 **({"depends_on": item.depends_on} if item.depends_on else {}),
             }
-            for item in await self._studio.dismissals_in(  # type: ignore[attr-defined]
+            for item in await self._studio.dismissals_in(
                 workspace_id=workspace_id, project_id=project_id, branch_id=branch_id
             )
         ]
@@ -1078,7 +1088,7 @@ class CanonArchiveService:
         """Which text holds each scene in a what-if, and what was read from it there."""
         if self._studio is None:
             return
-        scenes = await self._studio.manuscripts_for(  # type: ignore[attr-defined]
+        scenes = await self._studio.manuscripts_for(
             workspace_id=workspace_id, project_id=project_id, branch_id=what_if["id"]
         )
         links = [{"plan_id": plan, "text_id": text} for plan, text in scenes if text in carried]
@@ -1102,7 +1112,7 @@ class CanonArchiveService:
         """
         if self._assists is None:
             return []
-        sessions = await self._assists.list_for_project(  # type: ignore[attr-defined]
+        sessions = await self._assists.list_for_project(
             workspace_id=workspace_id, project_id=project_id, limit=MAX_ENTRIES
         )
         found = []
@@ -1121,10 +1131,10 @@ class CanonArchiveService:
         if self._sources is None:
             return {}
         texts: list[dict[str, Any]] = []
-        for source in await self._sources.list_sources(  # type: ignore[attr-defined]
+        for source in await self._sources.list_sources(
             workspace_id=workspace_id, project_id=project_id
         ):
-            versions = await self._sources.list_versions(  # type: ignore[attr-defined]
+            versions = await self._sources.list_versions(
                 workspace_id=workspace_id, project_id=project_id, source_id=source.id
             )
             texts.append(
@@ -1173,7 +1183,7 @@ class CanonArchiveService:
                     else {}
                 ),
             }
-            for binding in await self._sources.list_bindings(  # type: ignore[attr-defined]
+            for binding in await self._sources.list_bindings(
                 workspace_id=workspace_id, project_id=project_id
             )
             # A model's unanswered guess is not the author's and is not carried.
@@ -1181,10 +1191,10 @@ class CanonArchiveService:
         ]
         found: dict[str, Any] = {"texts": texts, "names": names} if texts or names else {}
         if self._studio is not None and self._journal is not None:
-            main = await self._journal.working_branch(  # type: ignore[attr-defined]
+            main = await self._journal.working_branch(
                 workspace_id=workspace_id, project_id=project_id
             )
-            scenes = await self._studio.manuscripts_for(  # type: ignore[attr-defined]
+            scenes = await self._studio.manuscripts_for(
                 workspace_id=workspace_id, project_id=project_id, branch_id=main.id
             )
             # Only links to texts the archive carries: a removed text is not exported.
@@ -1200,9 +1210,7 @@ class CanonArchiveService:
             dismissals = await self._export_dismissals(workspace_id, project_id, main.id)
             if dismissals:
                 found["dismissals"] = dismissals
-            voice = await self._studio.voice(  # type: ignore[attr-defined]
-                workspace_id=workspace_id, project_id=project_id
-            )
+            voice = await self._studio.voice(workspace_id=workspace_id, project_id=project_id)
             if voice:
                 found["voice"] = voice
         return found
@@ -1211,10 +1219,8 @@ class CanonArchiveService:
         if self._rules is None:
             return []
         found: list[dict[str, Any]] = []
-        for rule in await self._rules.list_rules(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        ):
-            versions = await self._rules.list_versions(  # type: ignore[attr-defined]
+        for rule in await self._rules.list_rules(workspace_id=workspace_id, project_id=project_id):
+            versions = await self._rules.list_versions(
                 workspace_id=workspace_id, project_id=project_id, rule_id=rule.id
             )
             found.append(
@@ -1274,12 +1280,12 @@ class CanonArchiveService:
         writing = archive.get("writing") or {}
         if self._sources is not None:
             for text in writing.get("texts", []):
-                existing = await self._sources.get_source(  # type: ignore[attr-defined]
+                existing = await self._sources.get_source(
                     workspace_id=workspace_id, project_id=project_id, source_id=text["id"]
                 )
                 if existing is not None:
                     continue
-                await self._sources.add_source(  # type: ignore[attr-defined]
+                await self._sources.add_source(
                     workspace_id=workspace_id,
                     project_id=project_id,
                     source_id=text["id"],
@@ -1289,7 +1295,7 @@ class CanonArchiveService:
                 )
                 previous: str | None = None
                 for version in sorted(text["versions"], key=lambda item: item["number"]):
-                    await self._sources.add_version(  # type: ignore[attr-defined]
+                    await self._sources.add_version(
                         workspace_id=workspace_id,
                         project_id=project_id,
                         version_id=version["id"],
@@ -1304,14 +1310,14 @@ class CanonArchiveService:
                 restored["texts"] += 1
             known = {
                 binding.id
-                for binding in await self._sources.list_bindings(  # type: ignore[attr-defined]
+                for binding in await self._sources.list_bindings(
                     workspace_id=workspace_id, project_id=project_id
                 )
             }
             for name in writing.get("names", []):
                 if name["id"] in known:
                     continue
-                await self._sources.put_binding(  # type: ignore[attr-defined]
+                await self._sources.put_binding(
                     AliasBinding(
                         workspace_id=workspace_id,
                         project_id=project_id,
@@ -1341,23 +1347,23 @@ class CanonArchiveService:
                 )
                 restored["names"] += 1
         if self._studio is not None and self._journal is not None:
-            main = await self._journal.working_branch(  # type: ignore[attr-defined]
+            main = await self._journal.working_branch(
                 workspace_id=workspace_id, project_id=project_id
             )
             for link in writing.get("scenes", []):
                 # A link to a text the archive does not carry would point at nothing.
-                if not isinstance(link, dict) or not await self._sources.get_source(  # type: ignore[union-attr, attr-defined]
+                if not isinstance(link, dict) or not await self._sources.get_source(
                     workspace_id=workspace_id, project_id=project_id, source_id=link.get("text_id")
                 ):
                     continue
-                current = await self._studio.manuscript(  # type: ignore[attr-defined]
+                current = await self._studio.manuscript(
                     workspace_id=workspace_id,
                     project_id=project_id,
                     branch_id=main.id,
                     plan_id=link["plan_id"],
                 )
                 if current is None:
-                    await self._studio.link(  # type: ignore[attr-defined]
+                    await self._studio.link(
                         workspace_id=workspace_id,
                         project_id=project_id,
                         branch_id=main.id,
@@ -1366,19 +1372,15 @@ class CanonArchiveService:
                     )
             voice = writing.get("voice")
             if isinstance(voice, str) and voice.strip():
-                if not await self._studio.voice(  # type: ignore[attr-defined]
-                    workspace_id=workspace_id, project_id=project_id
-                ):
-                    await self._studio.set_voice(  # type: ignore[attr-defined]
+                if not await self._studio.voice(workspace_id=workspace_id, project_id=project_id):
+                    await self._studio.set_voice(
                         workspace_id=workspace_id, project_id=project_id, notes=voice[:4000]
                     )
         unit = (archive.get("story_time") or {}).get("unit")
         if self._clocks is not None and isinstance(unit, str) and unit.strip():
-            current = await self._clocks.get_unit(  # type: ignore[attr-defined]
-                workspace_id=workspace_id, project_id=project_id
-            )
+            current = await self._clocks.get_unit(workspace_id=workspace_id, project_id=project_id)
             if current is None:
-                await self._clocks.set_unit(  # type: ignore[attr-defined]
+                await self._clocks.set_unit(
                     workspace_id=workspace_id, project_id=project_id, unit=unit.strip()[:30]
                 )
         how_long = (archive.get("story_time") or {}).get("how_long")
@@ -1389,7 +1391,7 @@ class CanonArchiveService:
             )
             # Only into a story with no table of its own; a restore never overwrites one.
             if version == 0 and (table.travel or table.lasting):
-                await self._clocks.set_how_long(  # type: ignore[attr-defined]
+                await self._clocks.set_how_long(
                     workspace_id=workspace_id,
                     project_id=project_id,
                     table=table.model_dump(mode="json"),
@@ -1405,7 +1407,7 @@ class CanonArchiveService:
             )
             # Only into a story with no scales of its own; a restore never overwrites them.
             if version == 0 and kept.scales:
-                await self._clocks.set_scales(  # type: ignore[attr-defined]
+                await self._clocks.set_scales(
                     workspace_id=workspace_id,
                     project_id=project_id,
                     scales=kept.model_dump(mode="json"),
@@ -1413,7 +1415,7 @@ class CanonArchiveService:
                 )
         if self._rules is not None:
             for rule in archive.get("story_rules", []):
-                existing = await self._rules.get_rule(  # type: ignore[attr-defined]
+                existing = await self._rules.get_rule(
                     workspace_id=workspace_id, project_id=project_id, rule_id=rule["id"]
                 )
                 if existing is not None:
@@ -1432,7 +1434,7 @@ class CanonArchiveService:
                     )
                     for version in versions
                 ]
-                await self._rules.add_rule(  # type: ignore[attr-defined]
+                await self._rules.add_rule(
                     workspace_id=workspace_id,
                     project_id=project_id,
                     rule_id=rule["id"],
@@ -1443,7 +1445,7 @@ class CanonArchiveService:
                     actor_user_id=actor_user_id,
                 )
                 for body, examples in wordings[1:]:
-                    await self._rules.change_rule(  # type: ignore[attr-defined]
+                    await self._rules.change_rule(
                         workspace_id=workspace_id,
                         project_id=project_id,
                         rule_id=rule["id"],
@@ -1452,14 +1454,14 @@ class CanonArchiveService:
                         actor_user_id=actor_user_id,
                     )
                 if rule.get("status") == RuleStatus.PAUSED.value:
-                    await self._rules.change_rule(  # type: ignore[attr-defined]
+                    await self._rules.change_rule(
                         workspace_id=workspace_id,
                         project_id=project_id,
                         rule_id=rule["id"],
                         status=RuleStatus.PAUSED,
                     )
                 if rule.get("enforcement") == RuleEnforcement.BLOCKING.value:
-                    await self._rules.change_rule(  # type: ignore[attr-defined]
+                    await self._rules.change_rule(
                         workspace_id=workspace_id,
                         project_id=project_id,
                         rule_id=rule["id"],
@@ -1518,7 +1520,7 @@ class CanonArchiveService:
         restored = 0
         for raw in readings:
             # A reading of a text that is not there would point at nothing.
-            if not await self._sources.get_source(  # type: ignore[attr-defined]
+            if not await self._sources.get_source(
                 workspace_id=workspace_id, project_id=project_id, source_id=raw["text_id"]
             ):
                 continue
@@ -1531,7 +1533,7 @@ class CanonArchiveService:
                     )
                 )
             ]
-            added = await self._studio.restore_reading(  # type: ignore[attr-defined]
+            added = await self._studio.restore_reading(
                 SceneReading(
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -1566,7 +1568,7 @@ class CanonArchiveService:
 
         restored = 0
         for raw in dismissals:
-            added = await self._studio.restore_dismissal(  # type: ignore[attr-defined]
+            added = await self._studio.restore_dismissal(
                 FindingDismissal(
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -1630,18 +1632,18 @@ class CanonArchiveService:
             for raw in archive.get("what_ifs", []):
                 what_if_id = _dedup_branch_id(checksum, raw["id"], workspace_id, project_id)
                 for link in raw.get("scenes", []):
-                    if not await self._sources.get_source(  # type: ignore[attr-defined]
+                    if not await self._sources.get_source(
                         workspace_id=workspace_id, project_id=project_id, source_id=link["text_id"]
                     ):
                         continue
-                    current = await self._studio.manuscript(  # type: ignore[attr-defined]
+                    current = await self._studio.manuscript(
                         workspace_id=workspace_id,
                         project_id=project_id,
                         branch_id=what_if_id,
                         plan_id=link["plan_id"],
                     )
                     if current != link["text_id"]:
-                        await self._studio.link(  # type: ignore[attr-defined]
+                        await self._studio.link(
                             workspace_id=workspace_id,
                             project_id=project_id,
                             branch_id=what_if_id,
@@ -1677,7 +1679,7 @@ class CanonArchiveService:
                 # (a copy restored beside its original) does the copy get its own.
                 candidates = [raw["id"], f"{raw['id']}-{copy_suffix}"]
                 present = [
-                    await self._assists.get(  # type: ignore[attr-defined]
+                    await self._assists.get(
                         workspace_id=workspace_id, project_id=project_id, session_id=candidate
                     )
                     for candidate in candidates
@@ -1688,7 +1690,7 @@ class CanonArchiveService:
                     checksum, workspace_id, project_id, raw.get("commit_id")
                 )
                 for candidate in candidates:
-                    await self._assists.save(  # type: ignore[attr-defined]
+                    await self._assists.save(
                         AssistSession.model_validate(
                             {
                                 **fields,
@@ -1699,7 +1701,7 @@ class CanonArchiveService:
                             }
                         )
                     )
-                    if await self._assists.get(  # type: ignore[attr-defined]
+                    if await self._assists.get(
                         workspace_id=workspace_id, project_id=project_id, session_id=candidate
                     ):
                         mine.append(candidate)
@@ -2023,8 +2025,10 @@ class CanonArchiveService:
         )
         existing = {
             stat.checksum: stat.key
-            for stat in self._objects.list_objects(
-                workspace_id=target_workspace_id, project_id=target_project_id
+            for stat in await object_list(
+                self._objects,
+                workspace_id=target_workspace_id,
+                project_id=target_project_id,
             )
             if stat.key not in copies
         }
@@ -2033,7 +2037,8 @@ class CanonArchiveService:
             if raw["checksum"] in existing:
                 object_key_map[raw["key"]] = existing[raw["checksum"]]
                 continue
-            stat = self._objects.put(
+            stat = await object_put(
+                self._objects,
                 payload,
                 workspace_id=target_workspace_id,
                 project_id=target_project_id,
@@ -2185,7 +2190,7 @@ class CanonArchiveService:
                 commit_id_map,
             )
             if plan["raw"].get("status") == "set_aside":
-                await self._canon.set_branch_status(  # type: ignore[attr-defined]
+                await self._canon.set_branch_status(
                     workspace_id=target_workspace_id,
                     project_id=target_project_id,
                     branch_id=what_if_id,
@@ -2194,7 +2199,7 @@ class CanonArchiveService:
 
         projection_rebuilt = False
         if self._projector is not None:
-            await self._projector.rebuild(  # type: ignore[attr-defined]
+            await self._projector.rebuild(
                 workspace_id=target_workspace_id,
                 project_id=target_project_id,
                 branch_id=branch_id,
@@ -2207,9 +2212,7 @@ class CanonArchiveService:
         verified = False
         if self._equivalence is not None:
             await self._canon.update_import(import_id=import_id, stage="verifying")
-            report = await self._equivalence.verify(  # type: ignore[attr-defined]
-                target_workspace_id, target_project_id
-            )
+            report = await self._equivalence.verify(target_workspace_id, target_project_id)
             if not report.ok:
                 raise ArchiveError(
                     "restored canon failed verification: " + "; ".join(report.problems[:5])
@@ -2397,7 +2400,7 @@ class CanonArchiveService:
         )
         if head != revision:
             raise ArchiveError("a what-if could not be started again where it first started")
-        await self._canon.fork_branch(  # type: ignore[attr-defined]
+        await self._canon.fork_branch(
             workspace_id=target_workspace_id,
             project_id=target_project_id,
             parent_branch_id=main_id,

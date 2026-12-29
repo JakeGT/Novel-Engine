@@ -15,8 +15,8 @@ Live model-provider tests are marked `llm` and are excluded from ordinary CI.
 
 ## Deterministic fixtures and doubles
 
-- `conftest.py` provides `fixed_clock`, `id_generator`, `settings_factory`, and
-  `scripted_ai`. Settings factories never read a developer's `.env` unless a
+- `conftest.py` provides `settings_factory`, `fake_container`, and in-process
+  test clients. Settings factories never read a developer's `.env` unless a
   test explicitly asks for it.
 - `doubles.py` provides in-memory graph/vector fakes, a scripted AI client, a
   deterministic embedding provider, a fake migration checker, and a clock/ID

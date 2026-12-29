@@ -99,10 +99,7 @@ async def _check_scene_text(
                 "This text is the prose of another scene of the plan; read it as that scene."
             )
         return
-    branch_id = await studio._branch_id(workspace_id, project_id)  # noqa: SLF001
-    if await studio._store.linked_elsewhere(  # noqa: SLF001
-        workspace_id=workspace_id, project_id=project_id, branch_id=branch_id, source_id=source_id
-    ):
+    if await studio.linked_elsewhere(workspace_id, project_id, source_id):
         raise ValidationError(
             "This text is a scene's prose in another line of the story; read it there."
         )

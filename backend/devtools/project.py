@@ -29,16 +29,16 @@ async def _run(
         if verify:
             # Journal replay vs normalized canon vs graph projection. Reports
             # record ids and field names only; it never prints story content.
-            report = await container.equivalence_service.verify(workspace, project)
+            eq_report = await container.equivalence_service.verify(workspace, project)
             print(
-                f"equivalence: head={report.head_revision} "
-                f"journal={report.journal_checksum[:12]} canon={report.canon_checksum[:12]} "
-                f"projection={(report.projection_checksum or 'n/a')[:12]}"
+                f"equivalence: head={eq_report.head_revision} "
+                f"journal={eq_report.journal_checksum[:12]} canon={eq_report.canon_checksum[:12]} "
+                f"projection={(eq_report.projection_checksum or 'n/a')[:12]}"
             )
-            for problem in report.problems:
+            for problem in eq_report.problems:
                 print(f"  - {problem}")
-            print("equivalence OK" if report.ok else "equivalence FAILED")
-            return 0 if report.ok else 1
+            print("equivalence OK" if eq_report.ok else "equivalence FAILED")
+            return 0 if eq_report.ok else 1
         branch = await container.journal.ensure_root_branch(
             workspace_id=workspace, project_id=project
         )

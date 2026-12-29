@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { storyViewsApi, type StoryView } from '../api/client'
 import { Badge, Button, ErrorNotice, Loading } from '../components/ui'
+import { pollWhile } from '../lib/polling'
 import { timeAgo } from '../lib/time'
 import { plural } from '../lib/words'
 import { scopedKey, useProject } from '../project'
@@ -86,7 +87,8 @@ export function StoryViewsPage() {
     queryKey: scopedKey(scope, 'story-views'),
     queryFn: () => storyViewsApi.status(scope),
     // While one is catching up, look again shortly.
-    refetchInterval: (query) => ((query.state.data?.views ?? []).some((view) => view.behind > 0) ? 5000 : false),
+    refetchInterval: (query) =>
+      pollWhile(query, 5000, (data) => (data?.views ?? []).some((view) => view.behind > 0)),
   })
   const data = views.data
   const list = data?.views ?? []

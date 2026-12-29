@@ -8,9 +8,11 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.domain.world_research import (
     DossierStatus,
     ParallelismMode,
@@ -46,14 +48,18 @@ def _decode_content(raw: Any, *, dossier_id: str = "") -> WorldDossierContent:
     if isinstance(raw, dict):
         try:
             return WorldDossierContent.model_validate(raw)
-        except Exception:  # noqa: BLE001 - isolate one corrupt row from breaking list_dossiers
-            logger.warning("world_research.invalid_content", extra={"dossier_id": dossier_id})
+        except PydanticValidationError:
+            logger.warning(
+                "world_research.invalid_content",
+                exc_info=True,
+                extra={"dossier_id": dossier_id},
+            )
             return WorldDossierContent(notices=["Stored dossier payload failed validation."])
     return WorldDossierContent()
 
 
 class PostgresWorldResearchStore:
-    def __init__(self, session_factory: Any) -> None:
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._factory = session_factory
 
     async def save_dossier(self, dossier: WorldResearchDossier) -> None:
@@ -200,7 +206,7 @@ class PostgresWorldResearchStore:
                 ),
                 {"w": workspace_id, "p": project_id, "id": dossier_id},
             )
-        return bool(res.rowcount)
+        return bool(affected_rows(res))
 
     @staticmethod
     def _mapping_params(mapping: WorldParallelMapping) -> dict[str, Any]:

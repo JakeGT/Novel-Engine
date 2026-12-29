@@ -43,13 +43,5 @@ class SchemaGovernanceError(RuntimeError):
     """Base class for schema governance failures."""
 
 
-class SchemaVersionNotFound(SchemaGovernanceError):
-    """The requested schema version does not exist for this project."""
-
-
 class SchemaCompatibilityError(SchemaGovernanceError):
     """The requested publish is forbidden relative to the published schema."""
-
-
-class SchemaDraftError(SchemaGovernanceError):
-    """The draft definition is invalid or cannot be stored."""

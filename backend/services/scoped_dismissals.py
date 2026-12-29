@@ -199,6 +199,10 @@ class ScopedDismissalService:
         self._store = store
         self._studio = studio
 
+    @property
+    def store(self) -> Any:
+        return self._store
+
     async def _line(self, workspace_id: str, project_id: str) -> str:
         return str(await self._studio._branch_id(workspace_id, project_id))
 

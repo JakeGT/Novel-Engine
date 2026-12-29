@@ -15,7 +15,6 @@ anything is looked up. The checksum is not a security control; the digest is.
 from __future__ import annotations
 
 import secrets
-import zlib
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -23,9 +22,15 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, model_validator
 
 from backend.domain.identity import utcnow
+from backend.domain.token_encoding import (
+    BASE62_ALPHABET as _ALPHABET,
+)
+from backend.domain.token_encoding import (
+    crc32_checksum,
+    encode_base62,
+)
 
 KEY_PREFIX = "nvlpat_"
-_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _RANDOM_LENGTH = 43  # 62**43 > 2**256
 _CHECKSUM_LENGTH = 6  # 62**6 > 2**32
 KEY_LENGTH = len(KEY_PREFIX) + _RANDOM_LENGTH + _CHECKSUM_LENGTH
@@ -162,15 +167,11 @@ class AccessKeyUse(BaseModel):
 
 
 def _base62(number: int, width: int) -> str:
-    digits: list[str] = []
-    while number:
-        number, digit = divmod(number, 62)
-        digits.append(_ALPHABET[digit])
-    return "".join(reversed(digits)).rjust(width, "0")
+    return encode_base62(number, width)
 
 
 def _checksum(random_part: str) -> str:
-    return _base62(zlib.crc32(random_part.encode("ascii")), _CHECKSUM_LENGTH)
+    return crc32_checksum(random_part, _CHECKSUM_LENGTH)
 
 
 def generate_key() -> str:

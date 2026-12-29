@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type HelpEstimate, type PlanItem, type StudioJob } from '../api/client'
+import { pollWhile } from '../lib/polling'
 import { isFinished, tokenCount } from '../lib/studio'
 import { scopedKey, useInvalidateProject, useProject } from '../project'
 import { JobProgress } from './StudioWork'
@@ -42,7 +43,7 @@ function HelpOffer({
     queryKey: scopedKey(scope, 'plan-help-job', jobId),
     queryFn: () => api.job(scope, jobId as string),
     enabled: Boolean(jobId),
-    refetchInterval: (query) => (query.state.data && isFinished(query.state.data) ? false : JOB_EVERY),
+    refetchInterval: (query) => pollWhile(query, JOB_EVERY, (data) => !(data && isFinished(data))),
   })
   const done = isFinished(job.data)
   // The plan and Review are read again once, when the work finishes.
@@ -90,6 +91,7 @@ function HelpOffer({
           </div>
         </>
       )}
+      <ErrorNotice error={job.error} prefix="Could not check progress" />
       {job.data && running && (
         <JobProgress job={job.data} stopping={stop.isPending} error={stop.error} onStop={() => stop.mutate()} />
       )}

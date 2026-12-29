@@ -9828,6 +9828,31 @@ export interface components {
             /** @default editor */
             role: components["schemas"]["Role"];
         };
+        /** CreateLinkRequest */
+        CreateLinkRequest: {
+            /** Asset Version Id */
+            asset_version_id?: string | null;
+            /**
+             * Expected Revision
+             * @default 0
+             */
+            expected_revision: number;
+            /**
+             * Role
+             * @default EVIDENCE_FOR
+             */
+            role: string;
+            /**
+             * Target Id
+             * @default
+             */
+            target_id: string;
+            /**
+             * Target Record Type
+             * @default entity
+             */
+            target_record_type: string;
+        };
         /** CreateLoraDatasetRequest */
         CreateLoraDatasetRequest: {
             /** Entity Id */
@@ -14108,6 +14133,32 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** RegisterAssetRequest */
+        RegisterAssetRequest: {
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+        };
+        /** RegisterVersionRequest */
+        RegisterVersionRequest: {
+            /** Attribution */
+            attribution?: string | null;
+            /** Authority */
+            authority?: string | null;
+            /** Licence */
+            licence?: string | null;
+            /**
+             * Object Key
+             * @default
+             */
+            object_key: string;
+            /** Source */
+            source?: string | null;
+            /** Visibility */
+            visibility?: string | null;
+        };
         /**
          * Relative
          * @description So long before or after an event: "three years before the war".
@@ -14336,6 +14387,14 @@ export interface components {
              * @enum {string}
              */
             op: "retire_event";
+        };
+        /** RetireLinkRequest */
+        RetireLinkRequest: {
+            /**
+             * Expected Revision
+             * @default 0
+             */
+            expected_revision: number;
         };
         /** RetirePlanItemOp */
         RetirePlanItemOp: {
@@ -15883,6 +15942,16 @@ export interface components {
             expected_revision: number;
             /** When */
             when?: (components["schemas"]["Unknown"] | components["schemas"]["At"] | components["schemas"]["Between"] | components["schemas"]["Relative"]) | null;
+        };
+        /** SetTagRequest */
+        SetTagRequest: {
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Revision */
+            revision?: number | null;
         };
         /** SetWorkspaceKeptRequest */
         SetWorkspaceKeptRequest: {
@@ -20399,9 +20468,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["RegisterAssetRequest"];
             };
         };
         responses: {
@@ -20575,9 +20642,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["CreateLinkRequest"];
             };
         };
         responses: {
@@ -20683,9 +20748,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["RegisterVersionRequest"];
             };
         };
         responses: {
@@ -25207,9 +25270,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["RetireLinkRequest"];
             };
         };
         responses: {
@@ -30223,9 +30284,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["SetTagRequest"];
             };
         };
         responses: {

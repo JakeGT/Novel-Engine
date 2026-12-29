@@ -6,7 +6,7 @@
  * on the author's own computer that answers all at once), nothing is shown and the
  * progress the studio already polls carries on as before.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { openJobStream, type Scope } from '../api/client'
 import { readEvents } from './sse'
 
@@ -28,6 +28,21 @@ const RETRY_MS = 1500
 const MAX_TRIES = 5
 const AGAIN_MS = 250
 
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /** Applies one `text` event: words from an offset (0 again when a draft starts over). */
 export function withWords(current: DraftWords, number: number, offset: number, words: string): DraftWords {
   const before = current.texts[number] ?? ''
@@ -45,8 +60,14 @@ export function useDraftStream(
   { onStored }: { onStored?: (number: number) => void } = {},
 ): DraftWords {
   const [words, setWords] = useState<{ jobId: string | null; value: DraftWords }>({ jobId, value: EMPTY })
+  const onStoredRef = useRef(onStored)
+  useEffect(() => {
+    onStoredRef.current = onStored
+  }, [onStored])
+  const { workspaceId, projectId, branchId } = scope
   useEffect(() => {
     if (!jobId) return
+    const activeScope: Scope = { workspaceId, projectId, branchId }
     const control = new AbortController()
     let tries = 0
     let finished = false
@@ -54,7 +75,7 @@ export function useDraftStream(
       while (!finished && !control.signal.aborted && tries < MAX_TRIES) {
         let again = false
         try {
-          const response = await openJobStream(scope, jobId, control.signal)
+          const response = await openJobStream(activeScope, jobId, control.signal)
           const type = response.headers.get('Content-Type') ?? ''
           if (!response.ok || !response.body || !type.startsWith('text/event-stream')) return
           tries = 0
@@ -76,7 +97,7 @@ export function useDraftStream(
                 const value = own(state, jobId)
                 return { jobId, value: { ...value, stored: [...value.stored, number] } }
               })
-              onStored?.(number)
+              onStoredRef.current?.(number)
             } else if (event.event === 'job') {
               const stage = typeof data.stage === 'string' ? data.stage : undefined
               const progress = Number(data.progress)
@@ -90,14 +111,18 @@ export function useDraftStream(
               again = true
             }
           })
-        } catch {
+        } catch (err) {
           if (control.signal.aborted) return
+          // Stream failure is recoverable: retry up to MAX_TRIES while polled job state stays active.
+          if (tries + 1 >= MAX_TRIES) {
+            console.warn('Draft stream disconnected; continuing with polled status.', err)
+          }
         }
         if (finished || control.signal.aborted) return
         // A stream that lasted its time is opened again at once (well, nearly); one
         // that dropped is tried again a few times, then left to the polled progress.
         if (!again) tries += 1
-        await new Promise((resolve) => setTimeout(resolve, again ? AGAIN_MS : RETRY_MS))
+        await waitAbortable(again ? AGAIN_MS : RETRY_MS, control.signal)
       }
     }
     void run()
@@ -105,8 +130,6 @@ export function useDraftStream(
       finished = true
       control.abort()
     }
-    // onStored is read when an event arrives; a new function each render must not reopen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope.workspaceId, scope.projectId, scope.branchId, jobId])
+  }, [workspaceId, projectId, branchId, jobId])
   return words.jobId === jobId ? words.value : EMPTY
 }

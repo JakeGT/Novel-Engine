@@ -8,17 +8,6 @@ from typing import Any
 import pytest
 
 from backend.core.config import Settings
-from tests.doubles import FakeClock, OrderedIdGenerator, ScriptedAIClient
-
-
-@pytest.fixture
-def fixed_clock() -> FakeClock:
-    return FakeClock()
-
-
-@pytest.fixture
-def id_generator() -> OrderedIdGenerator:
-    return OrderedIdGenerator()
 
 
 @pytest.fixture
@@ -32,14 +21,6 @@ def settings_factory() -> Callable[..., Settings]:
         }
         values.update(overrides)
         return Settings(_env_file=None, **values)
-
-    return _factory
-
-
-@pytest.fixture
-def scripted_ai() -> Callable[[list[Any]], ScriptedAIClient]:
-    def _factory(responses: list[Any] | None = None) -> ScriptedAIClient:
-        return ScriptedAIClient(responses)
 
     return _factory
 

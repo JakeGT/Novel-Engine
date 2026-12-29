@@ -355,13 +355,16 @@ function StudioScene({ planId }: { planId: string }) {
   const cited =
     !askedAt || citeFrom === undefined ? undefined : citeFrom === null ? null : locate(citeFrom, value, askedAt.start, askedAt.end)
   const citeReady = cited !== undefined
+  const showInTextRef = useRef(showInText)
+  useEffect(() => {
+    showInTextRef.current = showInText
+  })
   // Selected once, when it is first found.
   useEffect(() => {
     if (citeSelected.current || !citeReady) return
     citeSelected.current = true
-    if (cited) showInText(cited)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [citeReady])
+    if (cited) showInTextRef.current(cited)
+  }, [citeReady, cited])
 
   if (studio.isPending) return <Loading>Opening the scene…</Loading>
   if (!data) {
@@ -1082,6 +1085,7 @@ function Versions({ versions, onRead }: { versions: SceneVersion[]; onRead: (ver
       ) : (
         <div className="table-wrap">
           <table className="diff-table studio-versions">
+            <caption className="sr-only">Saved versions of this scene</caption>
             <thead>
               <tr>
                 <th scope="col">Version</th>

@@ -13,9 +13,15 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from backend.adapters.system import uuid7
 from backend.core.logging import log_event
+
+if TYPE_CHECKING:
+    from backend.services.passage_index import PassageIndex
+    from backend.services.studio_service import StudioService
+    from backend.services.tenancy_service import TenancyService
 from backend.domain.branching import working_branch_id, working_in
 from backend.domain.canon.entities import CanonEntity
 from backend.domain.canon.ids import format_canon_id
@@ -225,20 +231,20 @@ def _quote_around(content: str, start: int, end: int) -> tuple[str, tuple[int, i
 class SourceService:
     def __init__(
         self,
-        store: object,
+        store: Any,
         *,
         reader: CanonRepositoryPort,
         entities: CanonEntityService,
-        tenancy: object | None = None,
+        tenancy: TenancyService | None = None,
         local_mode: bool = False,
     ) -> None:
         self._store = store
         self._reader = reader
         self._entities = entities
         # The passage index (ADR-021), attached by the container once both exist.
-        self.passages: object | None = None
+        self.passages: PassageIndex | None = None
         # The studio, attached by the container: which scene a text holds (CTX-016).
-        self.studio: object | None = None
+        self.studio: StudioService | None = None
         self._tenancy = tenancy
         self._local_mode = local_mode
 
@@ -247,15 +253,15 @@ class SourceService:
     ) -> None:
         if self._local_mode or self._tenancy is None:
             return
-        await self._tenancy.require_project(scope, workspace_id, project_id, permission)  # type: ignore[attr-defined]
+        await self._tenancy.require_project(scope, workspace_id, project_id, permission)
 
     async def _source(self, workspace_id: str, project_id: str, source_id: str) -> SourceText:
-        source = await self._store.get_source(  # type: ignore[attr-defined]
+        source = await self._store.get_source(
             workspace_id=workspace_id, project_id=project_id, source_id=source_id
         )
         if source is None or source.removed_at is not None:
             raise NotFoundError("That text was not found.")
-        return source  # type: ignore[no-any-return]
+        return source
 
     async def _following_merges(
         self,
@@ -272,7 +278,7 @@ class SourceService:
         if named <= active:
             return bindings
         targets = await merged_into(
-            self._reader,  # type: ignore[arg-type]
+            self._reader,
             workspace_id=workspace_id,
             project_id=project_id,
             entity_ids=[value for value in named if value is not None],
@@ -315,15 +321,11 @@ class SourceService:
         self, scope: AccessScope, workspace_id: str, project_id: str
     ) -> list[SourceText]:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        return await self._store.list_sources(  # type: ignore[attr-defined,no-any-return]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        return await self._store.list_sources(workspace_id=workspace_id, project_id=project_id)
 
     async def all_texts(self, workspace_id: str, project_id: str) -> list[SourceText]:
         """Every text, for the passage index; callers have already been authorized."""
-        return await self._store.list_sources(  # type: ignore[attr-defined,no-any-return]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        return await self._store.list_sources(workspace_id=workspace_id, project_id=project_id)
 
     async def _reindex(
         self, workspace_id: str, project_id: str, source_id: str, *, gone: bool = False
@@ -335,7 +337,7 @@ class SourceService:
         if self.passages is None:
             return
         try:
-            await self.passages.request(workspace_id, project_id, source_id, gone=gone)  # type: ignore[attr-defined]
+            await self.passages.request(workspace_id, project_id, source_id, gone=gone)
         except Exception as error:  # noqa: BLE001 - the index can be rebuilt; the text is safe
             log_event(logger, "passages.index_failed", error_type=type(error).__name__)
 
@@ -354,13 +356,11 @@ class SourceService:
             # A scene's text is started from the scene, in the studio.
             raise ValidationError("Write a scene from the story plan, in the scene's studio.")
         title, content = self._checked(title, content)
-        existing = await self._store.list_sources(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        existing = await self._store.list_sources(workspace_id=workspace_id, project_id=project_id)
         if len(existing) >= MAX_SOURCES_PER_PROJECT:
             raise ValidationError("This story has as many texts as it can hold. Remove one first.")
         source_id = format_canon_id("source_text", str(uuid7()))
-        await self._store.add_source(  # type: ignore[attr-defined]
+        await self._store.add_source(
             workspace_id=workspace_id,
             project_id=project_id,
             source_id=source_id,
@@ -368,7 +368,7 @@ class SourceService:
             kind=kind,
             actor_user_id=scope.actor_user_id,
         )
-        await self._store.add_version(  # type: ignore[attr-defined]
+        await self._store.add_version(
             workspace_id=workspace_id,
             project_id=project_id,
             version_id=format_canon_id("source_version", str(uuid7())),
@@ -399,7 +399,7 @@ class SourceService:
             title = " ".join(title.split())
             if not title or len(title) > MAX_TITLE_LENGTH:
                 raise ValidationError("Give the text a title.")
-            await self._store.rename(  # type: ignore[attr-defined]
+            await self._store.rename(
                 workspace_id=workspace_id, project_id=project_id, source_id=source_id, title=title
             )
         if content is not None:
@@ -407,14 +407,14 @@ class SourceService:
                 # A scene's words may be shared with a what-if; the studio copies before changing.
                 raise ValidationError("This is a scene's text. Change it in the scene's studio.")
             content = self._checked_content(content)
-            versions = await self._store.list_versions(  # type: ignore[attr-defined]
+            versions = await self._store.list_versions(
                 workspace_id=workspace_id, project_id=project_id, source_id=source_id
             )
             if len(versions) >= MAX_VERSIONS_PER_SOURCE:
                 raise ValidationError("This text has too many versions. Bring it in as a new text.")
             digest = content_hash(content)
             if not versions or versions[-1].content_hash != digest:
-                await self._store.add_version(  # type: ignore[attr-defined]
+                await self._store.add_version(
                     workspace_id=workspace_id,
                     project_id=project_id,
                     version_id=format_canon_id("source_version", str(uuid7())),
@@ -428,9 +428,7 @@ class SourceService:
 
     # -------------------------------------------------- for the scene studio (ADR-022)
     async def _room_for_another(self, workspace_id: str, project_id: str) -> None:
-        existing = await self._store.list_sources(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        existing = await self._store.list_sources(workspace_id=workspace_id, project_id=project_id)
         if len(existing) >= MAX_SOURCES_PER_PROJECT:
             raise ValidationError("This story has as many texts as it can hold. Remove one first.")
 
@@ -446,7 +444,7 @@ class SourceService:
         source, _, versions = await self.version(workspace_id, project_id, source_id)
         await self._room_for_another(workspace_id, project_id)
         copy_id = format_canon_id("source_text", str(uuid7()))
-        await self._store.add_source(  # type: ignore[attr-defined]
+        await self._store.add_source(
             workspace_id=workspace_id,
             project_id=project_id,
             source_id=copy_id,
@@ -456,7 +454,7 @@ class SourceService:
         )
         previous: str | None = None
         for version in versions:
-            added = await self._store.add_version(  # type: ignore[attr-defined]
+            added = await self._store.add_version(
                 workspace_id=workspace_id,
                 project_id=project_id,
                 version_id=format_canon_id("source_version", str(uuid7())),
@@ -491,7 +489,7 @@ class SourceService:
         content = self._checked_content(content)
         await self._room_for_another(workspace_id, project_id)
         source_id = format_canon_id("source_text", str(uuid7()))
-        await self._store.add_source(  # type: ignore[attr-defined]
+        await self._store.add_source(
             workspace_id=workspace_id,
             project_id=project_id,
             source_id=source_id,
@@ -499,7 +497,7 @@ class SourceService:
             kind=kind,
             actor_user_id=actor_user_id,
         )
-        await self._store.add_version(  # type: ignore[attr-defined]
+        await self._store.add_version(
             workspace_id=workspace_id,
             project_id=project_id,
             version_id=format_canon_id("source_version", str(uuid7())),
@@ -529,12 +527,12 @@ class SourceService:
     ) -> SourceVersion:
         """A new version with where it came from. Callers have already authorized the author."""
         content = self._checked_content(content)
-        versions = await self._store.list_versions(  # type: ignore[attr-defined]
+        versions = await self._store.list_versions(
             workspace_id=workspace_id, project_id=project_id, source_id=source_id
         )
         if len(versions) >= MAX_VERSIONS_PER_SOURCE:
             raise ValidationError("This scene has too many versions to keep another.")
-        version = await self._store.add_version(  # type: ignore[attr-defined]
+        version = await self._store.add_version(
             workspace_id=workspace_id,
             project_id=project_id,
             version_id=format_canon_id("source_version", str(uuid7())),
@@ -548,7 +546,7 @@ class SourceService:
             manifest_id=manifest_id,
         )
         await self._reindex(workspace_id, project_id, source_id)
-        return version  # type: ignore[no-any-return]
+        return version
 
     async def remove(
         self, scope: AccessScope, workspace_id: str, project_id: str, source_id: str
@@ -557,7 +555,7 @@ class SourceService:
         source = await self._source(workspace_id, project_id, source_id)
         if source.kind is SourceKind.SCENE:
             raise ValidationError("This is a scene's text. It belongs to the scene in the plan.")
-        await self._store.remove_source(  # type: ignore[attr-defined]
+        await self._store.remove_source(
             workspace_id=workspace_id, project_id=project_id, source_id=source_id
         )
         log_event(logger, "source.removed", source_id=source_id)
@@ -567,9 +565,7 @@ class SourceService:
     async def line_names(self, workspace_id: str, project_id: str) -> LineNames | None:
         """Names read text by text in the line being worked in; None when no answer is
         limited to a what-if, scenes or a viewpoint (then the shared index is exact)."""
-        bindings = await self._store.list_bindings(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        )
+        bindings = await self._store.list_bindings(workspace_id=workspace_id, project_id=project_id)
         if not _limited(bindings):
             return None
         entities = await self._all_entities(workspace_id, project_id)
@@ -579,7 +575,7 @@ class SourceService:
         )
         links: dict[str, str] = {}
         if self.studio is not None:
-            links = await self.studio.scene_texts(workspace_id, project_id)  # type: ignore[attr-defined]
+            links = await self.studio.scene_texts(workspace_id, project_id)
         return LineNames(
             entities=entities,
             bindings=bindings,
@@ -599,7 +595,7 @@ class SourceService:
     ) -> NamePlace:
         """Where a phrase is read: the line of the story, and the scene a text holds."""
         if scene_id is None and source_id and self.studio is not None:
-            links = await self.studio.scene_texts(workspace_id, project_id)  # type: ignore[attr-defined]
+            links = await self.studio.scene_texts(workspace_id, project_id)
             scene_id = links.get(source_id)
         items = await self._reader.list_plan_items(workspace_id=workspace_id, project_id=project_id)
         scenes = reading_order(items)
@@ -626,9 +622,7 @@ class SourceService:
         bindings = await self._following_merges(
             workspace_id,
             project_id,
-            await self._store.list_bindings(  # type: ignore[attr-defined]
-                workspace_id=workspace_id, project_id=project_id
-            ),
+            await self._store.list_bindings(workspace_id=workspace_id, project_id=project_id),
             entities,
         )
         place = NamePlace(source_id=source_id or None, branch_id=working_branch_id())
@@ -656,19 +650,19 @@ class SourceService:
             if self.studio is None or working_branch_id() is None:
                 return NamePlace(source_id=source_id)
             with working_in(None):
-                main = await self.studio.scene_texts(workspace_id, project_id)  # type: ignore[attr-defined]
+                main = await self.studio.scene_texts(workspace_id, project_id)
             if source_id in main:
                 return NamePlace(source_id=source_id)
-            mine = await self.studio.scene_texts(workspace_id, project_id)  # type: ignore[attr-defined]
+            mine = await self.studio.scene_texts(workspace_id, project_id)
             if source_id in mine:
                 return NamePlace(source_id=source_id, branch_id=working_branch_id())
             return NamePlace(source_id=source_id)
         with working_in(None):
-            main = await self.place_for(workspace_id, project_id, source_id=source_id)
-        if main.scene_id is not None or working_branch_id() is None:
-            return main
-        mine = await self.place_for(workspace_id, project_id, source_id=source_id)
-        return mine if mine.scene_id is not None else main
+            main_place = await self.place_for(workspace_id, project_id, source_id=source_id)
+        if main_place.scene_id is not None or working_branch_id() is None:
+            return main_place
+        mine_place = await self.place_for(workspace_id, project_id, source_id=source_id)
+        return mine_place if mine_place.scene_id is not None else main_place
 
     async def index_for(
         self,
@@ -697,7 +691,7 @@ class SourceService:
         version_id: str | None = None,
     ) -> tuple[SourceText, SourceVersion, list[SourceVersion]]:
         source = await self._source(workspace_id, project_id, source_id)
-        versions = await self._store.list_versions(  # type: ignore[attr-defined]
+        versions = await self._store.list_versions(
             workspace_id=workspace_id, project_id=project_id, source_id=source_id
         )
         if not versions:
@@ -716,7 +710,7 @@ class SourceService:
         """Only a text's newest version, read by the id its listing already carries."""
         if source.latest_version_id is None:
             return None
-        return await self._store.get_version(  # type: ignore[attr-defined,no-any-return]
+        return await self._store.get_version(
             workspace_id=workspace_id, project_id=project_id, version_id=source.latest_version_id
         )
 
@@ -726,7 +720,7 @@ class SourceService:
         """Batch-load the newest version of each requested active source text."""
         if not source_ids:
             return {}
-        return await self._store.latest_versions_for(  # type: ignore[attr-defined,no-any-return]
+        return await self._store.latest_versions_for(
             workspace_id=workspace_id, project_id=project_id, source_ids=source_ids
         )
 
@@ -770,13 +764,13 @@ class SourceService:
     ) -> EvidenceReading:
         """The passage behind a change. A removed text still says which text it was."""
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        version = await self._store.get_version(  # type: ignore[attr-defined]
+        version = await self._store.get_version(
             workspace_id=workspace_id, project_id=project_id, version_id=version_id
         )
         if version is None:
             # The words are gone, or this was never a text. Say so without guessing.
             raise NotFoundError("The text this came from is no longer kept.")
-        source = await self._store.get_source(  # type: ignore[attr-defined]
+        source = await self._store.get_source(
             workspace_id=workspace_id, project_id=project_id, source_id=version.source_id
         )
         span = parse_location(location)
@@ -792,7 +786,7 @@ class SourceService:
     async def bindings(self, scope: AccessScope, workspace_id: str, project_id: str) -> NameMemory:
         """Everything remembered, with each example checked against today's answers."""
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_READ)
-        everything = await self._store.list_bindings(  # type: ignore[attr-defined]
+        everything = await self._store.list_bindings(
             workspace_id=workspace_id, project_id=project_id
         )
         entities = await self._all_entities(workspace_id, project_id)
@@ -993,7 +987,7 @@ class SourceService:
         # The same answer given again keeps the examples confirmed for it before.
         kept: tuple[NameExample, ...] = ()
         if verdict is not Verdict.SUGGESTED:
-            for earlier in await self._store.list_bindings(  # type: ignore[attr-defined]
+            for earlier in await self._store.list_bindings(
                 workspace_id=workspace_id, project_id=project_id
             ):
                 if (
@@ -1008,7 +1002,7 @@ class SourceService:
             )
             kept = _with_example(kept, made)
         binding = replace(binding, examples=kept)
-        await self._store.put_binding(binding)  # type: ignore[attr-defined]
+        await self._store.put_binding(binding)
         return binding
 
     async def _example(
@@ -1040,7 +1034,7 @@ class SourceService:
                 raise ValidationError(f"Those words do not use “{binding.phrase}”.")
             quote, at = _quote_around(version.content, start, end)
             if scene_id is None and self.studio is not None:
-                links = await self.studio.scene_texts(workspace_id, project_id)  # type: ignore[attr-defined]
+                links = await self.studio.scene_texts(workspace_id, project_id)
                 scene_id = links.get(request.source_id)
             source_id: str | None = request.source_id
             version_id: str | None = version.id
@@ -1081,11 +1075,11 @@ class SourceService:
         )
 
     async def _binding(self, workspace_id: str, project_id: str, binding_id: str) -> AliasBinding:
-        for item in await self._store.list_bindings(  # type: ignore[attr-defined]
+        for item in await self._store.list_bindings(
             workspace_id=workspace_id, project_id=project_id
         ):
             if item.id == binding_id and item.verdict is not Verdict.SUGGESTED:
-                return item  # type: ignore[no-any-return]
+                return item
         raise NotFoundError("That answer was not found.")
 
     async def add_example(
@@ -1103,7 +1097,7 @@ class SourceService:
             workspace_id, project_id, binding, request, actor_user_id=scope.actor_user_id
         )
         changed = replace(binding, examples=_with_example(binding.examples, made))
-        if not await self._store.set_examples(changed):  # type: ignore[attr-defined]
+        if not await self._store.set_examples(changed):
             raise NotFoundError("That answer was not found.")
         return changed
 
@@ -1121,7 +1115,7 @@ class SourceService:
         if len(left) == len(binding.examples):
             raise NotFoundError("That example was not found.")
         changed = replace(binding, examples=left)
-        if not await self._store.set_examples(changed):  # type: ignore[attr-defined]
+        if not await self._store.set_examples(changed):
             raise NotFoundError("That answer was not found.")
         return changed
 
@@ -1129,10 +1123,8 @@ class SourceService:
         self, scope: AccessScope, workspace_id: str, project_id: str, binding_id: str
     ) -> None:
         await self._authorize(scope, workspace_id, project_id, Permission.PROJECT_WRITE)
-        known = await self._store.list_bindings(  # type: ignore[attr-defined]
-            workspace_id=workspace_id, project_id=project_id
-        )
-        removed = await self._store.delete_binding(  # type: ignore[attr-defined]
+        known = await self._store.list_bindings(workspace_id=workspace_id, project_id=project_id)
+        removed = await self._store.delete_binding(
             workspace_id=workspace_id, project_id=project_id, binding_id=binding_id
         )
         if not removed:

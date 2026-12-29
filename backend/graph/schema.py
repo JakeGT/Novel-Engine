@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -8,13 +8,9 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from backend.core.logging import log_event
+from backend.domain.identity import utcnow
 
 logger = logging.getLogger(__name__)
-
-
-def utcnow() -> datetime:
-    """Return a timezone-aware UTC timestamp for persisted graph values."""
-    return datetime.now(UTC)
 
 
 class NodeType(StrEnum):

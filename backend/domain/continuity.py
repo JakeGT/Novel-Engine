@@ -597,6 +597,8 @@ class _Checker:
             if at is not None:
                 for entity_id in dict.fromkeys(item.entity_id for item in event.participants):
                     self.appearances.setdefault(entity_id, []).append(at)
+        self._lifecycle: list[_Status] | None = None
+        self._lifecycle_noted: set[tuple[str, str]] = set()
 
     # -------------------------------------------------------------- helpers
 
@@ -1503,9 +1505,8 @@ def _endings(c: _Checker) -> dict[tuple[str, str], list[Interval]]:
 def lifecycle_statuses(c: _Checker) -> list[_Status]:
     """Every lasting status where it is certainly true, cut short where an event ends it.
     Built once per checker."""
-    cached = getattr(c, "_lifecycle", None)
-    if cached is not None:
-        return cached  # type: ignore[no-any-return]
+    if c._lifecycle is not None:
+        return c._lifecycle
     endings = _endings(c)
     found: list[_Status] = []
     for fact in c.facts:
@@ -1523,7 +1524,7 @@ def lifecycle_statuses(c: _Checker) -> list[_Status]:
                     hi = min(hi, end.lo)
             if lo < hi:
                 found.append(_Status(entity_id, kind, fact, lo, hi, place, other))
-    c._lifecycle = found  # type: ignore[attr-defined]
+    c._lifecycle = found
     return found
 
 
@@ -1647,7 +1648,7 @@ def check_lifecycle(c: _Checker) -> None:
                 "If one ended first, give it an end.",
                 [c.entry(first.entity_id), c.fact_record(first.fact), c.fact_record(second.fact)],
             )
-    c._lifecycle_noted = noted  # type: ignore[attr-defined]
+    c._lifecycle_noted = noted
 
 
 # ------------------------------------------------------------------ travel read from prose

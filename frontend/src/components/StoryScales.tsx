@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { api, type PlanItem, type ScaleProgress, type StateScale } from '../api/client'
+import { nextRowKey } from '../lib/keys'
 import { useScales } from '../lib/scales'
 import { scopedKey, useEntries, useProject } from '../project'
 import { Badge, Button, Dialog, ErrorNotice, Loading } from './ui'
@@ -29,10 +30,11 @@ function slug(name: string, taken: Set<string>): string {
   return found
 }
 
-type Row = { id: string; name: string; levels: string; ordered: boolean; one_step: boolean; about: string }
+type Row = { key: string; id: string; name: string; levels: string; ordered: boolean; one_step: boolean; about: string }
 
 function rowOf(scale: StateScale): Row {
   return {
+    key: scale.id || nextRowKey('scale'),
     id: scale.id,
     name: scale.name,
     levels: scale.levels.join('\n'),
@@ -67,7 +69,7 @@ function ScalesDialog({ scales, version, onClose }: { scales: StateScale[]; vers
   const client = useQueryClient()
   const formId = useId()
   const [rows, setRows] = useState<Row[]>(() =>
-    scales.length ? scales.map(rowOf) : [{ id: '', name: '', levels: '', ordered: true, one_step: false, about: '' }],
+    scales.length ? scales.map(rowOf) : [{ key: nextRowKey('scale'), id: '', name: '', levels: '', ordered: true, one_step: false, about: '' }],
   )
   const [tried, setTried] = useState(false)
   const save = useMutation({
@@ -117,7 +119,7 @@ function ScalesDialog({ scales, version, onClose }: { scales: StateScale[]; vers
             const issue = tried ? problemOf(row, rows) : null
             const problemId = `${formId}-${index}-problem`
             return (
-              <li key={index} className="stack tight">
+              <li key={row.key} className="stack tight">
                 <fieldset className="stack tight">
                   <legend>Scale {index + 1}</legend>
                   <label className="field">
@@ -180,7 +182,7 @@ function ScalesDialog({ scales, version, onClose }: { scales: StateScale[]; vers
             size="sm"
             icon="plus"
             disabled={rows.length >= MAX_SCALES}
-            onClick={() => setRows([...rows, { id: '', name: '', levels: '', ordered: true, one_step: false, about: '' }])}
+            onClick={() => setRows([...rows, { key: nextRowKey('scale'), id: '', name: '', levels: '', ordered: true, one_step: false, about: '' }])}
           >
             Add a scale
           </Button>

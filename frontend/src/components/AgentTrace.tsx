@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type AgentRunDetail, type AgentRunEvent, type AgentRunSummary } from '../api/client'
+import { pollWhile } from '../lib/polling'
 import { timeAgo } from '../lib/time'
-import { plural } from '../lib/words'
+import { plural, words } from '../lib/words'
 import { scopedKey, useProject } from '../project'
 import { ErrorNotice } from './ui'
 
@@ -31,7 +32,7 @@ function isLiveRun(status: string | undefined): boolean {
 
 function StepRow({ step }: { step: AgentRunEvent }) {
   return (
-    <li className="row spread small" style={{ gap: '0.75rem', alignItems: 'baseline' }}>
+    <li className="row spread small row-baseline gap-md">
       <span>{step.label}</span>
       <span className="muted">
         {OUTCOME_WORDS[step.outcome] ?? 'Done'}
@@ -48,19 +49,19 @@ function RunCard({ run }: { run: AgentRunSummary }) {
     queryKey: scopedKey(scope, 'agent-run', run.id),
     queryFn: () => api.getAgentRun(scope, run.id),
     enabled: open,
-    refetchInterval: (query) => {
-      const currentStatus = query.state.data?.status ?? run.status
-      return isLiveRun(currentStatus) ? 2000 : false
-    },
+    refetchInterval: (query) =>
+      pollWhile(query, 2000, (current) => isLiveRun(current?.status ?? run.status)),
   })
   const data: AgentRunDetail | undefined = detail.data
   const statusLabel = STATUS_WORDS[data?.status ?? run.status] ?? 'Finished'
-  const totalWords = (data?.prompt_tokens ?? run.prompt_tokens) + (data?.completion_tokens ?? run.completion_tokens)
+  const totalTokens =
+    (data?.prompt_tokens ?? run.prompt_tokens) + (data?.completion_tokens ?? run.completion_tokens)
+  const errorCode = data?.error_code ?? run.error_code
 
   return (
-    <div className="panel stack" style={{ padding: '0.75rem' }}>
-      <div className="row spread" style={{ gap: '0.75rem', alignItems: 'center' }}>
-        <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+    <div className="panel panel-compact stack">
+      <div className="row spread row-center gap-md">
+        <div className="row row-wrap row-center gap-sm">
           <strong>{statusLabel}</strong>
           <span className="muted small">
             {plural(data?.tool_calls_used ?? run.tool_calls_used, 'step')} · {timeAgo(run.created_at)}
@@ -78,12 +79,12 @@ function RunCard({ run }: { run: AgentRunSummary }) {
       </div>
       {(data?.summary ?? run.summary) && <p className="muted small">{data?.summary ?? run.summary}</p>}
       {open && (
-        <div className="stack" style={{ gap: '0.5rem' }}>
+        <div className="stack stack-sm">
           {detail.isPending && <p className="muted small">Loading steps…</p>}
           <ErrorNotice error={detail.error} prefix="Could not load steps" />
           {data && data.events.length === 0 && <p className="muted small">No steps were recorded.</p>}
           {data && data.events.length > 0 && (
-            <ol className="stack" style={{ gap: '0.25rem', listStyle: 'none', padding: 0, margin: 0 }}>
+            <ol className="stack stack-xs list-reset">
               {data.events.map((step) => (
                 <StepRow key={step.seq} step={step} />
               ))}
@@ -92,8 +93,8 @@ function RunCard({ run }: { run: AgentRunSummary }) {
           <details className="more">
             <summary className="small muted">Details</summary>
             <p className="small muted">
-              Rounds: {data?.rounds_used ?? run.rounds_used} · Tokens: {totalWords.toLocaleString()}
-              {(data?.error_code ?? run.error_code) ? ` · Code: ${data?.error_code ?? run.error_code}` : ''}
+              Rounds: {data?.rounds_used ?? run.rounds_used} · Tokens: {totalTokens.toLocaleString()}
+              {errorCode ? ` · Reason: ${words(errorCode)}` : ''}
             </p>
           </details>
         </div>
@@ -110,14 +111,18 @@ export function AgentTrace({ jobId }: { jobId: string | null }) {
     queryFn: () => api.listAgentRuns(scope, jobId ?? undefined, 5),
     enabled: Boolean(jobId),
     refetchInterval: (query) =>
-      query.state.data?.items.some((item) => isLiveRun(item.status)) ? 2000 : false,
+      pollWhile(query, 2000, (data) => Boolean(data?.items.some((item) => isLiveRun(item.status)))),
   })
   const items = runs.data?.items ?? []
-  if (!jobId || items.length === 0) return null
+  if (!jobId) return null
+  if (items.length === 0 && !runs.error) return null
 
   return (
     <section className="stack" aria-label="Steps the assistant took">
       <h2 className="small muted">Steps the assistant took</h2>
+      {runs.isError && (
+        <p className="notice warn small">Could not load assistant steps just now.</p>
+      )}
       {items.map((run) => (
         <RunCard key={run.id} run={run} />
       ))}

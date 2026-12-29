@@ -53,7 +53,7 @@ class CompositionSlot(BaseModel):
     slot: str  # "left" | "right" | "background" | "global"
     entity_id: str | None = None
     lora_name: str | None = None
-    lora_strength: float = Field(default=0.85, ge=0.0, le=1.5)
+    lora_strength: float = Field(default=0.85, ge=0.0, le=1.5, allow_inf_nan=False)
     region: tuple[float, float, float, float] | None = None  # x, y, w, h in [0, 1]
     conditioning_mode: str = "lora"  # "lora" | "reference"
 
@@ -66,17 +66,21 @@ class WorkflowParams(BaseModel):
     width: int = Field(default=1024, ge=64, le=2048)
     height: int = Field(default=1024, ge=64, le=2048)
     steps: int = Field(default=24, ge=1, le=80)
-    cfg: float = Field(default=5.5, ge=1.0, le=20.0)
+    cfg: float = Field(default=5.5, ge=1.0, le=20.0, allow_inf_nan=False)
     seed: int = Field(default=42, ge=0)
     checkpoint: str | None = None
     loras: list[dict[str, Any]] = Field(default_factory=list)
     composition_slots: list[CompositionSlot] = Field(default_factory=list)
     inpaint_region: tuple[float, float, float, float] | None = None
-    denoise: float = Field(default=0.65, ge=0.05, le=1.0)
+    denoise: float = Field(default=0.65, ge=0.05, le=1.0, allow_inf_nan=False)
 
 
 def _validate_region(region: tuple[float, float, float, float]) -> None:
+    import math
+
     x, y, w, h = region
+    if not all(math.isfinite(v) for v in (x, y, w, h)):
+        raise ValueError("Region coordinates must be finite numbers.")
     if not (0.0 <= x < 1.0 and 0.0 <= y < 1.0 and 0.0 < w <= 1.0 and 0.0 < h <= 1.0):
         raise ValueError("Region coordinates must be normalized fractions within [0, 1].")
     if x + w > 1.001 or y + h > 1.001:

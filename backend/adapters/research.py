@@ -5,13 +5,13 @@ from __future__ import annotations
 import html
 import re
 from html.parser import HTMLParser
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from sqlalchemy import text
 
 from backend.core.crypto import CryptoError, Envelope, envelope_decrypt, envelope_encrypt
-from backend.core.database import session_scope
+from backend.core.database import affected_rows, session_scope
 from backend.core.ssrf import UnsafeOutboundURLError, safe_get_bytes
 from backend.domain.errors import CapabilityUnavailableError, ValidationError
 from backend.domain.identity import utcnow
@@ -25,6 +25,9 @@ from backend.domain.research import (
     WorkspaceResearchSettings,
     validate_research_query,
 )
+
+if TYPE_CHECKING:
+    from backend.adapters.credentials import KeyVersionCount, RekeyReport, VerifyReport
 
 
 class _TextExtractor(HTMLParser):
@@ -87,6 +90,26 @@ class HttpResearchAdapter:
         self._allow_private = allow_private
         self._timeout = timeout
 
+    @staticmethod
+    def _parse_hits(
+        raw_items: Any, *, snippet_key: str, provider: str, count: int
+    ) -> list[ResearchHit]:
+        if not isinstance(raw_items, list):
+            return []
+        hits: list[ResearchHit] = []
+        for item in raw_items[:count]:
+            if not isinstance(item, dict) or not item.get("url"):
+                continue
+            hits.append(
+                ResearchHit(
+                    title=str(item.get("title") or ""),
+                    url=str(item.get("url") or ""),
+                    snippet=str(item.get(snippet_key) or "")[:400],
+                    provider=provider,
+                )
+            )
+        return hits
+
     async def search(
         self, *, provider: str, query: str, api_key: str, limit: int = 5
     ) -> list[ResearchHit]:
@@ -108,34 +131,23 @@ class HttpResearchAdapter:
                         headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
                     )
                     resp.raise_for_status()
-                    items = resp.json().get("web", {}).get("results", [])
-                    return [
-                        ResearchHit(
-                            title=str(it.get("title") or ""),
-                            url=str(it.get("url") or ""),
-                            snippet=str(it.get("description") or "")[:400],
-                            provider=prov,
-                        )
-                        for it in items[:count]
-                        if it.get("url")
-                    ]
+                    payload = resp.json()
+                    web = payload.get("web") if isinstance(payload, dict) else None
+                    items = web.get("results") if isinstance(web, dict) else []
+                    return self._parse_hits(
+                        items, snippet_key="description", provider=prov, count=count
+                    )
                 if prov == ResearchProvider.TAVILY.value:
                     resp = await client.post(
                         "https://api.tavily.com/search",
                         json={"api_key": api_key, "query": clean_query, "max_results": count},
                     )
                     resp.raise_for_status()
-                    items = resp.json().get("results", [])
-                    return [
-                        ResearchHit(
-                            title=str(it.get("title") or ""),
-                            url=str(it.get("url") or ""),
-                            snippet=str(it.get("content") or "")[:400],
-                            provider=prov,
-                        )
-                        for it in items[:count]
-                        if it.get("url")
-                    ]
+                    payload = resp.json()
+                    items = payload.get("results") if isinstance(payload, dict) else []
+                    return self._parse_hits(
+                        items, snippet_key="content", provider=prov, count=count
+                    )
                 if prov == ResearchProvider.EXA.value:
                     resp = await client.post(
                         "https://api.exa.ai/search",
@@ -143,17 +155,9 @@ class HttpResearchAdapter:
                         json={"query": clean_query, "numResults": count},
                     )
                     resp.raise_for_status()
-                    items = resp.json().get("results", [])
-                    return [
-                        ResearchHit(
-                            title=str(it.get("title") or ""),
-                            url=str(it.get("url") or ""),
-                            snippet=str(it.get("text") or "")[:400],
-                            provider=prov,
-                        )
-                        for it in items[:count]
-                        if it.get("url")
-                    ]
+                    payload = resp.json()
+                    items = payload.get("results") if isinstance(payload, dict) else []
+                    return self._parse_hits(items, snippet_key="text", provider=prov, count=count)
         except (httpx.HTTPError, ValueError) as error:
             raise CapabilityUnavailableError(
                 "The web search provider could not be reached right now."
@@ -462,27 +466,27 @@ class PostgresResearchStore:
 
     async def delete_note(self, workspace_id: str, project_id: str, note_id: str) -> bool:
         async with session_scope(self._factory) as session:
-            res: Any = await session.execute(
+            res = await session.execute(
                 text(
                     "DELETE FROM research_notes WHERE workspace_id = :w AND project_id = :p AND id = :id"
                 ),
                 {"w": workspace_id, "p": project_id, "id": note_id},
             )
-        return bool(res.rowcount)
+        return bool(affected_rows(res))
 
     async def delete_workspace(self, workspace_id: str) -> int:
         async with session_scope(self._factory) as session:
-            r1: Any = await session.execute(
+            r1 = await session.execute(
                 text("DELETE FROM workspace_research_keys WHERE workspace_id = :w"),
                 {"w": workspace_id},
             )
-            r2: Any = await session.execute(
+            r2 = await session.execute(
                 text("DELETE FROM workspace_research_settings WHERE workspace_id = :w"),
                 {"w": workspace_id},
             )
-        return int((r1.rowcount or 0) + (r2.rowcount or 0))
+        return affected_rows(r1) + affected_rows(r2)
 
-    async def key_versions(self) -> list[Any]:
+    async def key_versions(self) -> list[KeyVersionCount]:
         from backend.adapters.credentials import KeyVersionCount
 
         async with session_scope(self._factory) as session:
@@ -498,7 +502,7 @@ class PostgresResearchStore:
             KeyVersionCount(key_version=int(r[0]), status="active", count=int(r[1])) for r in rows
         ]
 
-    async def rekey(self, *, dry_run: bool = True, audit_actor: str | None = None) -> Any:
+    async def rekey(self, *, dry_run: bool = True, audit_actor: str | None = None) -> RekeyReport:
         del audit_actor
         from backend.adapters.credentials import RekeyedCredential, RekeyReport
         from backend.core.crypto import rewrap_envelope
@@ -558,7 +562,7 @@ class PostgresResearchStore:
                     )
         return report
 
-    async def verify(self, *, include_revoked: bool = False) -> Any:
+    async def verify(self, *, include_revoked: bool = False) -> VerifyReport:
         del include_revoked
         from backend.adapters.credentials import VerifyReport
 

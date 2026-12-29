@@ -564,7 +564,6 @@ class WorldResearchService:
             )
 
         try:
-            # Step 1: Structured open data (Nominatim, then Wikipedia + Overpass concurrently)
             await ctx.step("Looking up geography and open encyclopedic data", 15)
             geo_matches = (
                 await self._open_data.lookup_place(geo_lookup_name, limit=3)
@@ -624,7 +623,6 @@ class WorldResearchService:
                     lm.description,
                 )
 
-            # Step 2: Optional BYOK web search & public-forum distillation (standard & deep)
             web_excerpts: list[str] = []
             if (
                 effort in (ResearchEffort.STANDARD, ResearchEffort.DEEP)
@@ -699,7 +697,6 @@ class WorldResearchService:
                         "No web search key is configured yet; built dossier from open data and pasted excerpts."
                     )
 
-            # Step 3: Synthesize structured dossier via ModelRole.AGENT
             await ctx.step("Synthesizing cited World Dossier", 70)
             existing_mappings = await self._store.list_mappings(
                 workspace_id, project_id, branch_id=branch_id
@@ -789,13 +786,16 @@ class WorldResearchService:
             )
             synthesized: SynthesizedWorldDossier = res.parsed
 
-            # Step 4: Merge open-data coordinates, normalize map positions, compute HowLong distances
             await ctx.step("Computing map coordinates and travel times", 90)
             story_unit = "hour"
             if self._story_time is not None:
                 try:
                     story_unit = await self._story_time.unit(workspace_id, project_id)
-                except Exception:
+                except Exception as error:  # noqa: BLE001 - fall back to default travel unit
+                    logger.warning(
+                        "world_research.story_unit_fallback",
+                        extra={"error_type": type(error).__name__},
+                    )
                     story_unit = "hour"
 
             content = assemble_dossier_content(

@@ -1,11 +1,9 @@
 import { useState } from 'react'
-import type { components } from '../../api/schema'
+import type { WorldDossier, WorldDossierContent } from '../../api/client'
+import { safeExternalHref } from '../../lib/urls'
+import { words } from '../../lib/words'
 import { Badge, Button } from '../ui'
 import { SchematicDistrictMap } from './SchematicDistrictMap'
-
-type Schemas = components['schemas']
-type WorldDossier = Schemas['WorldDossierModel']
-type WorldDossierContent = Schemas['WorldDossierContent']
 
 const TIER_META: Record<string, { label: string; tone: 'ok' | 'neutral' | 'warn' }> = {
   gazetteer: { label: 'Gazetteer', tone: 'ok' },
@@ -37,7 +35,11 @@ const PARALLELISM_LABEL: Record<string, string> = {
   loose_inspiration: 'Loose inspiration',
 }
 
-const SAFE_URL_RE = /^https?:\/\//i
+const EFFORT_LABEL: Record<string, string> = {
+  quick: 'Quick pass',
+  standard: 'Standard depth',
+  deep: 'Deep research',
+}
 
 interface Props {
   dossier: WorldDossier
@@ -90,19 +92,19 @@ export function DossierViewer({
     <div className="panel stack">
       <div className="row spread">
         <div>
-          <h3 style={{ margin: 0 }}>{dossier.anchor_query}</h3>
-          <p className="muted small" style={{ marginTop: '0.2rem' }}>
+          <h3>{dossier.anchor_query}</h3>
+          <p className="muted small mt-xs">
             {dossier.era_genre_brief || 'Contemporary setting'}
           </p>
         </div>
         <div className="actions">
           <Badge tone={STATUS_TONE[dossier.status] ?? 'neutral'}>
-            {STATUS_LABEL[dossier.status] ?? dossier.status}
+            {STATUS_LABEL[dossier.status] ?? words(dossier.status)}
           </Badge>
           <Badge tone="neutral">
-            {PARALLELISM_LABEL[dossier.parallelism_mode] ?? dossier.parallelism_mode}
+            {PARALLELISM_LABEL[dossier.parallelism_mode] ?? words(dossier.parallelism_mode)}
           </Badge>
-          <Badge tone="neutral">{dossier.effort}</Badge>
+          <Badge tone="neutral">{EFFORT_LABEL[dossier.effort] ?? words(dossier.effort)}</Badge>
         </div>
       </div>
 
@@ -128,7 +130,7 @@ export function DossierViewer({
 
       <div className="stack tight">
         <div className="row spread">
-          <h4 style={{ margin: 0 }}>Places and parallel names ({filteredPlaces.length})</h4>
+          <h4>Places and parallel names ({filteredPlaces.length})</h4>
           <div className="actions" role="group" aria-label="Filter by source tier">
             {(['all', 'gazetteer', 'historical', 'local_lore'] as const).map((tier) => (
               <Button
@@ -147,14 +149,7 @@ export function DossierViewer({
           {filteredPlaces.map((place) => {
             const tier = TIER_META[place.reliability_tier ?? 'gazetteer'] ?? TIER_META.gazetteer
             return (
-              <div
-                key={place.key}
-                style={{
-                  border: '1px solid var(--line)',
-                  borderRadius: 'var(--radius-m)',
-                  padding: '0.65rem 0.85rem',
-                }}
-              >
+              <div key={place.key} className="panel-inset">
                 <div className="row spread">
                   <label className="check">
                     <input
@@ -280,18 +275,21 @@ export function DossierViewer({
         <div className="stack tight">
           <h4>Citations ({citations.length})</h4>
           <ul className="stack tight">
-            {citations.map((c, idx) => (
-              <li key={`${c.url}-${idx}`}>
-                {SAFE_URL_RE.test(c.url) ? (
-                  <a href={c.url} target="_blank" rel="noopener noreferrer">
-                    {c.title || c.url}
-                  </a>
-                ) : (
-                  <span>{c.title || c.url}</span>
-                )}{' '}
-                <span className="muted small">({c.provider})</span>
-              </li>
-            ))}
+            {citations.map((c, idx) => {
+              const safeUrl = safeExternalHref(c.url)
+              return (
+                <li key={`${c.url}-${idx}`}>
+                  {safeUrl ? (
+                    <a href={safeUrl} target="_blank" rel="noopener noreferrer">
+                      {c.title || c.url}
+                    </a>
+                  ) : (
+                    <span>{c.title || c.url}</span>
+                  )}{' '}
+                  <span className="muted small">({words(c.provider)})</span>
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}

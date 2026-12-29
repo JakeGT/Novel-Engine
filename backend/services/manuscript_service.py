@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
+from backend.core.logging import log_event
 from backend.domain.canon.plans import PlanItem, PlanKind
 from backend.domain.errors import ValidationError
 from backend.domain.identity import AccessScope
@@ -26,6 +28,8 @@ from backend.domain.manuscript import (
 )
 from backend.domain.tenancy import Permission
 from backend.services.story_scenes import load_reading_order_scenes
+
+logger = logging.getLogger(__name__)
 
 
 def _render_export(
@@ -90,9 +94,15 @@ class ManuscriptService:
                 projects = await self._tenancy.list_projects(scope, workspace_id)
                 match = next((p for p in projects if p.id == project_id), None)
                 if match is not None and match.name.strip():
-                    return str(match.name.strip())
-            except Exception:  # noqa: BLE001
-                pass
+                    return match.name.strip()
+            except Exception as error:  # noqa: BLE001 - fall back to untitled export
+                log_event(
+                    logger,
+                    "manuscript.default_title_lookup_failed",
+                    level=logging.WARNING,
+                    exc_info=True,
+                    error_type=type(error).__name__,
+                )
         return "Untitled Manuscript"
 
     async def compile(

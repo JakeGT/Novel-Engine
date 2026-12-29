@@ -61,12 +61,6 @@ class ProviderFailureError(DomainError):
     title = "AI provider failure"
 
 
-class PersistenceError(DomainError):
-    status_code = 500
-    code = "persistence_error"
-    title = "Persistence failure"
-
-
 class FeatureNotImplementedError(DomainError):
     status_code = 501
     code = "not_implemented"

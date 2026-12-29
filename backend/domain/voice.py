@@ -360,12 +360,12 @@ def measure(text: str) -> VoiceStats:
             continue
         best = (0, 0, 0)
         left = 0
-        for right in range(len(places)):
-            while places[right] - places[left] >= ECHO_WINDOW:
+        for right, right_place in enumerate(places):
+            while right_place - places[left] >= ECHO_WINDOW:
                 left += 1
             count = right - left + 1
             if count > best[0]:
-                best = (count, places[left], places[right])
+                best = (count, places[left], right_place)
         if best[0] >= ECHO_TIMES:
             echoes.append(Echo(stem, best[0], tokens[best[1]][1], tokens[best[2]][2]))
     echoes.sort(key=lambda item: (-item.times, item.start))
